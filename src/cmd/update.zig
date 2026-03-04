@@ -33,8 +33,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     const hooks_result = try installHooks(allocator);
     switch (hooks_result) {
         .installed => try out_file().writeAll("  Hooks: installed\n"),
-        .merged => try out_file().writeAll("  Hooks: merged into existing settings\n"),
-        .already => try out_file().writeAll("  Hooks: already up to date\n"),
+        .merged => try out_file().writeAll("  Hooks: updated\n"),
         .manual => try out_file().writeAll("  Hooks: could not parse settings, wrote .lh-new\n"),
     }
 
@@ -53,7 +52,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
 // ── Hooks installation (with JSON merge) ───────────────────────────
 
-const HooksResult = enum { installed, merged, already, manual };
+const HooksResult = enum { installed, merged, manual };
 
 fn installHooks(allocator: std.mem.Allocator) !HooksResult {
     try std.fs.cwd().makePath(".claude");
@@ -64,12 +63,6 @@ fn installHooks(allocator: std.mem.Allocator) !HooksResult {
         return .installed;
     };
     defer allocator.free(existing);
-
-    if (std.mem.indexOf(u8, existing, "Bash(lh:*)") != null and
-        std.mem.indexOf(u8, existing, "lh track") != null)
-    {
-        return .already;
-    }
 
     var parsed = std.json.parseFromSlice(std.json.Value, allocator, existing, .{}) catch {
         try std.fs.cwd().writeFile(.{ .sub_path = ".claude/settings.local.json.lh-new", .data = hooks_template });
@@ -199,10 +192,27 @@ fn mergeHooksObj(
         }
         if (gop_event.value_ptr.* != .array) continue;
 
+        // Remove old-format entries (no "hooks" array = invalid in new Claude Code)
+        removeOldFormatEntries(&gop_event.value_ptr.array);
+
         for (tmpl_hooks_arr.items) |hook_entry| {
             if (!hookEntryExists(&gop_event.value_ptr.array, hook_entry)) {
                 try gop_event.value_ptr.array.append(hook_entry);
             }
+        }
+    }
+}
+
+fn removeOldFormatEntries(arr: *std.json.Array) void {
+    // Remove entries that have "command" at top level but no "hooks" array
+    // (old format that Claude Code no longer accepts)
+    var i: usize = 0;
+    while (i < arr.items.len) {
+        const item = arr.items[i];
+        if (item == .object and item.object.get("hooks") == null and item.object.get("command") != null) {
+            _ = arr.orderedRemove(i);
+        } else {
+            i += 1;
         }
     }
 }
