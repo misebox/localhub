@@ -8,14 +8,24 @@
     "PostToolUse": [
       {
         "matcher": "Write|Edit",
-        "command": "lh track \"$CLAUDE_FILE_PATH\"",
-        "timeout": 3000
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lh track",
+            "timeout": 3
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "command": "lh flush",
-        "timeout": 3000
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lh flush",
+            "timeout": 3
+          }
+        ]
       }
     ]
   }
