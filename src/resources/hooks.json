@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(lh:*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "command": "lh _hook post-edit \"$CLAUDE_FILE_PATH\"",
+        "timeout": 3000
+      }
+    ],
+    "Stop": [
+      {
+        "command": "lh _hook stop",
+        "timeout": 3000
+      }
+    ]
+  }
+}
