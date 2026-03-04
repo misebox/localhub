@@ -1,0 +1,4 @@
+tmp/
+zig-out/
+.zig-cache/
+PLAN.md
