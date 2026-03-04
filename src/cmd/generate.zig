@@ -8,6 +8,7 @@ const hooks_template = @embedFile("../resources/hooks.json");
 const review_cmd_template = @embedFile("../resources/lh-review.md");
 const issue_cmd_template = @embedFile("../resources/lh-issue.md");
 const status_cmd_template = @embedFile("../resources/lh-status.md");
+const work_cmd_template = @embedFile("../resources/lh-work.md");
 const prompts_template = @embedFile("../resources/claude-md-section.md");
 
 pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
@@ -37,6 +38,8 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         try out_file().writeAll(issue_cmd_template);
         try out_file().writeAll("\n=== .claude/commands/lh-status.md ===\n");
         try out_file().writeAll(status_cmd_template);
+        try out_file().writeAll("\n=== .claude/commands/lh-work.md ===\n");
+        try out_file().writeAll(work_cmd_template);
     } else if (std.mem.eql(u8, target, "prompts")) {
         try out_file().writeAll(prompts_template);
     } else {
