@@ -7,11 +7,13 @@ const status_cmd = @import("cmd/status.zig");
 const generate_cmd = @import("cmd/generate.zig");
 const track_cmd = @import("cmd/track.zig");
 const flush_cmd = @import("cmd/flush.zig");
+const update_cmd = @import("cmd/update.zig");
 
 pub const version = "0.1.0";
 
 const Command = enum {
     init,
+    update,
     issue,
     review,
     memory,
@@ -49,6 +51,7 @@ pub fn main() !void {
 
     switch (cmd) {
         .init => try init_cmd.run(allocator, sub_args),
+        .update => try update_cmd.run(allocator, sub_args),
         .issue => try issue_cmd.run(allocator, sub_args),
         .review => try review_cmd.run(allocator, sub_args),
         .memory => try memory_cmd.run(allocator, sub_args),
@@ -69,6 +72,7 @@ fn printUsage() void {
         \\
         \\Commands:
         \\  init       Initialize .localhub/ in current project
+        \\  update     Refresh hooks, commands, and CLAUDE.md
         \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
         \\  review     Manage code reviews (start/add/verdict/list/show/diff)
         \\  memory     Manage learned patterns (add/search/list/forget)
