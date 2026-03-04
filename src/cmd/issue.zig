@@ -14,11 +14,13 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
             \\Usage: lh issue <subcommand> [args]
             \\
             \\Subcommands:
-            \\  create <title>     Create a new issue
-            \\  list [--all]       List open issues (--all includes closed)
-            \\  show <id>          Show issue details
-            \\  close <id>         Close an issue
-            \\  comment <id> <msg> Add a comment to an issue
+            \\  create <title> [--body <text>]  Create a new issue
+            \\  list [--all|--blocked]         List issues
+            \\  show <id>                      Show issue details
+            \\  close <id>                     Close an issue
+            \\  comment <id> <msg>             Add a comment
+            \\  block <id> <reason>            Block an issue
+            \\  unblock <id>                   Unblock an issue
             \\
         );
         return;
@@ -37,6 +39,10 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         try close(allocator, rest);
     } else if (std.mem.eql(u8, sub, "comment")) {
         try comment(allocator, rest);
+    } else if (std.mem.eql(u8, sub, "block")) {
+        try block(allocator, rest);
+    } else if (std.mem.eql(u8, sub, "unblock")) {
+        try unblock(allocator, rest);
     } else {
         try err_file().writeAll("[lh] error: unknown issue subcommand\n");
         std.process.exit(1);
@@ -45,11 +51,21 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
 fn create(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     if (args.len == 0) {
-        try err_file().writeAll("[lh] error: usage: lh issue create <title>\n");
+        try err_file().writeAll("[lh] error: usage: lh issue create <title> [--body <text>]\n");
         std.process.exit(1);
     }
 
     const title: []const u8 = args[0];
+
+    // Parse --body / -m flag
+    var body: []const u8 = "(describe the issue here)";
+    var i: usize = 1;
+    while (i < args.len) : (i += 1) {
+        if ((std.mem.eql(u8, args[i], "--body") or std.mem.eql(u8, args[i], "-m")) and i + 1 < args.len) {
+            body = args[i + 1];
+            i += 1;
+        }
+    }
     const slug = try toSlug(allocator, title);
     defer allocator.free(slug);
 
@@ -88,9 +104,9 @@ fn create(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         \\
         \\## Description
         \\
-        \\(describe the issue here)
+        \\{s}
         \\
-    , .{ id, title, today(), branch_name, title });
+    , .{ id, title, today(), branch_name, title, body });
     defer allocator.free(issue_content);
 
     try std.fs.cwd().writeFile(.{ .sub_path = filename, .data = issue_content });
@@ -111,19 +127,27 @@ fn create(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 }
 
 fn list(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    const show_all = for (args) |a| {
-        if (std.mem.eql(u8, a, "--all")) break true;
-    } else false;
+    var show_all = false;
+    var show_blocked = false;
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--all")) show_all = true;
+        if (std.mem.eql(u8, a, "--blocked")) show_blocked = true;
+    }
 
     var buf: [4096]u8 = undefined;
     var w = out_file().writer(&buf);
 
-    // List open issues
-    try listDir(allocator, &w, lh ++ "/issues/open", "open");
-
-    // List closed issues if --all
-    if (show_all) {
+    if (show_blocked) {
+        // Only blocked issues
+        try listDir(allocator, &w, lh ++ "/issues/blocked", "blocked");
+    } else if (show_all) {
+        // All issues
+        try listDir(allocator, &w, lh ++ "/issues/open", "open");
+        try listDir(allocator, &w, lh ++ "/issues/blocked", "blocked");
         try listDir(allocator, &w, lh ++ "/issues/closed", "closed");
+    } else {
+        // Default: open only
+        try listDir(allocator, &w, lh ++ "/issues/open", "open");
     }
 
     try w.interface.flush();
@@ -230,11 +254,96 @@ fn comment(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     try out_w.interface.flush();
 }
 
+fn block(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+    if (args.len < 2) {
+        try err_file().writeAll("[lh] error: usage: lh issue block <id> <reason>\n");
+        std.process.exit(1);
+    }
+
+    const id_str = args[0];
+    const reason: []const u8 = args[1];
+
+    var lk = try lock_mod.Lock.acquire(lh ++ "/tmp/issue.lock");
+    defer lk.release();
+
+    // Ensure blocked/ exists (for older projects)
+    std.fs.cwd().makePath(lh ++ "/issues/blocked") catch {};
+
+    // Find issue in open/
+    const src_path = findIssueInDir(allocator, lh ++ "/issues/open", id_str) catch {
+        try err_file().writeAll("[lh] error: issue not found in open/\n");
+        std.process.exit(1);
+    };
+    defer allocator.free(src_path);
+
+    const basename = std.fs.path.basename(src_path);
+    const dest_path = try std.fmt.allocPrint(allocator, "{s}/issues/blocked/{s}", .{ lh, basename });
+    defer allocator.free(dest_path);
+
+    try std.fs.cwd().rename(src_path, dest_path);
+
+    // Append block reason as comment
+    const file = try std.fs.cwd().openFile(dest_path, .{ .mode = .read_write });
+    defer file.close();
+    try file.seekFromEnd(0);
+
+    var fbuf: [1024]u8 = undefined;
+    var fw = file.writer(&fbuf);
+    try fw.interface.print("\n### {s}\n\nBlocked: {s}\n", .{ today(), reason });
+    try fw.interface.flush();
+
+    var buf: [256]u8 = undefined;
+    var w = out_file().writer(&buf);
+    try w.interface.print("Blocked issue #{s}: {s}\n", .{ id_str, reason });
+    try w.interface.flush();
+}
+
+fn unblock(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+    if (args.len == 0) {
+        try err_file().writeAll("[lh] error: usage: lh issue unblock <id>\n");
+        std.process.exit(1);
+    }
+
+    const id_str = args[0];
+
+    var lk = try lock_mod.Lock.acquire(lh ++ "/tmp/issue.lock");
+    defer lk.release();
+
+    // Find issue in blocked/
+    const src_path = findIssueInDir(allocator, lh ++ "/issues/blocked", id_str) catch {
+        try err_file().writeAll("[lh] error: issue not found in blocked/\n");
+        std.process.exit(1);
+    };
+    defer allocator.free(src_path);
+
+    const basename = std.fs.path.basename(src_path);
+    const dest_path = try std.fmt.allocPrint(allocator, "{s}/issues/open/{s}", .{ lh, basename });
+    defer allocator.free(dest_path);
+
+    try std.fs.cwd().rename(src_path, dest_path);
+
+    // Append unblock comment
+    const file = try std.fs.cwd().openFile(dest_path, .{ .mode = .read_write });
+    defer file.close();
+    try file.seekFromEnd(0);
+
+    var fbuf: [1024]u8 = undefined;
+    var fw = file.writer(&fbuf);
+    try fw.interface.print("\n### {s}\n\nUnblocked\n", .{today()});
+    try fw.interface.flush();
+
+    var buf: [256]u8 = undefined;
+    var w = out_file().writer(&buf);
+    try w.interface.print("Unblocked issue #{s}\n", .{id_str});
+    try w.interface.flush();
+}
+
 // --- helpers ---
 
 fn findIssueFile(allocator: std.mem.Allocator, id_str: []const u8) ![]const u8 {
-    // Try open/ first, then closed/
+    // Try open/ first, then blocked/, then closed/
     return findIssueInDir(allocator, lh ++ "/issues/open", id_str) catch
+        findIssueInDir(allocator, lh ++ "/issues/blocked", id_str) catch
         findIssueInDir(allocator, lh ++ "/issues/closed", id_str) catch
         error.IssueNotFound;
 }
