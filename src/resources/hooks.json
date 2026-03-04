@@ -8,13 +8,13 @@
     "PostToolUse": [
       {
         "matcher": "Write|Edit",
-        "command": "lh _hook post-edit \"$CLAUDE_FILE_PATH\"",
+        "command": "lh track \"$CLAUDE_FILE_PATH\"",
         "timeout": 3000
       }
     ],
     "Stop": [
       {
-        "command": "lh _hook stop",
+        "command": "lh flush",
         "timeout": 3000
       }
     ]

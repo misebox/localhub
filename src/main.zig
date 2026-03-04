@@ -5,6 +5,8 @@ const review_cmd = @import("cmd/review.zig");
 const memory_cmd = @import("cmd/memory.zig");
 const status_cmd = @import("cmd/status.zig");
 const generate_cmd = @import("cmd/generate.zig");
+const track_cmd = @import("cmd/track.zig");
+const flush_cmd = @import("cmd/flush.zig");
 
 pub const version = "0.1.0";
 
@@ -15,6 +17,8 @@ const Command = enum {
     memory,
     status,
     generate,
+    track,
+    flush,
     help,
     version,
 };
@@ -50,6 +54,8 @@ pub fn main() !void {
         .memory => try memory_cmd.run(allocator, sub_args),
         .status => try status_cmd.run(allocator, sub_args),
         .generate => try generate_cmd.run(allocator, sub_args),
+        .track => try track_cmd.run(allocator, sub_args),
+        .flush => try flush_cmd.run(allocator, sub_args),
         .help => printUsage(),
         .version => printVersion(),
     }
@@ -63,10 +69,12 @@ fn printUsage() void {
         \\
         \\Commands:
         \\  init       Initialize .localhub/ in current project
-        \\  issue      Manage issues (create/list/show/close/comment)
+        \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
         \\  review     Manage code reviews (start/add/verdict/list/show/diff)
         \\  memory     Manage learned patterns (add/search/list/forget)
         \\  status     Show project status
+        \\  track      Record an edited file path
+        \\  flush      Write edit summary to current issue
         \\  generate   Output templates (hooks/commands/prompts)
         \\  help       Show this help
         \\  version    Show version
