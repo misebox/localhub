@@ -32,8 +32,9 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     // Count issues
     const open_count = countFiles(lh ++ "/issues/open");
+    const blocked_count = countFiles(lh ++ "/issues/blocked");
     const closed_count = countFiles(lh ++ "/issues/closed");
-    try w.interface.print("\nIssues: {d} open, {d} closed\n", .{ open_count, closed_count });
+    try w.interface.print("\nIssues: {d} open, {d} blocked, {d} closed\n", .{ open_count, blocked_count, closed_count });
 
     // Count reviews
     const active_count = countDirs(lh ++ "/reviews/active");
