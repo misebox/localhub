@@ -8,6 +8,8 @@ const issue_cmd_template = @embedFile("../resources/lh-issue.md");
 const status_cmd_template = @embedFile("../resources/lh-status.md");
 const work_cmd_template = @embedFile("../resources/lh-work.md");
 const prompts_template = @embedFile("../resources/claude-md-section.md");
+const check_deny_script = @embedFile("../resources/check-deny.sh");
+const log_permission_script = @embedFile("../resources/log-permission.sh");
 
 const out_file = std.fs.File.stdout;
 
@@ -40,6 +42,10 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     // Install slash commands (overwrite)
     try installCommands();
     try out_file().writeAll("  Commands: installed (lh-review, lh-issue, lh-status, lh-work)\n");
+
+    // Install hook scripts
+    try installHookScripts();
+    try out_file().writeAll("  Hook scripts: installed (check-deny.sh, log-permission.sh)\n");
 
     // Install CLAUDE.md section (append if missing)
     const prompts_added = try installPrompts(allocator);
@@ -93,6 +99,30 @@ fn installCommands() !void {
     try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-issue.md", .data = issue_cmd_template });
     try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-status.md", .data = status_cmd_template });
     try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-work.md", .data = work_cmd_template });
+}
+
+// ── Hook scripts installation ──────────────────────────────────────
+
+fn installHookScripts() !void {
+    const hooks_dir = ".claude/hooks";
+    try std.fs.cwd().makePath(hooks_dir);
+
+    const scripts = .{
+        .{ ".claude/hooks/check-deny.sh", check_deny_script },
+        .{ ".claude/hooks/log-permission.sh", log_permission_script },
+    };
+
+    inline for (scripts) |entry| {
+        const sub_path = entry[0];
+        const content = entry[1];
+
+        try std.fs.cwd().writeFile(.{ .sub_path = sub_path, .data = content });
+
+        // chmod +x (0o755)
+        const file = try std.fs.cwd().openFile(sub_path, .{});
+        defer file.close();
+        try file.chmod(0o755);
+    }
 }
 
 // ── Prompts installation ───────────────────────────────────────────

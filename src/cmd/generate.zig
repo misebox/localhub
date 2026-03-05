@@ -10,6 +10,8 @@ const issue_cmd_template = @embedFile("../resources/lh-issue.md");
 const status_cmd_template = @embedFile("../resources/lh-status.md");
 const work_cmd_template = @embedFile("../resources/lh-work.md");
 const prompts_template = @embedFile("../resources/claude-md-section.md");
+const check_deny_script = @embedFile("../resources/check-deny.sh");
+const log_permission_script = @embedFile("../resources/log-permission.sh");
 
 pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     _ = allocator;
@@ -31,6 +33,10 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     if (std.mem.eql(u8, target, "hooks")) {
         try out_file().writeAll(hooks_template);
+        try out_file().writeAll("\n=== .claude/hooks/check-deny.sh ===\n");
+        try out_file().writeAll(check_deny_script);
+        try out_file().writeAll("\n=== .claude/hooks/log-permission.sh ===\n");
+        try out_file().writeAll(log_permission_script);
     } else if (std.mem.eql(u8, target, "commands")) {
         try out_file().writeAll("=== .claude/commands/lh-review.md ===\n");
         try out_file().writeAll(review_cmd_template);

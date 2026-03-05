@@ -8,6 +8,7 @@ const generate_cmd = @import("cmd/generate.zig");
 const track_cmd = @import("cmd/track.zig");
 const flush_cmd = @import("cmd/flush.zig");
 const update_cmd = @import("cmd/update.zig");
+const safe_rm_cmd = @import("cmd/safe_rm.zig");
 
 pub const version = "0.1.0";
 
@@ -21,6 +22,7 @@ const Command = enum {
     generate,
     track,
     flush,
+    @"safe-rm",
     help,
     version,
 };
@@ -59,6 +61,7 @@ pub fn main() !void {
         .generate => try generate_cmd.run(allocator, sub_args),
         .track => try track_cmd.run(allocator, sub_args),
         .flush => try flush_cmd.run(allocator, sub_args),
+        .@"safe-rm" => try safe_rm_cmd.run(allocator, sub_args),
         .help => printUsage(),
         .version => printVersion(),
     }
@@ -80,6 +83,7 @@ fn printUsage() void {
         \\  track      Record an edited file path
         \\  flush      Write edit summary to current issue
         \\  generate   Output templates (hooks/commands/prompts)
+        \\  safe-rm    Safely delete files/directories within project
         \\  help       Show this help
         \\  version    Show version
         \\
