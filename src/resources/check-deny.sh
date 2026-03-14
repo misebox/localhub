@@ -23,7 +23,6 @@ if [ "$tool_name" = "Bash" ]; then
         # git 破壊系
         *"git reset --hard"*)  deny "git reset --hard は禁止" ;;
         *"git rebase"*)        deny "git rebase は禁止" ;;
-        *"git merge"*)         deny "git merge は禁止" ;;
         *"git branch -D"*)     deny "git branch -D は禁止" ;;
         *"git commit --amend"*)deny "git commit --amend は禁止" ;;
         *"git push --force"*)  deny "git push --force は禁止" ;;
