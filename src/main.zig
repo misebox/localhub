@@ -12,12 +12,14 @@ const flush_cmd = @import("cmd/flush.zig");
 const update_cmd = @import("cmd/update.zig");
 const safe_rm_cmd = @import("cmd/safe_rm.zig");
 const check_deny_cmd = @import("cmd/check_deny.zig");
+const uninstall_cmd = @import("cmd/uninstall.zig");
 
 pub const version = "0.1.0";
 
 const Command = enum {
     init,
     update,
+    uninstall,
     issue,
     review,
     memory,
@@ -39,6 +41,7 @@ const usage =
     \\Commands:
     \\  init       Initialize .localhub/ in current project
     \\  update     Refresh hooks, commands, and CLAUDE.local.md
+    \\  uninstall  Remove what init/update set up ([--dry-run] [--purge] to delete .localhub/ too)
     \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
     \\  review     Manage code reviews (start/add/verdict/list/show/diff)
     \\  memory     Manage learned patterns (add/search/list/forget)
@@ -67,7 +70,7 @@ pub fn main(init: std.process.Init) !void {
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
 
     switch (cmd) {
-        .issue, .review, .memory, .status, .update => {
+        .issue, .review, .memory, .status, .update, .uninstall => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
             }
@@ -86,6 +89,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
     switch (cmd) {
         .init => try init_cmd.run(gpa, io, sub_args),
         .update => try update_cmd.run(gpa, io, sub_args),
+        .uninstall => try uninstall_cmd.run(gpa, io, sub_args),
         .issue => try issue_cmd.run(gpa, io, sub_args),
         .review => try review_cmd.run(gpa, io, sub_args),
         .memory => try memory_cmd.run(gpa, io, sub_args),
@@ -111,6 +115,7 @@ test {
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");
     _ = @import("cmd/check_deny.zig");
+    _ = @import("cmd/uninstall.zig");
     _ = @import("lib/issues.zig");
     _ = @import("cmd/update.zig");
 }

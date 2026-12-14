@@ -6,24 +6,24 @@ const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
 
 // Embedded resources
-const hooks_template = @embedFile("../resources/hooks.json");
+pub const hooks_template = @embedFile("../resources/hooks.json");
 const review_cmd_template = @embedFile("../resources/lh-review.md");
 const issue_cmd_template = @embedFile("../resources/lh-issue.md");
 const status_cmd_template = @embedFile("../resources/lh-status.md");
 const work_cmd_template = @embedFile("../resources/lh-work.md");
-const prompts_template = @embedFile("../resources/claude-md-section.md");
+pub const prompts_template = @embedFile("../resources/claude-md-section.md");
 const check_deny_script = @embedFile("../resources/check-deny.sh");
 const log_permission_script = @embedFile("../resources/log-permission.sh");
 
-const settings_path = ".claude/settings.local.json";
-const commands_dir = ".claude/commands";
+pub const settings_path = ".claude/settings.local.json";
+pub const commands_dir = ".claude/commands";
 const hook_scripts_dir = paths.localhub_dir ++ "/hooks";
-const claude_md_path = "CLAUDE.local.md";
-const prompts_marker = "## localhub";
-const new_suffix = ".lh-new";
+pub const claude_md_path = "CLAUDE.local.md";
+pub const prompts_marker = "## localhub";
+pub const new_suffix = ".lh-new";
 
 /// Hashes of the files as lh last wrote them, to tell user edits from old versions.
-const installed_record_path = paths.localhub_dir ++ "/installed-files";
+pub const installed_record_path = paths.localhub_dir ++ "/installed-files";
 
 /// Directories under .localhub/ that every command expects.
 pub const data_dirs = [_][]const u8{
@@ -38,13 +38,13 @@ pub const data_dirs = [_][]const u8{
 };
 
 /// Files lh owns. A copy the user edited is kept; the new version goes next to it.
-const ManagedFile = struct {
+pub const ManagedFile = struct {
     path: []const u8,
     content: []const u8,
     mode: std.posix.mode_t,
 };
 
-const managed_files = [_]ManagedFile{
+pub const managed_files = [_]ManagedFile{
     .{ .path = commands_dir ++ "/lh-review.md", .content = review_cmd_template, .mode = 0o644 },
     .{ .path = commands_dir ++ "/lh-issue.md", .content = issue_cmd_template, .mode = 0o644 },
     .{ .path = commands_dir ++ "/lh-status.md", .content = status_cmd_template, .mode = 0o644 },
@@ -54,7 +54,7 @@ const managed_files = [_]ManagedFile{
 };
 
 /// Everything update writes stays out of commits.
-const excluded_patterns = [_][]const u8{
+pub const excluded_patterns = [_][]const u8{
     "/" ++ paths.localhub_dir ++ "/",
     "/" ++ claude_md_path,
     "/" ++ settings_path,
@@ -64,7 +64,7 @@ const excluded_patterns = [_][]const u8{
 };
 
 /// Hook commands registered by older versions, which kept scripts in .claude/hooks/.
-const legacy_hook_commands = [_][]const u8{
+pub const legacy_hook_commands = [_][]const u8{
     "$CLAUDE_PROJECT_DIR/.claude/hooks/check-deny.sh",
     "$CLAUDE_PROJECT_DIR/.claude/hooks/log-permission.sh",
 };
@@ -195,14 +195,14 @@ fn writeWithMode(io: Io, path: []const u8, content: []const u8, mode: std.posix.
     try af.replace(io);
 }
 
-fn hashHex(content: []const u8) [64]u8 {
+pub fn hashHex(content: []const u8) [64]u8 {
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(content, &digest, .{});
     return std.fmt.bytesToHex(digest, .lower);
 }
 
 /// Hash recorded for path in the "<hash> <path>" lines of the record.
-fn recordedHash(record: []const u8, path: []const u8) ?[]const u8 {
+pub fn recordedHash(record: []const u8, path: []const u8) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, record, '\n');
     while (lines.next()) |line| {
         const space = std.mem.findScalar(u8, line, ' ') orelse continue;
@@ -272,7 +272,7 @@ fn applyPrompts(allocator: std.mem.Allocator, io: Io, action: Action) !void {
 // ── Leftovers from older versions ──────────────────────────────────
 
 /// List leftovers from older versions; the user decides whether to delete them.
-fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
+pub fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
     var found: std.ArrayList(u8) = .empty;
     defer found.deinit(allocator);
 

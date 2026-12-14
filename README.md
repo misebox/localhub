@@ -40,11 +40,20 @@ lh issue close 1                   # done
 
 `lh update` replaces a slash command or hook script only if you have not edited it since lh wrote it. An edited file is kept, and the new version is written next to it with the `.lh-new` suffix.
 
+`lh uninstall` undoes this, and `lh uninstall --dry-run` shows what it would do:
+
+- slash commands and hook scripts are removed, unless you edited them; `.lh-new` files are removed
+- only lh's hooks and `Bash(lh:*)` are taken out of `settings.local.json`; the file is removed if nothing else is left
+- the `## localhub` section is taken out of `CLAUDE.local.md` if it is unchanged; the file is removed if nothing else is left
+- `.git/info/exclude` entries are removed once no file they cover is left
+- `.localhub/` (issues, reviews, memory) is kept. `lh uninstall --purge` deletes it too
+
 ## Usage
 
 ```
 lh init [name]                     Initialize .localhub/
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
+lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
 lh issue create <title> [--from <branch>]   Create branch + issue
 lh issue list [--all|--blocked]    List issues
 lh issue show <id>                 Show issue
@@ -80,6 +89,6 @@ The command is split the way a shell splits it, so extra spaces, `git -C <dir>`,
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
-Project commands (`issue`, `review`, `memory`, `status`, `update`) work from any subdirectory of the project.
+Project commands (`issue`, `review`, `memory`, `status`, `update`, `uninstall`) work from any subdirectory of the project.
 
 See [INTERNALS.md](INTERNALS.md) for data layout, source structure, and design notes.

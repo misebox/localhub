@@ -47,7 +47,32 @@ pub const Exclude = struct {
         if (std.fs.path.dirname(self.path)) |dir| try Io.Dir.cwd().createDirPath(io, dir);
         try files.appendOrCreate(io, self.path, text.items);
     }
+
+    /// Content without the lines equal to `patterns`. Caller owns the result.
+    pub fn without(self: Exclude, allocator: std.mem.Allocator, patterns: []const []const u8) ![]u8 {
+        var text: std.ArrayList(u8) = .empty;
+        errdefer text.deinit(allocator);
+        var it = std.mem.splitScalar(u8, self.content, '\n');
+        var first = true;
+        lines: while (it.next()) |line| {
+            for (patterns) |p| {
+                if (std.mem.eql(u8, std.mem.trim(u8, line, " \r"), p)) continue :lines;
+            }
+            if (!first) try text.append(allocator, '\n');
+            try text.appendSlice(allocator, line);
+            first = false;
+        }
+        return text.toOwnedSlice(allocator);
+    }
 };
+
+test "Exclude.without" {
+    const a = std.testing.allocator;
+    const ex: Exclude = .{ .path = @constCast("x"), .content = @constCast("# keep\n/.localhub/\nbuild/\n") };
+    const out = try ex.without(a, &.{"/.localhub/"});
+    defer a.free(out);
+    try std.testing.expectEqualStrings("# keep\nbuild/\n", out);
+}
 
 fn hasLine(text: []const u8, line: []const u8) bool {
     var it = std.mem.splitScalar(u8, text, '\n');

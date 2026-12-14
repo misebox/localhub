@@ -23,6 +23,7 @@ src/
 ├── cmd/                one file per command
 │   ├── init.zig
 │   ├── update.zig
+│   ├── uninstall.zig
 │   ├── issue.zig
 │   ├── review.zig
 │   ├── memory.zig
