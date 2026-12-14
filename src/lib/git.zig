@@ -1,5 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
+const paths = @import("paths.zig");
 
 pub const GitResult = struct {
     stdout: []const u8,
@@ -16,14 +17,17 @@ pub const GitResult = struct {
     }
 };
 
-/// Run a git command and capture output.
+/// Run a git command and capture output. git runs in the directory lh was
+/// started in, not the project root lh changes to: in a git worktree (for
+/// example one agent of several), branches and diffs are that worktree's,
+/// while .localhub/ is shared with the main checkout.
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !GitResult {
     const argv = try allocator.alloc([]const u8, args.len + 1);
     defer allocator.free(argv);
     argv[0] = "git";
     @memcpy(argv[1..], args);
 
-    const result = try std.process.run(allocator, io, .{ .argv = argv });
+    const result = try std.process.run(allocator, io, .{ .argv = argv, .cwd = .{ .path = paths.invocation_dir } });
 
     const exit_code: u8 = switch (result.term) {
         .exited => |code| code,

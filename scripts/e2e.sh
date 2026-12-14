@@ -312,6 +312,26 @@ ng "$lh" config set next_issue_id 0
 ng "$lh" config set nokey 1
 ok "$lh" config set base_branch main
 
+# ── git worktrees ─────────────────────────────────────────────────────
+# An agent working in a worktree inside the repository shares .localhub/,
+# but its branches and diffs are the worktree's, not the main checkout's.
+here_branch=$(git branch --show-current)
+git worktree add -q --detach wt/agent main
+cd wt/agent || exit 1
+ok "$lh" issue create "From a worktree"
+has "Created issue #004"
+ok "$lh" issue start 4
+[ "$(git branch --show-current)" = "feature/issue-004-from-a-worktree" ] || fail "the worktree is not on the issue branch"
+echo wt >wt.txt
+ok "$lh" review start --issue 4
+has "  wt.txt"
+ok "$lh" issue close 4
+cd ../.. || exit 1
+[ "$(git branch --show-current)" = "$here_branch" ] || fail "lh switched the main checkout's branch"
+exists .localhub/issues/closed/004-from-a-worktree.md
+absent wt/agent/.localhub
+git worktree remove --force wt/agent
+
 # ── check-deny ────────────────────────────────────────────────────────
 ok deny_json '"git -C . reset --hard"'
 has '"permissionDecision":"deny"'
@@ -329,7 +349,7 @@ printf 'not json' | "$lh" log-permission >"$out" 2>&1 || fail "log-permission mu
 # ── status ────────────────────────────────────────────────────────────
 ok "$lh" status
 has "Base branch: main"
-has "Issues: 1 open, 0 blocked, 2 closed"
+has "Issues: 1 open, 0 blocked, 3 closed"
 has "#002  open    Second"
 
 # ── uninstall ─────────────────────────────────────────────────────────

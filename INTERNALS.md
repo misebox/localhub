@@ -62,7 +62,7 @@ src/
 - `flock` for atomic operations: ID generation, file moves, concurrent review writes
 - Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
-- Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first
+- Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared
 - Existing data is never overwritten: issue files and review directories are created exclusively, and config and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan

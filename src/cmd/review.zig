@@ -132,7 +132,7 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     if (diff_output.len == 0) cli.warn(io, "the diff is empty", .{});
 
     // New files are only in the diff once git tracks them.
-    if (git.runOrFail(allocator, io, &.{ "ls-files", "--others", "--exclude-standard" })) |untracked| {
+    if (git.runOrFail(allocator, io, &.{ "ls-files", "--others", "--exclude-standard", "--full-name", ":/" })) |untracked| {
         defer allocator.free(untracked);
         if (untracked.len > 0) {
             try cli.write(io, "Not in the diff (untracked; `git add` them to include):\n");
