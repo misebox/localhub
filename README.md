@@ -15,6 +15,13 @@ scripts/install.sh --prefix /usr/local
 
 The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh init`. To update, run the script again. To uninstall, delete the binary.
 
+## Test
+
+```sh
+zig build test   # unit tests
+zig build e2e    # runs lh against throwaway git repositories (E2E_KEEP=1 keeps them)
+```
+
 ## Release
 
 ```sh

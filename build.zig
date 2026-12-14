@@ -33,4 +33,10 @@ pub fn build(b: *std.Build) void {
     });
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+
+    const e2e_cmd = b.addSystemCommand(&.{ "bash", "scripts/e2e.sh" });
+    e2e_cmd.addArtifactArg(exe);
+    e2e_cmd.has_side_effects = true;
+    const e2e_step = b.step("e2e", "Run end-to-end tests against throwaway git repositories");
+    e2e_step.dependOn(&e2e_cmd.step);
 }

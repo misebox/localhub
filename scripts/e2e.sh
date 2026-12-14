@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# End-to-end test: run an lh binary against throwaway git repositories.
+# Usage: scripts/e2e.sh <path-to-lh>   (or: zig build e2e)
+#
+# The repositories are created under a new temporary directory, which is
+# deleted at the end unless E2E_KEEP=1.
+
+set -uo pipefail
+
+lh=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+[ -x "$lh" ] || { echo "usage: $0 <path-to-lh>" >&2; exit 1; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/lh-e2e.XXXXXX")
+out="$work/out"
+if [ "${E2E_KEEP:-}" = "1" ]; then
+    echo "Keeping $work"
+else
+    trap 'rm -rf "$work"' EXIT
+fi
+
+passed=0
+fail() {
+    echo "FAIL: $*" >&2
+    [ -f "$out" ] && sed 's/^/  | /' "$out" >&2
+    exit 1
+}
+# Run a command; it must succeed.
+ok() { "$@" >"$out" 2>&1 || fail "expected success: $*"; passed=$((passed + 1)); }
+# Run a command; it must fail.
+ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((passed + 1)); }
+# The last output contains the text.
+has() { grep -qF -- "$1" "$out" || fail "output lacks: $1"; }
+lacks() { if grep -qF -- "$1" "$out"; then fail "output has: $1"; fi; }
+# A file contains the text.
+contains() { grep -qF -- "$2" "$1" 2>/dev/null || fail "$1 lacks: $2"; }
+exists() { [ -e "$1" ] || fail "missing: $1"; }
+absent() { [ ! -e "$1" ] || fail "should not exist: $1"; }
+clean() { [ -z "$(git status --porcelain)" ] || { git status --short >"$out"; fail "git status is not clean"; }; }
+
+new_repo() {
+    mkdir -p "$work/$1"
+    cd "$work/$1" || exit 1
+    git init -q -b main
+    git config user.email user@example.com
+    git config user.name e2e
+    echo a >a.txt
+    git add a.txt
+    git commit -qm init
+}
+
+deny_json() {
+    printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$1" | "$lh" check-deny
+}
+
+# ── init ──────────────────────────────────────────────────────────────
+mkdir -p "$work/nogit" && cd "$work/nogit" || exit 1
+ng "$lh" init
+has "not a git repository"
+
+new_repo p1
+ng "$lh" status
+has "not a localhub project"
+ok "$lh" init
+has "Base branch: main"
+exists .localhub/config
+exists CLAUDE.local.md
+exists .claude/settings.local.json
+exists .claude/commands/lh-work.md
+[ -x .localhub/hooks/check-deny.sh ] || fail "check-deny.sh is not executable"
+clean
+ng "$lh" init
+has "already a localhub project"
+
+ok "$lh" update --dry-run
+has "Dry run"
+lacks "create"
+ok "$lh" update
+has "unchanged  .claude/commands/lh-work.md"
+
+# An edited command is kept; the new version goes next to it.
+echo "my note" >>.claude/commands/lh-work.md
+ok "$lh" update
+has "keep       .claude/commands/lh-work.md"
+exists .claude/commands/lh-work.md.lh-new
+contains .claude/commands/lh-work.md "my note"
+clean
+
+# ── issues ────────────────────────────────────────────────────────────
+ok "$lh" issue create "Add login page" --body "Login form"
+has "feature/issue-001-add-login-page (from main)"
+[ "$(git branch --show-current)" = "feature/issue-001-add-login-page" ] || fail "not on the issue branch"
+contains .localhub/issues/open/001-add-login-page.md "base: main"
+
+echo login >login.txt && git add login.txt && git commit -qm login
+ok "$lh" issue create "Second"
+has "(from main)"
+[ ! -e login.txt ] || fail "issue 2 should start from main, not issue 1"
+
+echo dirty >>a.txt
+ng "$lh" issue create "Third"
+has "commit or stash"
+git stash -q
+
+ng "$lh" issue create "Bad" --from nope
+has "does not exist"
+ng "$lh" issue create $'two\nlines'
+
+ok "$lh" issue list
+has "#001  open    Add login page"
+has "#002  open    Second"
+
+ok "$lh" issue comment 1 "progress"
+contains .localhub/issues/open/001-add-login-page.md "progress"
+
+ok "$lh" issue block 2 "waiting"
+contains .localhub/issues/blocked/002-second.md "status: blocked"
+ok "$lh" issue unblock 2
+contains .localhub/issues/open/002-second.md "status: open"
+ng "$lh" issue show 99
+
+# Project commands work from a subdirectory.
+mkdir -p sub/dir && cd sub/dir || exit 1
+ok "$lh" issue show 1
+has "Add login page"
+cd ../.. || exit 1
+absent sub/dir/.localhub
+
+# ── reviews ───────────────────────────────────────────────────────────
+git switch -q feature/issue-001-add-login-page
+echo more >>login.txt
+ok "$lh" review start --issue 1
+has "changes since main"
+ok "$lh" review diff 1
+has "+login"
+has "+more"
+
+ng "$lh" review add 1 ../../x "escape"
+ng "$lh" review add 1 summary "reserved"
+ok "$lh" review add 1 security "looks fine"
+ng "$lh" review verdict 1 maybe
+ok "$lh" review verdict 1 approve
+exists .localhub/reviews/done/001/security.md
+ok "$lh" review list
+has "#001  done"
+
+ok "$lh" issue close 1
+contains .localhub/issues/closed/001-add-login-page.md "status: closed"
+git stash -q
+
+# ── memory ────────────────────────────────────────────────────────────
+ok "$lh" memory add 'use "quotes" and \ backslash' --context zig
+has "Added pattern p001"
+ok "$lh" memory search QUOTES
+has 'use \"quotes\" and \\ backslash'
+ok "$lh" memory forget p001
+ng "$lh" memory forget p001
+ok "$lh" memory search quotes
+has "No matching patterns."
+
+# ── check-deny ────────────────────────────────────────────────────────
+ok deny_json '"git -C . reset --hard"'
+has '"permissionDecision":"deny"'
+ok deny_json '"git commit -m \"rm -rf is denied\""'
+lacks "deny"
+printf 'not json' | "$lh" check-deny >"$out" 2>&1
+has '"permissionDecision":"deny"'
+
+# ── safe-rm ───────────────────────────────────────────────────────────
+mkdir -p build/x
+ok "$lh" safe-rm build
+absent build
+ng "$lh" safe-rm ../p1
+ng "$lh" safe-rm /etc/hosts
+has "OutsideAllowedDirectories"
+ng "$lh" safe-rm ../p1/.git
+mkdir -p nested && cd nested || exit 1
+ng "$lh" safe-rm ../../p1
+ng "$lh" safe-rm ../.localhub
+cd .. || exit 1
+exists .localhub
+ng "$lh" safe-rm .git
+ng "$lh" safe-rm /tmp/../etc
+exists .git
+
+# ── status ────────────────────────────────────────────────────────────
+ok "$lh" status
+has "Base branch: main"
+has "Issues: 1 open, 0 blocked, 1 closed"
+
+# ── uninstall ─────────────────────────────────────────────────────────
+git switch -q main
+ok "$lh" uninstall --dry-run
+has "keep       .claude/commands/lh-work.md"
+exists .claude/commands/lh-review.md
+ok "$lh" uninstall
+absent .claude/commands/lh-review.md
+absent .claude/commands/lh-work.md.lh-new
+absent .claude/settings.local.json
+absent CLAUDE.local.md
+exists .claude/commands/lh-work.md
+exists .localhub/issues
+clean
+ok "$lh" uninstall --purge
+absent .localhub
+clean
+
+# Settings and notes the user had before lh are kept.
+new_repo p2
+mkdir -p .claude
+printf '{"model":"x"}\n' >.claude/settings.local.json
+printf '# Mine\n' >CLAUDE.local.md
+ok "$lh" init
+ok "$lh" uninstall --purge
+contains .claude/settings.local.json '"model": "x"'
+if grep -qF 'lh' .claude/settings.local.json; then fail "lh settings left in settings.local.json"; fi
+[ "$(cat CLAUDE.local.md)" = "# Mine" ] || fail "CLAUDE.local.md changed: $(cat CLAUDE.local.md)"
+
+echo "e2e: $passed checks passed"
