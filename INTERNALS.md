@@ -30,7 +30,8 @@ src/
 │   ├── generate.zig
 │   ├── track.zig
 │   ├── flush.zig
-│   └── safe_rm.zig
+│   ├── safe_rm.zig
+│   └── check_deny.zig  shell splitting and deny rules for the PreToolUse hook
 ├── lib/                shared utilities
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write

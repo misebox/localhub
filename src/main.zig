@@ -11,6 +11,7 @@ const track_cmd = @import("cmd/track.zig");
 const flush_cmd = @import("cmd/flush.zig");
 const update_cmd = @import("cmd/update.zig");
 const safe_rm_cmd = @import("cmd/safe_rm.zig");
+const check_deny_cmd = @import("cmd/check_deny.zig");
 
 pub const version = "0.1.0";
 
@@ -25,6 +26,7 @@ const Command = enum {
     track,
     flush,
     @"safe-rm",
+    @"check-deny",
     help,
     version,
 };
@@ -45,6 +47,7 @@ const usage =
     \\  flush      Write edit summary to current issue
     \\  generate   Output templates (hooks/commands/prompts)
     \\  safe-rm    Safely delete files/directories within project
+    \\  check-deny PreToolUse hook: deny destructive Bash commands (reads hook JSON)
     \\  help       Show this help
     \\  version    Show version
     \\
@@ -71,7 +74,7 @@ pub fn main(init: std.process.Init) !void {
         },
         // Hooks run in every project; outside a localhub project they do nothing.
         .track, .flush => if (!try paths.enterProjectRoot(gpa, io)) return,
-        .init, .generate, .@"safe-rm", .help, .version => {},
+        .init, .generate, .@"safe-rm", .@"check-deny", .help, .version => {},
     }
 
     dispatch(cmd, gpa, io, args[2..]) catch |err| {
@@ -91,6 +94,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .track => try track_cmd.run(gpa, io, sub_args),
         .flush => try flush_cmd.run(gpa, io, sub_args),
         .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
+        .@"check-deny" => try check_deny_cmd.run(gpa, io, sub_args),
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }
@@ -106,5 +110,7 @@ test {
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");
+    _ = @import("cmd/check_deny.zig");
+    _ = @import("lib/issues.zig");
     _ = @import("cmd/update.zig");
 }

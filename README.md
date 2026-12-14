@@ -64,7 +64,21 @@ lh track <file>                    Record an edited file path
 lh flush                           Write edit summary to current issue
 lh generate hooks/commands/prompts Output Claude Code templates
 lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
+lh check-deny                      PreToolUse hook: deny destructive Bash commands
 ```
+
+## Denied commands
+
+The PreToolUse hook `.localhub/hooks/check-deny.sh` runs `lh check-deny`, which denies:
+
+- `git reset --hard`, `git rebase`, `git branch -D`, `git commit --amend`, `git push --force` (and `+<refspec>`), `git clean -f`
+- commands that discard changes: `git checkout -- <path>`, `git checkout .`, `git checkout --force`, `git switch --discard-changes`, `git restore` (except `--staged` alone)
+- `rm -r` (use `lh safe-rm`), `chmod` other than `+x`, `chown`, `sudo`, `killall`, `pkill`
+- piping into a shell (`curl ... | sh`)
+
+The command is split the way a shell splits it, so extra spaces, `git -C <dir>`, `cd x;` prefixes, `$(...)`, `sh -c`, `eval`, `xargs` and `find -exec` do not hide a denied command. Heredoc bodies with a quoted delimiter are not checked, because they do not run. If the hook input cannot be read, or `lh` is not on `PATH`, the command is denied.
+
+This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
 Project commands (`issue`, `review`, `memory`, `status`, `update`) work from any subdirectory of the project.
 
