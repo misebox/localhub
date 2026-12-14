@@ -57,6 +57,7 @@ pub const managed_files = [_]ManagedFile{
 pub const excluded_patterns = [_][]const u8{
     "/" ++ paths.localhub_dir ++ "/",
     "/" ++ claude_md_path,
+    "/" ++ claude_md_path ++ new_suffix,
     "/" ++ settings_path,
     "/" ++ settings_path ++ new_suffix,
     "/" ++ commands_dir ++ "/lh-*.md",
@@ -122,7 +123,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         const hash = if (action == .keep) recordedHash(installed, m.path) else &hashHex(m.content);
         if (hash) |h| try record.print(allocator, "{s} {s}\n", .{ h, m.path });
     }
-    if (!dry_run) try files.writeAtomic(io, installed_record_path, record.items);
+    // installed-files is written after CLAUDE.local.md below adds its record.
 
     // settings.local.json
     const settings = try planSettings(allocator, io);
@@ -142,9 +143,23 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     };
 
     // CLAUDE.local.md
-    const prompts_action = try planPrompts(allocator, io);
-    try report(io, prompts_action, claude_md_path, if (prompts_action == .append) "localhub section" else "");
-    if (!dry_run) try applyPrompts(allocator, io, prompts_action);
+    const prompts = try planPrompts(allocator, io, installed);
+    defer allocator.free(prompts.content);
+    try report(io, prompts.action, claude_md_path, switch (prompts.action) {
+        .append => prompts_marker ++ " section",
+        .update => prompts_marker ++ " section replaced",
+        .keep => prompts_marker ++ " section edited; new version saved as " ++ claude_md_path ++ new_suffix,
+        else => "",
+    });
+    if (!dry_run) switch (prompts.action) {
+        .create => try Io.Dir.cwd().writeFile(io, .{ .sub_path = claude_md_path, .data = prompts.content, .flags = .{ .exclusive = true } }),
+        .append, .update => try files.writeAtomic(io, claude_md_path, prompts.content),
+        .keep => try Io.Dir.cwd().writeFile(io, .{ .sub_path = claude_md_path ++ new_suffix, .data = prompts.content }),
+        else => {},
+    };
+    const prompts_hash = if (prompts.action == .keep) recordedHash(installed, prompts_record_key) else &sectionHash(prompts_template);
+    if (prompts_hash) |h| try record.print(allocator, "{s} {s}\n", .{ h, prompts_record_key });
+    if (!dry_run) try files.writeAtomic(io, installed_record_path, record.items);
 
     // .git/info/exclude
     const exclude = try Exclude.read(allocator, io);
@@ -243,30 +258,79 @@ fn planSettings(allocator: std.mem.Allocator, io: Io) !SettingsPlan {
 
 // ── CLAUDE.local.md ────────────────────────────────────────────────
 
-fn planPrompts(allocator: std.mem.Allocator, io: Io) !Action {
-    const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse return .create;
+/// Key of the localhub section in installed-files.
+pub const prompts_record_key = claude_md_path ++ "#localhub";
+
+const PromptsPlan = struct {
+    action: Action,
+    /// The whole new CLAUDE.local.md, or the section alone for create and keep.
+    content: []u8,
+};
+
+/// The section is lh's while it matches what lh last wrote; an edited section is kept.
+fn planPrompts(allocator: std.mem.Allocator, io: Io, installed: []const u8) !PromptsPlan {
+    const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse
+        return .{ .action = .create, .content = try allocator.dupe(u8, prompts_template) };
     defer allocator.free(existing);
-    return if (std.mem.find(u8, existing, prompts_marker) != null) .unchanged else .append;
+
+    const section = findSection(existing) orelse {
+        const separator: []const u8 = if (existing.len == 0) "" else if (existing[existing.len - 1] != '\n') "\n\n" else "\n";
+        return .{ .action = .append, .content = try std.mem.concat(allocator, u8, &.{ existing, separator, prompts_template }) };
+    };
+
+    const current = existing[section.start..section.end];
+    const current_hash = sectionHash(current);
+    if (std.mem.eql(u8, &current_hash, &sectionHash(prompts_template))) {
+        return .{ .action = .unchanged, .content = try allocator.dupe(u8, "") };
+    }
+    const recorded = recordedHash(installed, prompts_record_key) orelse
+        return .{ .action = .keep, .content = try allocator.dupe(u8, prompts_template) };
+    if (!std.mem.eql(u8, &current_hash, recorded)) {
+        return .{ .action = .keep, .content = try allocator.dupe(u8, prompts_template) };
+    }
+
+    const after = existing[section.end..];
+    const gap: []const u8 = if (after.len > 0) "\n" else "";
+    return .{ .action = .update, .content = try std.mem.concat(allocator, u8, &.{
+        existing[0..section.start],
+        std.mem.trimEnd(u8, prompts_template, "\n"),
+        "\n",
+        gap,
+        after,
+    }) };
 }
 
-fn applyPrompts(allocator: std.mem.Allocator, io: Io, action: Action) !void {
-    switch (action) {
-        .create => try Io.Dir.cwd().writeFile(io, .{
-            .sub_path = claude_md_path,
-            .data = prompts_template,
-            .flags = .{ .exclusive = true },
-        }),
-        .append => {
-            const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse
-                return error.FileNotFound;
-            defer allocator.free(existing);
-            const separator = if (existing.len > 0 and existing[existing.len - 1] != '\n') "\n\n" else "\n";
-            const content = try std.mem.concat(allocator, u8, &.{ separator, prompts_template });
-            defer allocator.free(content);
-            try files.append(io, claude_md_path, content);
-        },
-        else => {},
+/// Hash of a section, ignoring surrounding blank lines.
+pub fn sectionHash(section: []const u8) [64]u8 {
+    return hashHex(std.mem.trim(u8, section, " \t\r\n"));
+}
+
+pub const Range = struct { start: usize, end: usize };
+
+/// From the "## localhub" heading line to the next heading of level 1 or 2.
+pub fn findSection(content: []const u8) ?Range {
+    const start = if (std.mem.startsWith(u8, content, prompts_marker))
+        0
+    else
+        (std.mem.find(u8, content, "\n" ++ prompts_marker) orelse return null) + 1;
+
+    var pos = start + prompts_marker.len;
+    while (std.mem.findScalarPos(u8, content, pos, '\n')) |nl| {
+        const line = content[nl + 1 ..];
+        if (std.mem.startsWith(u8, line, "# ") or std.mem.startsWith(u8, line, "## ")) {
+            return .{ .start = start, .end = nl + 1 };
+        }
+        pos = nl + 1;
     }
+    return .{ .start = start, .end = content.len };
+}
+
+test findSection {
+    const doc = "# Mine\n\nnotes\n\n## localhub ワークフロー\n\n### a\nx\n## Other\ny\n";
+    const r = findSection(doc) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.startsWith(u8, doc[r.start..], "## localhub"));
+    try std.testing.expect(std.mem.startsWith(u8, doc[r.end..], "## Other"));
+    try std.testing.expect(findSection("no section\n") == null);
 }
 
 // ── Leftovers from older versions ──────────────────────────────────

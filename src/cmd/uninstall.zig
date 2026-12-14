@@ -74,7 +74,7 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
     }
 
     // CLAUDE.local.md
-    const claude_md_gone = try uninstallPrompts(arena, io, dry_run);
+    const claude_md_gone = try uninstallPrompts(arena, io, dry_run, installed);
 
     // .localhub/
     if (purge) {
@@ -273,21 +273,31 @@ fn isLhHook(hook: std.json.Value, lh_commands: []const []const u8) bool {
 // ── CLAUDE.local.md ────────────────────────────────────────────────
 
 /// Take the localhub section out of CLAUDE.local.md. Returns whether the file is gone.
-fn uninstallPrompts(arena: Allocator, io: Io, dry_run: bool) !bool {
+fn uninstallPrompts(arena: Allocator, io: Io, dry_run: bool, installed: []const u8) !bool {
     const path = update.claude_md_path;
+    const new_path = path ++ update.new_suffix;
+    if (files.exists(io, new_path)) {
+        try report(io, .remove, new_path, "");
+        if (!dry_run) try Io.Dir.cwd().deleteFile(io, new_path);
+    }
+
     const content = try files.readOptional(io, arena, path, 1 << 20) orelse return true;
-    const section = findSection(content) orelse {
+    const section = update.findSection(content) orelse {
         try report(io, .unchanged, path, "");
         return false;
     };
 
-    const ws = " \t\r\n";
-    const text = std.mem.trim(u8, content[section.start..section.end], ws);
-    if (!std.mem.eql(u8, text, std.mem.trim(u8, update.prompts_template, ws))) {
+    // lh's while it matches the current template or what lh last wrote.
+    const hash = update.sectionHash(content[section.start..section.end]);
+    const recorded = update.recordedHash(installed, update.prompts_record_key) orelse "";
+    const written_by_lh = std.mem.eql(u8, &hash, &update.sectionHash(update.prompts_template)) or
+        std.mem.eql(u8, &hash, recorded);
+    if (!written_by_lh) {
         try report(io, .keep, path, update.prompts_marker ++ " section was edited; remove it by hand");
         return false;
     }
 
+    const ws = " \t\r\n";
     const before = std.mem.trimEnd(u8, content[0..section.start], ws);
     const after = content[section.end..];
     if (before.len == 0 and std.mem.trim(u8, after, ws).len == 0) {
@@ -307,29 +317,6 @@ fn uninstallPrompts(arena: Allocator, io: Io, dry_run: bool) !bool {
     return false;
 }
 
-const Range = struct { start: usize, end: usize };
-
-/// From the "## localhub" heading to the next heading of level 1 or 2.
-fn findSection(content: []const u8) ?Range {
-    const marker = update.prompts_marker;
-    var start: usize = undefined;
-    if (std.mem.startsWith(u8, content, marker)) {
-        start = 0;
-    } else {
-        start = (std.mem.find(u8, content, "\n" ++ marker) orelse return null) + 1;
-    }
-
-    var pos = start + marker.len;
-    while (std.mem.findScalarPos(u8, content, pos, '\n')) |nl| {
-        const line = content[nl + 1 ..];
-        if (std.mem.startsWith(u8, line, "# ") or std.mem.startsWith(u8, line, "## ")) {
-            return .{ .start = start, .end = nl + 1 };
-        }
-        pos = nl + 1;
-    }
-    return .{ .start = start, .end = content.len };
-}
-
 // ── Older versions ─────────────────────────────────────────────────
 
 /// Older versions of `lh init` added a remote "local" pointing into .localhub/.
@@ -341,13 +328,6 @@ fn removeLegacyRemote(arena: Allocator, io: Io, dry_run: bool) !void {
     if (!dry_run) result = try git.run(arena, io, &.{ "remote", "remove", "local" });
 }
 
-test findSection {
-    const doc = "# Mine\n\nnotes\n\n## localhub ワークフロー\n\n### a\nx\n## Other\ny\n";
-    const r = findSection(doc) orelse return error.TestUnexpectedResult;
-    try std.testing.expect(std.mem.startsWith(u8, doc[r.start..], "## localhub"));
-    try std.testing.expect(std.mem.startsWith(u8, doc[r.end..], "## Other"));
-    try std.testing.expect(findSection("no section\n") == null);
-}
 
 test removeLhSettings {
     const a = std.testing.allocator;

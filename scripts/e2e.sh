@@ -105,6 +105,33 @@ exists .claude/commands/lh-work.md.lh-new
 contains .claude/commands/lh-work.md "my note"
 clean
 
+# The localhub section of CLAUDE.local.md: an old version lh wrote is replaced,
+# your notes around it stay, and an edited section is kept.
+cp CLAUDE.local.md "$work/section.md"
+old_section=$'## localhub\n\nold text'
+printf '# My notes\n\n%s\n\n## Mine\nkeep me\n' "$old_section" >CLAUDE.local.md
+old_hash=$(printf '%s' "$old_section" | shasum -a 256 | cut -d' ' -f1)
+grep -v 'CLAUDE.local.md#localhub' .localhub/installed-files >"$work/record"
+echo "$old_hash CLAUDE.local.md#localhub" >>"$work/record"
+cp "$work/record" .localhub/installed-files
+ok "$lh" update
+has "update     CLAUDE.local.md"
+lacks "old text"
+contains CLAUDE.local.md "# My notes"
+contains CLAUDE.local.md "keep me"
+contains CLAUDE.local.md "lh issue create"
+if grep -qF "old text" CLAUDE.local.md; then fail "old section left in CLAUDE.local.md"; fi
+ok "$lh" update
+has "unchanged  CLAUDE.local.md"
+
+printf '## localhub\n\nmy own words\n' >CLAUDE.local.md
+ok "$lh" update
+has "keep       CLAUDE.local.md"
+contains CLAUDE.local.md "my own words"
+contains CLAUDE.local.md.lh-new "lh issue create"
+clean
+cp "$work/section.md" CLAUDE.local.md
+
 # ── issues ────────────────────────────────────────────────────────────
 ok "$lh" issue create "Add login page" --body "Login form"
 has "feature/issue-001-add-login-page (from main)"

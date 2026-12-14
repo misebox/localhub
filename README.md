@@ -52,10 +52,10 @@ lh issue close 1                   # done
 | `.localhub/` | config, issues, reviews, memory, hook scripts |
 | `.claude/settings.local.json` | lh hooks and `Bash(lh:*)` are merged in; other settings are kept. If the file cannot be parsed, it is left as is and `settings.local.json.lh-new` is written |
 | `.claude/commands/lh-*.md` | slash commands |
-| `CLAUDE.local.md` | a `## localhub` section is appended if missing |
+| `CLAUDE.local.md` | a `## localhub` section is appended if missing, and replaced when lh has a new version; the rest of the file is not touched |
 | `.git/info/exclude` | the paths above are appended if missing |
 
-`lh update` replaces a slash command or hook script only if you have not edited it since lh wrote it. An edited file is kept, and the new version is written next to it with the `.lh-new` suffix.
+`lh update` replaces a slash command, hook script or the `## localhub` section only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix (for the section: `CLAUDE.local.md.lh-new`).
 
 `lh uninstall` undoes this, and `lh uninstall --dry-run` shows what it would do:
 
