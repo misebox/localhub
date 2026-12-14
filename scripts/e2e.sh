@@ -97,7 +97,7 @@ ng "$lh" status
 has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
-for cmd in init update uninstall issue review memory status generate safe-rm check-deny track flush; do
+for cmd in init update uninstall issue review memory status config guide generate safe-rm check-deny track flush; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done
@@ -107,7 +107,15 @@ ok "$lh" safe-rm a.txt --help
 ok "$lh" help init
 has "Usage: lh init"
 ok "$lh" --help
-has "Commands:"
+has "Typical flow:"
+ok "$lh" guide
+has "## setup:"
+has "## remove:"
+ok "$lh" guide work
+has "lh issue start 1"
+lacks "## plan:"
+ng "$lh" guide nope
+has "topics: setup"
 absent .localhub
 exists a.txt
 ng "$lh" init --force

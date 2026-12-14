@@ -29,6 +29,7 @@ src/
 │   ├── memory.zig
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
+│   ├── guide.zig       lh guide (text in resources/guide.md)
 │   ├── generate.zig
 │   ├── track.zig
 │   ├── flush.zig

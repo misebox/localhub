@@ -15,6 +15,7 @@ const check_deny_cmd = @import("cmd/check_deny.zig");
 const uninstall_cmd = @import("cmd/uninstall.zig");
 const log_permission_cmd = @import("cmd/log_permission.zig");
 const config_cmd = @import("cmd/config.zig");
+const guide_cmd = @import("cmd/guide.zig");
 
 pub const version = @import("build_options").version;
 
@@ -33,34 +34,49 @@ const Command = enum {
     @"safe-rm",
     @"check-deny",
     @"log-permission",
+    guide,
     help,
     version,
 };
 
 const usage =
-    \\lh -- localhub workflow manager
+    \\lh -- issues, reviews and notes for one git repository, kept in .localhub/
     \\
     \\Usage: lh <command> [args]
     \\
-    \\Commands:
-    \\  init       Set up localhub in this repository (see `lh init --help` for every file)
-    \\  update     Refresh hooks, commands, and CLAUDE.local.md
-    \\  uninstall  Remove what init/update set up ([--dry-run] [--purge] to delete .localhub/ too)
-    \\  issue      Manage issues (create/import/start/list/show/close/comment/block/unblock)
-    \\  review     Manage code reviews (start/add/verdict/list/show/diff)
-    \\  memory     Manage learned patterns (add/search/list/forget)
-    \\  status     Show project status
-    \\  config     Show or change settings such as base_branch (get/set)
-    \\  track      Record an edited file path
-    \\  flush      Write edit summary to current issue
-    \\  generate   Output templates (hooks/commands/prompts)
-    \\  safe-rm    Safely delete files/directories within project
-    \\  check-deny PreToolUse hook: deny destructive Bash commands (reads hook JSON)
-    \\  log-permission  PermissionRequest hook: log permission prompts (reads hook JSON)
-    \\  help       Show this help, or `lh help <command>` for one command
-    \\  version    Show version
+    \\Typical flow:
+    \\  lh issue create "Add login"     write down a task (no branch yet)
+    \\  lh issue start 1                create its branch and switch to it
+    \\  ... edit and commit ...
+    \\  lh review start --issue 1       save the changes as a review
+    \\  lh issue close 1
     \\
-    \\Command help: lh <command> --help  (or -h, or lh help <command>)
+    \\Daily work:
+    \\  issue      create, import, start, list, show, comment, block, unblock, close
+    \\  review     start, add, verdict, list, show, diff
+    \\  status     Base branch, current branch and counts of issues, reviews, patterns
+    \\  memory     add, search, list, forget learned patterns
+    \\
+    \\Setup:
+    \\  init       Set up lh in this repository (`lh init --help` lists every file)
+    \\  config     Show or change settings such as base_branch (get, set)
+    \\  update     Refresh hooks, slash commands and CLAUDE.local.md after upgrading lh
+    \\  uninstall  Remove what init and update set up (--purge: .localhub/ too)
+    \\
+    \\Run by Claude Code hooks, not by hand:
+    \\  track           Record an edited file path
+    \\  flush           Add a summary of edited files to the current branch's issue
+    \\  check-deny      Deny destructive Bash commands
+    \\  log-permission  Log permission prompts
+    \\
+    \\Other:
+    \\  safe-rm    Delete files inside the current directory or /tmp
+    \\  generate   Print the hook, slash command and prompt templates
+    \\  guide      How to use lh, task by task (`lh guide <topic>` for one)
+    \\  help       This help (`lh help <command>` for one command)
+    \\  version    Show the version
+    \\
+    \\New to lh: lh guide.  Every option of a command: lh <command> --help
     \\
 ;
 
@@ -121,6 +137,7 @@ fn commandUsage(cmd: Command) []const u8 {
         ,
         .issue => issue_cmd.usage,
         .config => config_cmd.usage,
+        .guide => guide_cmd.usage,
         .review => review_cmd.usage,
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
@@ -166,7 +183,7 @@ pub fn main(init: std.process.Init) !void {
         },
         // Hooks run in every project; outside a localhub project they do nothing.
         .track, .flush, .@"log-permission" => if (!try paths.enterProjectRoot(gpa, io)) return,
-        .init, .generate, .@"safe-rm", .@"check-deny", .help, .version => {},
+        .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
     }
 
     dispatch(cmd, gpa, io, args[2..]) catch |err| {
@@ -184,6 +201,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .status => try status_cmd.run(gpa, io, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
+        .guide => try guide_cmd.run(io, sub_args),
         .generate => try generate_cmd.run(io, sub_args),
         .track => try track_cmd.run(gpa, io, sub_args),
         .flush => try flush_cmd.run(gpa, io, sub_args),
@@ -211,4 +229,5 @@ test {
     _ = @import("lib/issues.zig");
     _ = @import("cmd/update.zig");
     _ = @import("cmd/config.zig");
+    _ = @import("cmd/guide.zig");
 }
