@@ -123,7 +123,7 @@ The command is split the way a shell splits it, so extra spaces, `git -C <dir>`,
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
-`lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, settings, remember, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
+`lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, settings, remember, safety, data, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
 
 Project commands (`issue`, `review`, `memory`, `status`, `update`, `uninstall`) work from any subdirectory of the project.
 
