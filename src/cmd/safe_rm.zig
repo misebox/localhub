@@ -9,7 +9,8 @@ pub const usage =
     \\Usage: lh safe-rm <path> [<path>...]
             \\
             \\Safely delete files/directories within the current directory or /tmp.
-            \\  - Paths are resolved (.., symlinked parents) before the check
+            \\  - Each path is judged as an absolute path, after resolving ., .. and
+            \\    symlinked parents; the resolved path is printed when deleted
             \\  - A symlink is removed itself; its target is never touched
             \\  - The current directory, its parents, and any .git or .localhub
             \\    (or anything inside them) are never deleted
@@ -29,7 +30,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     var failed = false;
     for (args) |arg| {
         processPath(allocator, io, cwd_real, tmp_real, arg) catch |err| {
-            printErr(io, "{s}: {s}\n", .{ arg, @errorName(err) });
+            // A refusal has already been printed with its reason.
+            if (err != error.Refused) printErr(io, "{s}: {s}\n", .{ arg, @errorName(err) });
             failed = true;
         };
     }
@@ -40,25 +42,26 @@ fn processPath(allocator: std.mem.Allocator, io: Io, cwd_real: []const u8, tmp_r
     const target = try resolveTarget(allocator, io, path);
     defer allocator.free(target);
 
-    if (isProtected(target)) return error.ProtectedPath;
-    // The current directory and its parents hold the project, even inside /tmp.
-    if (std.mem.eql(u8, target, cwd_real) or isUnderDir(cwd_real, target)) return error.ContainsCurrentDirectory;
-
-    const allowed = isUnderDir(target, cwd_real) or
-        (if (tmp_real) |t| isUnderDir(target, t) else false);
-    if (!allowed) return error.OutsideAllowedDirectories;
-
+    if (refusal(target, cwd_real, tmp_real)) |reason| {
+        printErr(io, "refused: {s} (resolved: {s}): {s}\n", .{ path, target, reason });
+        return error.Refused;
+    }
     try Io.Dir.cwd().deleteTree(io, target);
-    try cli.print(io, "deleted: {s}\n", .{path});
+    try cli.print(io, "deleted: {s}\n", .{target});
 }
 
-/// Resolve the parent directory (following symlinks) and keep the last
-/// component as is, so a symlink is judged and deleted as the link itself.
+/// The absolute path to judge and delete. `.`, `..` and symlinked parents are
+/// resolved; a last component that is a symlink is kept, so the link itself
+/// is judged and deleted, never its target.
 fn resolveTarget(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
     const trimmed = std.mem.trimEnd(u8, path, "/");
+    if (trimmed.len == 0) return error.InvalidPath; // "" or "/"
     const base = std.fs.path.basename(trimmed);
-    if (base.len == 0 or std.mem.eql(u8, base, ".") or std.mem.eql(u8, base, "..")) {
-        return error.InvalidPath;
+    if (std.mem.eql(u8, base, ".") or std.mem.eql(u8, base, "..")) {
+        // "sub/x/.." names a directory, not a link: resolve all of it.
+        const real = try Io.Dir.cwd().realPathFileAlloc(io, trimmed, allocator);
+        defer allocator.free(real);
+        return allocator.dupe(u8, real);
     }
 
     const parent = std.fs.path.dirname(trimmed) orelse ".";
@@ -69,6 +72,37 @@ fn resolveTarget(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
     try Io.Dir.cwd().access(io, trimmed, .{ .follow_symlinks = false });
 
     return std.fs.path.join(allocator, &.{ parent_real, base });
+}
+
+/// Why the resolved absolute `target` must not be deleted, or null if it may.
+fn refusal(target: []const u8, cwd_real: []const u8, tmp_real: ?[]const u8) ?[]const u8 {
+    if (isProtected(target)) return ".git and .localhub are never deleted";
+    // The current directory and its parents hold the project, even inside /tmp.
+    if (std.mem.eql(u8, target, cwd_real) or isUnderDir(cwd_real, target)) {
+        return "it is the current directory or contains it";
+    }
+    const allowed = isUnderDir(target, cwd_real) or
+        (if (tmp_real) |t| isUnderDir(target, t) else false);
+    if (!allowed) return "outside the current directory and /tmp";
+    return null;
+}
+
+test refusal {
+    const cwd = "/home/u/proj";
+    const tmp = "/private/tmp";
+    try std.testing.expect(refusal("/home/u/proj/build", cwd, tmp) == null);
+    try std.testing.expect(refusal("/private/tmp/x", cwd, tmp) == null);
+    try std.testing.expect(refusal("/home/u/proj", cwd, tmp) != null);
+    try std.testing.expect(refusal("/home/u", cwd, tmp) != null);
+    try std.testing.expect(refusal("/home/u/other", cwd, tmp) != null);
+    try std.testing.expect(refusal("/private/tmp", cwd, tmp) != null);
+    try std.testing.expect(refusal("/home/u/proj/.git", cwd, tmp) != null);
+    try std.testing.expect(refusal("/home/u/proj/sub/.localhub/x", cwd, tmp) != null);
+    // A project under /tmp: itself and its parents are refused, its files are not.
+    const tmp_cwd = "/private/tmp/work/p1";
+    try std.testing.expect(refusal("/private/tmp/work/p1", tmp_cwd, tmp) != null);
+    try std.testing.expect(refusal("/private/tmp/work", tmp_cwd, tmp) != null);
+    try std.testing.expect(refusal("/private/tmp/work/p1/build", tmp_cwd, tmp) == null);
 }
 
 /// Whether path is strictly inside dir.
