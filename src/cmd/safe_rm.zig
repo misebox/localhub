@@ -2,15 +2,18 @@ const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 
+/// Top-level names under the project that are never deleted.
+const protected_names = [_][]const u8{ ".git", ".localhub" };
+
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) {
         try cli.write(io,
             \\Usage: lh safe-rm <path> [<path>...]
             \\
-            \\Safely delete files/directories within the current project.
-            \\  - /tmp paths are always allowed
-            \\  - Paths under cwd are allowed
-            \\  - Paths outside cwd are rejected
+            \\Safely delete files/directories within the current directory or /tmp.
+            \\  - Paths are resolved (.., symlinked parents) before the check
+            \\  - A symlink is removed itself; its target is never touched
+            \\  - The current directory itself, .git and .localhub are never deleted
             \\
         );
         return;
@@ -20,49 +23,85 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         cli.fail(io, "safe-rm: failed to resolve cwd: {s}", .{@errorName(err)});
     defer allocator.free(cwd_real);
 
+    const tmp_real = Io.Dir.cwd().realPathFileAlloc(io, "/tmp", allocator) catch null;
+    defer if (tmp_real) |t| allocator.free(t);
+
+    var failed = false;
     for (args) |arg| {
-        processPath(allocator, io, cwd_real, arg);
+        processPath(allocator, io, cwd_real, tmp_real, arg) catch |err| {
+            printErr(io, "{s}: {s}\n", .{ arg, @errorName(err) });
+            failed = true;
+        };
     }
+    if (failed) std.process.exit(1);
 }
 
-fn processPath(allocator: std.mem.Allocator, io: Io, cwd_real: []const u8, path: []const u8) void {
-    // /tmp paths are always allowed
-    if (std.mem.startsWith(u8, path, "/tmp/") or std.mem.eql(u8, path, "/tmp")) {
-        doDelete(io, path);
-        return;
-    }
+fn processPath(allocator: std.mem.Allocator, io: Io, cwd_real: []const u8, tmp_real: ?[]const u8, path: []const u8) !void {
+    const target = try resolveTarget(allocator, io, path);
+    defer allocator.free(target);
 
-    // Resolve realpath to check if under cwd
-    const real = Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch |err| {
-        printErr(io, "skip: {s} ({s})\n", .{ path, @errorName(err) });
-        return;
-    };
-    defer allocator.free(real);
+    if (isProtected(target, cwd_real)) return error.ProtectedPath;
 
-    if (!isUnderDir(real, cwd_real)) {
-        printErr(io, "deny: {s} (outside project directory)\n", .{path});
-        return;
-    }
+    const allowed = isUnderDir(target, cwd_real) or
+        (if (tmp_real) |t| isUnderDir(target, t) else false);
+    if (!allowed) return error.OutsideAllowedDirectories;
 
-    doDelete(io, path);
+    try Io.Dir.cwd().deleteTree(io, target);
+    try cli.print(io, "deleted: {s}\n", .{path});
 }
 
+/// Resolve the parent directory (following symlinks) and keep the last
+/// component as is, so a symlink is judged and deleted as the link itself.
+fn resolveTarget(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
+    const trimmed = std.mem.trimEnd(u8, path, "/");
+    const base = std.fs.path.basename(trimmed);
+    if (base.len == 0 or std.mem.eql(u8, base, ".") or std.mem.eql(u8, base, "..")) {
+        return error.InvalidPath;
+    }
+
+    const parent = std.fs.path.dirname(trimmed) orelse ".";
+    const parent_real = try Io.Dir.cwd().realPathFileAlloc(io, parent, allocator);
+    defer allocator.free(parent_real);
+
+    // Fails with FileNotFound when the target does not exist.
+    try Io.Dir.cwd().access(io, trimmed, .{ .follow_symlinks = false });
+
+    return std.fs.path.join(allocator, &.{ parent_real, base });
+}
+
+/// Whether path is strictly inside dir.
 fn isUnderDir(path: []const u8, dir: []const u8) bool {
     if (!std.mem.startsWith(u8, path, dir)) return false;
-    // Exact match (deleting cwd itself) is not allowed
     if (path.len == dir.len) return false;
-    // Must have separator after dir prefix
+    if (std.mem.endsWith(u8, dir, "/")) return true;
     return path[dir.len] == '/';
 }
 
-fn doDelete(io: Io, path: []const u8) void {
-    Io.Dir.cwd().deleteTree(io, path) catch |err| {
-        printErr(io, "error: {s} ({s})\n", .{ path, @errorName(err) });
-        return;
-    };
-    cli.print(io, "deleted: {s}\n", .{path}) catch {};
+/// Whether path is a protected directory directly under the project, or inside one.
+fn isProtected(path: []const u8, cwd_real: []const u8) bool {
+    if (!isUnderDir(path, cwd_real)) return false;
+    const rel = std.mem.trimStart(u8, path[cwd_real.len..], "/");
+    const first = rel[0 .. std.mem.findScalar(u8, rel, '/') orelse rel.len];
+    for (protected_names) |name| {
+        if (std.mem.eql(u8, first, name)) return true;
+    }
+    return false;
 }
 
 fn printErr(io: Io, comptime fmt: []const u8, args: anytype) void {
     cli.printErr(io, "[lh safe-rm] " ++ fmt, args);
+}
+
+test isUnderDir {
+    try std.testing.expect(isUnderDir("/a/b/c", "/a/b"));
+    try std.testing.expect(!isUnderDir("/a/b", "/a/b"));
+    try std.testing.expect(!isUnderDir("/a/bc", "/a/b"));
+    try std.testing.expect(isUnderDir("/a/b", "/"));
+}
+
+test isProtected {
+    try std.testing.expect(isProtected("/p/.git", "/p"));
+    try std.testing.expect(isProtected("/p/.localhub/issues", "/p"));
+    try std.testing.expect(!isProtected("/p/src/.git", "/p"));
+    try std.testing.expect(!isProtected("/p/.gitignore", "/p"));
 }
