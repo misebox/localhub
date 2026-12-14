@@ -80,6 +80,73 @@ test putFrontmatterField {
     try std.testing.expect(try putFrontmatterField(a, "no frontmatter\n", "x", "y") == null);
 }
 
+/// Path of the issue `branch` belongs to: "feature/issue-001-..." names it,
+/// and a branch attached with `lh issue link` is found by its "branch:"
+/// field. Caller owns the result.
+pub fn findForBranch(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {
+    if (parseIssueBranch(branch)) |id| {
+        if (try find(allocator, io, id)) |p| return p;
+    }
+    return findByBranch(allocator, io, branch);
+}
+
+/// "feature/issue-001-slug" -> "001"
+fn parseIssueBranch(branch: []const u8) ?[]const u8 {
+    const prefix = "feature/issue-";
+    if (!std.mem.startsWith(u8, branch, prefix)) return null;
+    const rest = branch[prefix.len..];
+    const id_part = rest[0 .. std.mem.findScalar(u8, rest, '-') orelse return null];
+    _ = std.fmt.parseInt(u32, id_part, 10) catch return null;
+    return id_part;
+}
+
+test parseIssueBranch {
+    try std.testing.expectEqualStrings("001", parseIssueBranch("feature/issue-001-add-login") orelse "");
+    try std.testing.expect(parseIssueBranch("feature/other") == null);
+    try std.testing.expect(parseIssueBranch("feature/issue-x-y") == null);
+}
+
+/// The "### auto" sections `lh flush` appends (lists of edited files), taken
+/// out of an issue: the text without them, and each listed path once.
+pub const AutoSplit = struct {
+    text: []const u8,
+    files: []const []const u8,
+};
+
+pub fn splitAuto(arena: std.mem.Allocator, content: []const u8) !AutoSplit {
+    var text: std.ArrayList(u8) = .empty;
+    var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var in_auto = false;
+    var it = std.mem.splitScalar(u8, content, '\n');
+    var first = true;
+    while (it.next()) |line| {
+        const t = std.mem.trimEnd(u8, line, "\r");
+        if (std.mem.startsWith(u8, t, "#")) in_auto = std.mem.eql(u8, t, "### auto");
+        if (in_auto) {
+            if (std.mem.startsWith(u8, t, "- ")) try seen.put(arena, t[2..], {});
+            continue;
+        }
+        if (!first) try text.append(arena, '\n');
+        try text.appendSlice(arena, line);
+        first = false;
+    }
+    // Drop the blank lines the removed sections leave at the end.
+    const trimmed = std.mem.trimEnd(u8, text.items, "\n");
+    return .{
+        .text = if (trimmed.len < text.items.len) text.items[0 .. trimmed.len + 1] else text.items,
+        .files = seen.keys(),
+    };
+}
+
+test splitAuto {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const s = try splitAuto(arena_state.allocator(), "# T\n\n## Description\n\nx\n\n### auto\n\nEdited 2 files:\n- a.zig\n- b.zig\n\n### 2026-12-15\n\nnote\n\n### auto\n\nEdited 1 file:\n- a.zig\n");
+    try std.testing.expectEqualStrings("# T\n\n## Description\n\nx\n\n### 2026-12-15\n\nnote\n", s.text);
+    try std.testing.expectEqual(@as(usize, 2), s.files.len);
+    try std.testing.expectEqualStrings("b.zig", s.files[1]);
+}
+
 /// Path of the issue whose frontmatter has "branch: <branch>", in open/,
 /// blocked/ or closed/. Caller owns the result.
 pub fn findByBranch(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {

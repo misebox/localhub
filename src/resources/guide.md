@@ -185,7 +185,21 @@ This saves the diff from where the branch left its base to the working tree.
 - It contains commits and uncommitted changes to tracked files.
 - New files that git does not track yet are listed but not included. Add
   `--include-untracked` to include them, or `git add` them first.
-- Without `--issue`, the diff is against `base_branch`.
+
+The review belongs to the issue:
+
+- Without `--issue`, it belongs to the current branch's issue (an issue
+  branch, or one attached with `lh issue link`).
+- `--no-issue` makes a review of no issue. Its diff is against
+  `base_branch`.
+- `lh issue show 1` lists the issue's reviews with their verdicts, and on
+  the `--web` pages the issue and its reviews link to each other.
+- After request-changes, fix the code and start a new review of the same
+  issue; the issue shows them in order.
+
+`lh issue show` sums up the lists of edited files that lh records in the
+issue in one line; `lh issue show 1 --full` shows the file as it is. The
+web page folds them.
 
 Then record findings, and a verdict:
 

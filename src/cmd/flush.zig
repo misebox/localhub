@@ -17,12 +17,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const branch_name = std.mem.trim(u8, branch, "\n\r ");
     if (branch_name.len == 0) return;
 
-    // feature/issue-001-... names its issue; a branch attached with
-    // `lh issue link` is found through the issue's "branch:" field.
-    const issue_path = (if (parseIssueBranch(branch_name)) |issue_id|
-        issues.find(allocator, io, issue_id) catch return
-    else
-        issues.findByBranch(allocator, io, branch_name) catch return) orelse return;
+    const issue_path = (issues.findForBranch(allocator, io, branch_name) catch return) orelse return;
     defer allocator.free(issue_path);
 
     const content = Io.Dir.cwd().readFileAlloc(io, edited_files_path, allocator, .limited(1 << 20)) catch return;
@@ -70,21 +65,4 @@ test summarize {
     defer a.free(msg);
     try std.testing.expectEqualStrings("\n### auto\n\nEdited 2 files:\n- src/a.zig\n- /other/b.md\n", msg);
     try std.testing.expect(try summarize(a, "\n", "/p") == null);
-}
-
-/// "feature/issue-001-slug" -> "001"
-fn parseIssueBranch(branch: []const u8) ?[]const u8 {
-    const prefix = "feature/issue-";
-    if (!std.mem.startsWith(u8, branch, prefix)) return null;
-
-    const rest = branch[prefix.len..];
-    const id_part = rest[0 .. std.mem.findScalar(u8, rest, '-') orelse return null];
-    _ = std.fmt.parseInt(u32, id_part, 10) catch return null;
-    return id_part;
-}
-
-test parseIssueBranch {
-    try std.testing.expectEqualStrings("001", parseIssueBranch("feature/issue-001-x") orelse return error.TestUnexpectedResult);
-    try std.testing.expect(parseIssueBranch("main") == null);
-    try std.testing.expect(parseIssueBranch("feature/issue-abc-x") == null);
 }

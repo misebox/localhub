@@ -26,10 +26,16 @@ pub const Place = union(enum) {
     line: struct { file: usize, hunk: usize, line: usize },
 };
 
+/// In a review directory: "---\nissue: 001\nbase: main\ncreated: ...\n---\n",
+/// written by `lh review start`. Older reviews have none.
+pub const info_file = "info";
+
 pub const Review = struct {
     id: []const u8,
     done: bool,
     verdict: ?[]const u8,
+    /// The issue it reviews, such as "001", or null.
+    issue: ?[]const u8,
     files: []const diff.File,
     findings: []const Finding,
     places: []const Place,
@@ -157,7 +163,56 @@ pub fn load(arena: std.mem.Allocator, io: Io, review_dir: []const u8, id: []cons
     const places = try arena.alloc(Place, findings.items.len);
     for (findings.items, places) |f, *p| p.* = place(files, f);
 
-    return .{ .id = id, .done = done, .verdict = verdict, .files = files, .findings = findings.items, .places = places };
+    return .{ .id = id, .done = done, .verdict = verdict, .issue = try readIssue(arena, io, dir), .files = files, .findings = findings.items, .places = places };
+}
+
+fn readIssue(arena: std.mem.Allocator, io: Io, dir: Io.Dir) !?[]const u8 {
+    const info = dir.readFileAlloc(io, info_file, arena, .limited(1 << 16)) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    const issue = issues.frontmatterField(info, "issue") orelse return null;
+    return if (issue.len > 0) issue else null;
+}
+
+/// A review of an issue, without its diff and findings.
+pub const Brief = struct {
+    id: []const u8,
+    done: bool,
+    verdict: ?[]const u8,
+};
+
+/// The reviews of issue `issue_id` ("001"), oldest first.
+pub fn reviewsOf(arena: std.mem.Allocator, io: Io, issue_id: []const u8) ![]Brief {
+    var list: std.ArrayList(Brief) = .empty;
+    for ([_][]const u8{ "active", "done" }) |state| {
+        const parent = try std.fmt.allocPrint(arena, ".localhub/reviews/{s}", .{state});
+        var pdir = Io.Dir.cwd().openDir(io, parent, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer pdir.close(io);
+        var iter = pdir.iterate();
+        while (try iter.next(io)) |entry| {
+            if (entry.kind != .directory) continue;
+            var dir = pdir.openDir(io, entry.name, .{}) catch continue;
+            defer dir.close(io);
+            const issue = try readIssue(arena, io, dir) orelse continue;
+            if (!std.mem.eql(u8, issue, issue_id)) continue;
+            const summary = dir.readFileAlloc(io, "summary.md", arena, .limited(1 << 16)) catch null;
+            try list.append(arena, .{
+                .id = try arena.dupe(u8, entry.name),
+                .done = std.mem.eql(u8, state, "done"),
+                .verdict = if (summary) |s| issues.frontmatterField(s, "verdict") else null,
+            });
+        }
+    }
+    std.mem.sort(Brief, list.items, {}, struct {
+        fn lt(_: void, a: Brief, b: Brief) bool {
+            return (std.fmt.parseInt(u32, a.id, 10) catch 0) < (std.fmt.parseInt(u32, b.id, 10) catch 0);
+        }
+    }.lt);
+    return list.items;
 }
 
 fn lessThanString(_: void, a: []const u8, b: []const u8) bool {
@@ -214,6 +269,7 @@ const Style = struct {
 pub fn writeText(w: *Io.Writer, r: Review, color: bool) !void {
     const st: Style = .{ .on = color };
     try w.print("{s}Review #{s}{s}  {s}\n", .{ st.s("\x1b[1m"), r.id, st.reset(), if (r.done) "done" else "active" });
+    if (r.issue) |i| try w.print("Issue: #{s}  (lh issue show {s})\n", .{ i, i });
     try w.print("Verdict: {s}\n", .{r.verdict orelse "(none yet)"});
     try writeCounts(w, r);
     try w.writeAll("\n");
@@ -325,14 +381,23 @@ fn textFinding(w: *Io.Writer, st: Style, f: Finding, with_location: bool) !void 
 
 /// The page content: the whole diff with each finding under its line.
 /// Files with findings are open; the others are folded.
-pub fn writeHtml(w: *Io.Writer, r: Review) !void {
+pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
     try w.print("<h1>Review #{s} ", .{r.id});
     try html.label(w, if (r.done) "done" else "active");
     if (r.verdict) |v| {
         try w.writeAll(" ");
         try html.label(w, v);
     }
-    try w.writeAll("</h1>\n<p class=\"muted\">");
+    try w.writeAll("</h1>\n");
+    if (r.issue) |i| {
+        try w.print("<p>Issue <a href=\"issue-{s}.html\">#{s}", .{ i, i });
+        if (issue_title) |t| {
+            try w.writeAll(" ");
+            try escaped(w, t);
+        }
+        try w.writeAll("</a></p>\n");
+    }
+    try w.writeAll("<p class=\"muted\">");
     try writeCounts(w, r);
     try w.writeAll("</p>\n");
 

@@ -91,12 +91,12 @@ lh issue delete <id>               Delete an issue no other issue depends on
 lh issue start <id> [--from <branch>] [--worktree]   Create the issue branch and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
 lh issue list [--all|--blocked] [--web]   List issues ("waits for #N" while a dependency is open)
-lh issue show <id> [--web]         Show issue
+lh issue show <id> [--full] [--web]   Show issue and its reviews (--full: the file as is)
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
 lh issue block <id> <reason>       Block issue
 lh issue unblock <id>              Unblock issue
-lh review start [--issue <id>] [--include-untracked]   Start review (saves the diff since the base branch)
+lh review start [--issue <id> | --no-issue] [--include-untracked]   Start review of an issue (default: the current branch's) and save the diff since the base branch
 lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict

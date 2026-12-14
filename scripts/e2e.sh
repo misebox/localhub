@@ -342,6 +342,19 @@ echo "$PWD/login.txt" >>.localhub/tmp/edited-files.txt
 ok "$lh" flush
 contains .localhub/issues/closed/001-add-login-page.md "Edited 1 file:"
 contains .localhub/issues/closed/001-add-login-page.md "- login.txt"
+# issue show sums up the recorded files and lists the issue's reviews.
+ok "$lh" issue show 1
+has "Files edited by Claude Code: 1"
+lacks "### auto"
+has "Reviews:"
+has "#001  done   approve"
+ok "$lh" issue show 1 --full
+has "### auto"
+lacks "Reviews:"
+ok "$lh" issue show 1 --web --no-open
+contains .localhub/web/issue-001.html 'href="review-001.html"'
+contains .localhub/web/issue-001.html "Files edited by Claude Code"
+contains .localhub/web/review-001.html 'href="issue-001.html"'
 git stash -q
 
 # ── memory ────────────────────────────────────────────────────────────
@@ -470,7 +483,7 @@ hook() {
 }
 started='{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"lh review start"},"tool_response":{"stdout":"Started review #004\n"}}'
 ok "$lh" review start
-has "Started review #004"
+has "Started review #004 for issue #007 (the current branch's issue)"
 hook record "$started"
 hook check '{"session_id":"s1","tool_name":"Read","tool_input":{}}'
 [ ! -s "$out" ] || fail "told before the review was cancelled"
@@ -483,8 +496,10 @@ has "Review #004 was cancelled"
 hook check '{"session_id":"s1","tool_name":"Read","tool_input":{}}'
 [ ! -s "$out" ] || fail "told twice"
 # A session that cancels its own review is not told.
-ok "$lh" review start
+ng "$lh" review start --issue 7 --no-issue
+ok "$lh" review start --no-issue
 has "Started review #005"
+lacks "for issue"
 hook record '{"session_id":"s3","tool_response":{"stdout":"Started review #005\n"}}'
 ok "$lh" review cancel 5
 hook record '{"session_id":"s3","tool_response":{"stdout":"Cancelled review #005\n"}}'

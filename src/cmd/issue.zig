@@ -12,6 +12,7 @@ const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
 const update_cmd = @import("update.zig");
 const web = @import("web.zig");
+const view = @import("review_view.zig");
 
 const lh = paths.localhub_dir;
 const lock_path = lh ++ "/tmp/issue.lock";
@@ -54,7 +55,8 @@ pub const usage =
             \\Look:
             \\  list [--all|--blocked]   Open issues ("waits for #N" while a dependency
             \\                           is open); --all adds blocked and closed ones
-            \\  show <id>                The issue file
+            \\  show <id> [--full]       The issue with its reviews. The edited-file lists
+            \\                           lh records are summed up; --full: the file as is
             \\  list --web, show <id> --web
             \\                           Write the pages to .localhub/web/ and open this
             \\                           one in the browser (--no-open: only write them)
@@ -949,20 +951,49 @@ fn lessThanById(_: void, a: []const u8, b: []const u8) bool {
 fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !void {
     const parsed = try web.takeOptions(allocator, io, all_args);
     defer allocator.free(parsed.rest);
-    const args = parsed.rest;
-    if (args.len != 1) cli.fail(io, "usage: lh issue show <id> [--web]", .{});
-
-    const path = try findIssue(allocator, io, args[0]);
-    defer allocator.free(path);
-    if (parsed.options.web) {
-        const name = std.fs.path.basename(path);
-        return web.publish(allocator, io, .{ .issue = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len] }, parsed.options.no_open);
+    var full = false;
+    var id_arg: ?[]const u8 = null;
+    for (parsed.rest) |a| {
+        if (std.mem.eql(u8, a, "--full")) {
+            full = true;
+        } else if (id_arg == null and a.len > 0 and a[0] != '-') {
+            id_arg = a;
+        } else {
+            cli.fail(io, "unexpected argument: {s} (usage: lh issue show <id> [--full] [--web])", .{a});
+        }
     }
+    const id_text = id_arg orelse cli.fail(io, "usage: lh issue show <id> [--full] [--web]", .{});
 
-    const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
-    defer allocator.free(content);
+    const path = try findIssue(allocator, io, id_text);
+    defer allocator.free(path);
+    const name = std.fs.path.basename(path);
+    const id = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len];
+    if (parsed.options.web) return web.publish(allocator, io, .{ .issue = id }, parsed.options.no_open);
 
-    try cli.write(io, content);
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(16 << 20));
+    if (full) return cli.write(io, content);
+
+    // The edited-file lists lh flush appends are summed up in one line.
+    const split = try issues.splitAuto(arena, content);
+    var buf: [4096]u8 = undefined;
+    var fw = cli.stdoutWriter(io, &buf);
+    const w = &fw.interface;
+    try w.writeAll(split.text);
+    if (split.files.len > 0) {
+        try w.print("\n(Files edited by Claude Code: {d}, recorded automatically; --full shows them)\n", .{split.files.len});
+    }
+    const reviews = try view.reviewsOf(arena, io, id);
+    if (reviews.len > 0) {
+        try w.writeAll("\nReviews:\n");
+        for (reviews) |r| {
+            try w.print("  #{s}  {s: <7}{s}\n", .{ r.id, if (r.done) "done" else "active", r.verdict orelse "" });
+        }
+        try w.writeAll("  (lh review show <id>)\n");
+    }
+    try w.flush();
 }
 
 /// Path of the issue `id_text` in open/, blocked/ or closed/; fails if there is none.

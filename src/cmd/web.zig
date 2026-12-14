@@ -195,12 +195,12 @@ fn writePage(arena: std.mem.Allocator, io: Io, name: []const u8, site: Site, sec
     try files.writeAtomic(io, try std.fs.path.join(arena, &.{ web_dir, name }), aw.written());
 }
 
-fn writeOne(arena: std.mem.Allocator, io: Io, name: []const u8, site: Site, section: html.Section, item: anytype, body: fn (*Io.Writer, Site, @TypeOf(item)) anyerror!void) !void {
+fn writeOne(arena: std.mem.Allocator, io: Io, name: []const u8, site: Site, section: html.Section, item: anytype, body: fn (*Io.Writer, std.mem.Allocator, Site, @TypeOf(item)) anyerror!void) !void {
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     const title = try std.fmt.allocPrint(arena, "{s} #{s}", .{ if (section == .issues) "Issue" else "Review", item.id });
     try html.pageStart(w, title, site.repository, section);
-    try body(w, site, item);
+    try body(w, arena, site, item);
     try html.pageEnd(w);
     try files.writeAtomic(io, try std.fs.path.join(arena, &.{ web_dir, name }), aw.written());
 }
@@ -296,8 +296,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
     try w.writeAll("</table>\n");
 }
 
-fn writeIssuePage(w: *Io.Writer, site: Site, i: Issue) !void {
-    _ = site;
+fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue) !void {
     try w.print("<h1><span class=\"muted\">#{s}</span> ", .{i.id});
     try html.escaped(w, i.title);
     try w.writeAll(" ");
@@ -333,9 +332,36 @@ fn writeIssuePage(w: *Io.Writer, site: Site, i: Issue) !void {
     const base = issues.frontmatterField(i.content, "base") orelse "";
     if (base.len > 0) try metaCode(w, "Base", base);
     try metaCode(w, "File", i.path);
-    try w.writeAll("</table>\n<div class=\"box\">\n");
-    try html.markdown(w, issueBody(i.content, i.title));
+    try w.writeAll("</table>\n");
+
+    // Reviews of this issue, newest first.
+    try w.writeAll("<h2>Reviews</h2>\n");
+    var any = false;
+    var k = site.reviews.len;
+    while (k > 0) {
+        k -= 1;
+        const r = site.reviews[k];
+        const issue = r.issue orelse continue;
+        if (!std.mem.eql(u8, issue, i.id)) continue;
+        if (!any) try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
+        any = true;
+        try reviewRow(w, r, false);
+    }
+    try w.writeAll(if (any) "</table>\n" else "<p class=\"muted\">None yet.</p>\n");
+
+    const split = try issues.splitAuto(arena, issueBody(i.content, i.title));
+    try w.writeAll("<div class=\"box\">\n");
+    try html.markdown(w, split.text);
     try w.writeAll("</div>\n");
+    if (split.files.len > 0) {
+        try w.print("<details class=\"box\"><summary>Files edited by Claude Code <span class=\"muted\">({d}, recorded automatically)</span></summary>\n<ul>\n", .{split.files.len});
+        for (split.files) |f| {
+            try w.writeAll("<li><code>");
+            try html.escaped(w, f);
+            try w.writeAll("</code></li>\n");
+        }
+        try w.writeAll("</ul>\n</details>\n");
+    }
 }
 
 /// The issue text after the frontmatter and the "# Title" line.
@@ -363,23 +389,36 @@ fn writeReviewList(w: *Io.Writer, _: std.mem.Allocator, _: Io, site: Site) !void
 }
 
 fn reviewTable(w: *Io.Writer, all: []const view.Review, active_only: bool) !void {
-    try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
+    try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Issue</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
     var i = all.len;
     while (i > 0) {
         i -= 1;
         const r = all[i];
         if (active_only and r.done) continue;
-        try w.print("<tr><td><a href=\"review-{s}.html\">#{s}</a></td><td>", .{ r.id, r.id });
-        try html.label(w, if (r.done) "done" else "active");
-        try w.writeAll("</td><td>");
-        if (r.verdict) |v| try html.label(w, v);
-        try w.print("</td><td>{d}</td><td>{d}</td></tr>\n", .{ r.findings.len, r.files.len });
+        try reviewRow(w, r, true);
     }
     try w.writeAll("</table>\n");
 }
 
-fn writeReviewPage(w: *Io.Writer, _: Site, r: view.Review) !void {
-    try view.writeHtml(w, r);
+fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
+    try w.print("<tr><td><a href=\"review-{s}.html\">#{s}</a></td>", .{ r.id, r.id });
+    if (with_issue) {
+        try w.writeAll("<td>");
+        if (r.issue) |id| try w.print("<a href=\"issue-{s}.html\">#{s}</a>", .{ id, id });
+        try w.writeAll("</td>");
+    }
+    try w.writeAll("<td>");
+    try html.label(w, if (r.done) "done" else "active");
+    try w.writeAll("</td><td>");
+    if (r.verdict) |v| try html.label(w, v);
+    try w.print("</td><td>{d}</td><td>{d}</td></tr>\n", .{ r.findings.len, r.files.len });
+}
+
+fn writeReviewPage(w: *Io.Writer, _: std.mem.Allocator, site: Site, r: view.Review) !void {
+    const title: ?[]const u8 = if (r.issue) |id| for (site.issues) |i| {
+        if (std.mem.eql(u8, i.id, id)) break i.title;
+    } else null else null;
+    try view.writeHtml(w, r, title);
 }
 
 fn metaRow(w: *Io.Writer, name: []const u8, value: []const u8) !void {

@@ -22,10 +22,12 @@ pub const usage =
     \\Usage: lh review <subcommand> [args]
             \\
             \\Subcommands:
-            \\  start [--issue <id>] [--include-untracked]
+            \\  start [--issue <id> | --no-issue] [--include-untracked]
             \\                                Start a new review: save the diff since the base
-            \\                                branch. --include-untracked adds new files that
-            \\                                git does not track yet
+            \\                                branch. It belongs to issue <id>, or else to the
+            \\                                current branch's issue; --no-issue: to none.
+            \\                                --include-untracked adds new files that git does
+            \\                                not track yet
             \\  add <id> <perspective> <msg> [--at <path>[:<line>]]
             \\                                Add a finding (perspective: letters, digits, - or _).
             \\                                --at: the file, and line in its new version, it is about
@@ -74,18 +76,22 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     const config_path = lh ++ "/config";
 
     var issue_id: ?[]const u8 = null;
+    var no_issue = false;
     var include_untracked = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--issue") and i + 1 < args.len) {
             issue_id = args[i + 1];
             i += 1;
+        } else if (std.mem.eql(u8, args[i], "--no-issue")) {
+            no_issue = true;
         } else if (std.mem.eql(u8, args[i], "--include-untracked")) {
             include_untracked = true;
         } else {
             cli.fail(io, "unknown argument: {s}", .{args[i]});
         }
     }
+    if (no_issue and issue_id != null) cli.fail(io, "--issue and --no-issue cannot be used together", .{});
 
     var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
     defer lk.release();
@@ -96,15 +102,26 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
 
+    // The review belongs to the issue given, or else to the current branch's issue.
+    const issue_path: ?[]u8 = if (issue_id) |iid|
+        issues.find(allocator, io, iid) catch cli.fail(io, "invalid issue id: {s}", .{iid}) orelse
+            cli.fail(io, "issue #{s} not found", .{iid})
+    else if (no_issue)
+        null
+    else
+        try issueOfCurrentBranch(allocator, io);
+    defer if (issue_path) |p| allocator.free(p);
+    var issue_buf: ids.Buf = undefined;
+    const issue_norm: ?[]const u8 = if (issue_path) |p| blk: {
+        const name = std.fs.path.basename(p);
+        const n = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len];
+        @memcpy(issue_buf[0..n.len], n);
+        break :blk issue_buf[0..n.len];
+    } else null;
+
     // The issue records the branch it started from; otherwise use the project's base branch.
-    var issue_content: ?[]u8 = null;
+    const issue_content: ?[]u8 = if (issue_path) |p| try Io.Dir.cwd().readFileAlloc(io, p, allocator, .limited(16 << 20)) else null;
     defer if (issue_content) |c| allocator.free(c);
-    if (issue_id) |iid| {
-        const path = issues.find(allocator, io, iid) catch cli.fail(io, "invalid issue id: {s}", .{iid}) orelse
-            cli.fail(io, "issue #{s} not found", .{iid});
-        defer allocator.free(path);
-        issue_content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
-    }
     // "base:" stays empty until `lh issue start`.
     const recorded = if (issue_content) |c| issues.frontmatterField(c, "base") orelse "" else "";
     const issue_base: ?[]const u8 = if (recorded.len > 0) recorded else null;
@@ -149,12 +166,17 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     defer allocator.free(diff_path);
 
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = diff_path, .data = diff_output });
+    const info_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ review_dir, view.info_file });
+    defer allocator.free(info_path);
+    const info = try std.fmt.allocPrint(allocator, "---\nissue: {s}\nbase: {s}\ncreated: {s}\n---\n", .{ issue_norm orelse "", base, &date.today(allocator, io) });
+    defer allocator.free(info);
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = info_path, .data = info });
 
     cfg.next_review_id = id + 1;
     try config_mod.write(io, config_path, cfg);
 
-    if (issue_id) |iid| {
-        try cli.print(io, "Started review #{s} for issue #{s}\n", .{ id_str, iid });
+    if (issue_norm) |iid| {
+        try cli.print(io, "Started review #{s} for issue #{s}{s}\n", .{ id_str, iid, if (issue_id == null) " (the current branch's issue)" else "" });
     } else {
         try cli.print(io, "Started review #{s}\n", .{id_str});
     }
@@ -170,6 +192,15 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
         var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, untracked, "\n"), '\n');
         while (it.next()) |path| try cli.print(io, "  {s}\n", .{path});
     }
+}
+
+/// Path of the current branch's issue, or null. Caller owns the result.
+fn issueOfCurrentBranch(allocator: std.mem.Allocator, io: Io) !?[]u8 {
+    const out = git.runOrFail(allocator, io, &.{ "branch", "--show-current" }) catch return null;
+    defer allocator.free(out);
+    const branch = std.mem.trim(u8, out, " \r\n");
+    if (branch.len == 0) return null;
+    return issues.findForBranch(allocator, io, branch);
 }
 
 /// `diff` followed by a "new file" diff for each path in `untracked` (one per
