@@ -54,11 +54,72 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
     try w.writeAll("</nav>\n</div></div>\n<main>\n");
 }
 
-/// Closes the page. The script asks the server every 2 seconds whether
-/// .localhub/ changed, and reloads the page when it did.
+/// mermaid stays on one major version, whose API the script below uses;
+/// rusterd follows its latest release.
+const mermaid_url = "https://cdn.jsdelivr.net/npm/mermaid@12/dist/mermaid.esm.min.mjs";
+const rusterd_url = "https://cdn.jsdelivr.net/npm/rusterd@latest/rusterd.js";
+
+/// Closes the page. The script draws ```mermaid and ```erd blocks, loading
+/// mermaid or rusterd from the CDN only when the page has such a block; a
+/// block it cannot draw keeps its source and gets the reason below it. It
+/// also asks the server every 2 seconds whether .localhub/ changed, and
+/// reloads the page when it did.
 pub fn pageEnd(w: *Io.Writer) !void {
     try w.writeAll(
         \\</main>
+        \\<script type="module">
+        \\function failed(el, message) {
+        \\  const p = document.createElement("p");
+        \\  p.className = "muted";
+        \\  p.textContent = message;
+        \\  el.appendChild(p);
+        \\}
+        \\async function drawMermaid(blocks) {
+        \\  let mermaid;
+        \\  try {
+        \\    mermaid = (await import("
+    ++ mermaid_url ++
+        \\")).default;
+        \\  } catch (e) {
+        \\    blocks.forEach((el) => failed(el, "mermaid could not be loaded"));
+        \\    return;
+        \\  }
+        \\  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        \\  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
+        \\  let n = 0;
+        \\  for (const el of blocks) {
+        \\    try {
+        \\      const { svg } = await mermaid.render("lh-mermaid-" + n++, el.textContent);
+        \\      el.innerHTML = svg;
+        \\    } catch (e) {
+        \\      failed(el, String((e && e.message) || e));
+        \\    }
+        \\  }
+        \\}
+        \\async function drawErd(blocks) {
+        \\  let rusterd;
+        \\  try {
+        \\    rusterd = await import("
+    ++ rusterd_url ++
+        \\");
+        \\    await rusterd.default();
+        \\  } catch (e) {
+        \\    blocks.forEach((el) => failed(el, "rusterd could not be loaded"));
+        \\    return;
+        \\  }
+        \\  for (const el of blocks) {
+        \\    try {
+        \\      el.innerHTML = rusterd.erdToSvg(el.textContent);
+        \\    } catch (message) {
+        \\      failed(el, String(message));
+        \\    }
+        \\  }
+        \\}
+        \\const mermaidBlocks = [...document.querySelectorAll('.diagram[data-kind="mermaid"]')];
+        \\const erdBlocks = [...document.querySelectorAll('.diagram[data-kind="erd"]')];
+        \\if (mermaidBlocks.length > 0) drawMermaid(mermaidBlocks);
+        \\if (erdBlocks.length > 0) drawErd(erdBlocks);
+        \\</script>
         \\<script>
         \\(() => {
         \\  let last = null;
@@ -103,6 +164,7 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
     var list: List = .none;
     var in_para = false;
     var in_code = false;
+    var in_diagram = false;
 
     var it = std.mem.splitScalar(u8, text, '\n');
     while (it.next()) |raw| {
@@ -111,11 +173,19 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
 
         if (std.mem.startsWith(u8, trimmed, "```")) {
             if (in_code) {
-                try w.writeAll("</code></pre>\n");
+                try w.writeAll(if (in_diagram) "</code></pre></div>\n" else "</code></pre>\n");
                 in_code = false;
+                in_diagram = false;
             } else {
                 try closeBlocks(w, &in_para, &list);
-                try w.writeAll("<pre><code>");
+                const lang = std.mem.trim(u8, trimmed[3..], " \t");
+                // The page script draws these; the source stays if it cannot.
+                in_diagram = std.mem.eql(u8, lang, "mermaid") or std.mem.eql(u8, lang, "erd");
+                if (in_diagram) {
+                    try w.print("<div class=\"diagram\" data-kind=\"{s}\"><pre><code>", .{lang});
+                } else {
+                    try w.writeAll("<pre><code>");
+                }
                 in_code = true;
             }
             continue;
@@ -163,7 +233,7 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
         }
         try inline_(w, trimmed);
     }
-    if (in_code) try w.writeAll("</code></pre>\n");
+    if (in_code) try w.writeAll(if (in_diagram) "</code></pre></div>\n" else "</code></pre>\n");
     try closeBlocks(w, &in_para, &list);
 }
 
@@ -270,6 +340,9 @@ test markdown {
         \\```
         \\<raw>
         \\```
+        \\```mermaid
+        \\graph TD; A-->B
+        \\```
     );
     try std.testing.expectEqualStrings(
         \\<h2>Description</h2>
@@ -284,6 +357,8 @@ test markdown {
         \\</ol>
         \\<pre><code>&lt;raw&gt;
         \\</code></pre>
+        \\<div class="diagram" data-kind="mermaid"><pre><code>graph TD; A--&gt;B
+        \\</code></pre></div>
         \\
     , w.buffered());
 }
@@ -352,4 +427,5 @@ const css =
     \\.p0 .badge{background:#cf222e}.p1 .badge{background:#0969da}.p2 .badge{background:#8250df}.p3 .badge{background:#1a7f37}.p4 .badge{background:#bc4c00}.p5 .badge{background:#57606a}
     \\.loc{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
     \\.text{white-space:pre-wrap;margin-top:4px}
+    \\.diagram{overflow:auto;margin:8px 0}.diagram svg{max-width:100%;height:auto}
 ;

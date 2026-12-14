@@ -109,7 +109,8 @@ lh status [--web]                  Project overview
 lh serve [--port <n>] [--no-open]  Issues and reviews in the browser, always current (127.0.0.1 only)
 
 --web (on status, issue list/show, review list/show) opens that page in the running `lh serve`;
---no-open prints its URL.
+--no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,
+loading the library from jsDelivr only on pages that have one.
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

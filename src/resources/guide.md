@@ -119,6 +119,9 @@ To read issues and reviews in a browser, run in a terminal of its own:
   issue or review changes.
 - Only this machine can connect (127.0.0.1), and every URL carries a
   random token. Nothing is sent anywhere.
+- ```` ```mermaid ```` and ```` ```erd ```` blocks are drawn as diagrams, with
+  mermaid and rusterd loaded from jsDelivr only on pages that have such
+  a block. Without a connection the block shows its source.
 - While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
   `lh review list` and `lh review show` opens that page. `--no-open`
   prints the URL instead, for example over SSH.
