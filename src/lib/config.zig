@@ -24,7 +24,7 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
 
     var config = Config{
         .repository_name = try allocator.dupe(u8, ""),
-        .version = try allocator.dupe(u8, "0.1.0"),
+        .version = try allocator.dupe(u8, ""),
         .base_branch = try allocator.dupe(u8, ""),
         .next_issue_id = 1,
         .next_review_id = 1,

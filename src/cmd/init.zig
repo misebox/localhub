@@ -43,7 +43,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     // Write config
     try config.write(io, paths.localhub_dir ++ "/config", .{
         .repository_name = repo_name,
-        .version = "0.1.0",
+        .version = @import("build_options").version,
         .base_branch = base_branch,
         .next_issue_id = 1,
         .next_review_id = 1,

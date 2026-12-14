@@ -14,7 +14,7 @@ const safe_rm_cmd = @import("cmd/safe_rm.zig");
 const check_deny_cmd = @import("cmd/check_deny.zig");
 const uninstall_cmd = @import("cmd/uninstall.zig");
 
-pub const version = "0.1.0";
+pub const version = @import("build_options").version;
 
 const Command = enum {
     init,

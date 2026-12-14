@@ -63,5 +63,6 @@ src/
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
 - Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first
 - Existing data is never overwritten: issue files and review directories are created exclusively, and config and patterns.jsonl are replaced atomically
+- The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - Each issue records its `base` branch in frontmatter; `lh review start` diffs the working tree against the merge base of that branch and HEAD

@@ -13,6 +13,14 @@ zig build
 # binary at zig-out/bin/lh
 ```
 
+## Release
+
+```sh
+scripts/bump-version.sh patch      # or minor, major
+```
+
+The version is written only in `build.zig.zon`. The script must run on a clean `main`: it bumps the version, runs `zig build test` and `zig build`, checks `lh version`, then commits `Release vX.Y.Z` and creates the tag `vX.Y.Z`. If any step fails, `build.zig.zon` is put back. It does not push.
+
 ## Getting Started
 
 ```sh
