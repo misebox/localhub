@@ -5,7 +5,7 @@
 # The repositories are created under .zig-cache/e2e/ in this repository, not
 # under /tmp: lh safe-rm allows deleting anything under /tmp, so a work
 # directory there would hide "outside the allowed directories" failures.
-# Nothing here touches /tmp; the /tmp cases are in scripts/manual-test-safe-rm.md.
+# Nothing here touches /tmp; the /tmp cases are in scripts/e2e-isolated.sh.
 # The work directory is deleted at the end unless E2E_KEEP=1.
 
 set -uo pipefail
@@ -14,12 +14,15 @@ lh=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 [ -x "$lh" ] || { echo "usage: $0 <path-to-lh>" >&2; exit 1; }
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-# E2E_DIR: where to create the work directory (the Docker run sets it, since
-# the repository is mounted read-only there).
+# E2E_DIR: where to create the work directory (the Docker run sets it).
 e2e_dir=${E2E_DIR:-$root/.zig-cache/e2e}
-mkdir -p "$e2e_dir"
-e2e_dir=$(cd "$e2e_dir" && pwd -P)
-work=$(mktemp -d "$e2e_dir/run.XXXXXX")
+mkdir -p "$e2e_dir" || exit 1
+e2e_dir=$(cd "$e2e_dir" && pwd -P) || exit 1
+work=$(mktemp -d "$e2e_dir/run.XXXXXX") || exit 1
+case "$work" in
+    "$e2e_dir"/run.?*) ;;
+    *) echo "unexpected work directory: '$work'" >&2; exit 1 ;;
+esac
 out="$work/out"
 if [ "${E2E_KEEP:-}" = "1" ]; then
     echo "Keeping $work"

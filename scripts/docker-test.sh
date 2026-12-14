@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the e2e tests in a throwaway Docker container, including the lh safe-rm
-# tests that pass /tmp and system paths (scripts/e2e-isolated.sh).
+# tests that ask lh to delete /tmp, / and /etc (scripts/e2e-isolated.sh).
 #
 # Usage: scripts/docker-test.sh [all|e2e|isolated] [--once] [-v|--verbose]
 #        scripts/docker-test.sh clean
@@ -10,10 +10,10 @@
 #   clean         delete everything this script made in Docker
 #
 # The base image (lh-test-base: debian slim with git) is built once and
-# reused. Each run streams the lh binary and the test scripts into a new
-# container through stdin, so nothing is mounted from this machine. The
-# container has no network, runs as a non-root user without extra privileges,
-# has a read-only root, and is removed when it exits.
+# reused. Each run starts one container with no mounts, no network, a
+# non-root user, no extra privileges and a read-only root, sends lh and e2e.sh
+# into it through stdin, runs the tests with ctr (scripts/docker/container.sh)
+# and removes the container at the end, whatever happened.
 
 set -euo pipefail
 
@@ -45,15 +45,6 @@ done
 # step <message>: shown with --verbose only.
 step() { if [ "$verbose" = 1 ]; then echo "==> $*"; fi; }
 
-dir=/home/tester/lh-test
-e2e="$dir/e2e.sh $dir/lh"
-isolated="$dir/e2e-isolated.sh $dir/lh"
-case "$tests" in
-    all) run="$e2e && $isolated" ;;
-    e2e) run=$e2e ;;
-    isolated) run=$isolated ;;
-esac
-
 cd "$(dirname "$0")/.."
 
 case "$(uname -m)" in
@@ -72,10 +63,7 @@ fi
 out=.zig-cache/docker/$target
 echo "Building lh for $target"
 "${zig[@]}" build -Dtarget="$target" -Doptimize=ReleaseSafe --prefix "$out"
-
 step "Built $out/bin/lh"
-
-if $once; then trap clean EXIT; fi
 
 # Unchanged Dockerfile: Docker reuses the cached image, nothing piles up.
 if docker image inspect "$image" >/dev/null 2>&1; then
@@ -85,19 +73,41 @@ else
 fi
 docker build -q -t "$image" scripts/docker >/dev/null
 
-step "Starting a container from $image: no network, no mounts, user tester, read-only root, tmpfs /tmp and /home/tester, removed on exit"
-step "Sending into it: scripts/e2e.sh, scripts/e2e-isolated.sh, $out/bin/lh -> $dir/"
-step "Running: $run"
+step "Starting a container from $image: no mounts, no network, user tester, read-only root, tmpfs /tmp and /home/tester"
+cid=$(docker run -d --rm \
+    --network none \
+    --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
+    "$image" sleep infinity)
+finish() {
+    docker rm -f "$cid" >/dev/null 2>&1 || true
+    step "Removed the container"
+    if $once; then
+        step "Deleting image $image (--once)"
+        clean
+    fi
+}
+trap finish EXIT
+# ctr stops this script with SIGTERM; exit so that finish runs.
+trap 'exit 1' TERM INT
+
+dir=/home/tester/lh-test
+cwd=/home/tester
+source scripts/docker/container.sh
+
+step "Sending into it: scripts/e2e.sh, $out/bin/lh -> $dir/"
+ctr mkdir -p "$dir"
 # Stream the files straight from where they are; no macOS metadata.
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh -C "$PWD/$out/bin" lh |
+    ctr_stdin tar -xf - -C "$dir"
+
 status=0
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-isolated.sh -C "$PWD/$out/bin" lh |
-    docker run --rm -i \
-        --network none \
-        --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
-        -e E2E_DIR=/home/tester/e2e \
-        -e E2E_VERBOSE="$verbose" \
-        "$image" \
-        bash -c "mkdir -p $dir && tar -xf - -C $dir && $run" || status=$?
-step "Container exited with status $status and was removed"
-if $once; then step "Deleting image $image (--once)"; fi
+if [ "$tests" != isolated ]; then
+    step "Running in the container: $dir/e2e.sh $dir/lh"
+    ctr env E2E_DIR=/home/tester/e2e E2E_VERBOSE="$verbose" "$dir/e2e.sh" "$dir/lh" || status=$?
+fi
+if [ "$status" = 0 ] && [ "$tests" != e2e ]; then
+    step "Running scripts/e2e-isolated.sh against the container"
+    E2E_VERBOSE=$verbose scripts/e2e-isolated.sh --container "$cid" "$dir/lh" || status=$?
+fi
+step "Tests finished with status $status"
 exit "$status"
