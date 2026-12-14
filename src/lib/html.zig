@@ -147,6 +147,15 @@ pub fn pageEnd(w: *Io.Writer) !void {
     );
 }
 
+/// A branch name, linked to its files ("/tree/<branch>").
+pub fn branchLink(w: *Io.Writer, branch: []const u8) !void {
+    try w.writeAll("<a class=\"branch\" href=\"/tree/");
+    try refs.writeEncoded(w, branch);
+    try w.writeAll("\"><code>");
+    try escaped(w, branch);
+    try w.writeAll("</code></a>");
+}
+
 /// A status word as a colored label.
 pub fn label(w: *Io.Writer, text: []const u8) !void {
     try w.writeAll("<span class=\"label l-");
@@ -489,6 +498,9 @@ const css =
     \\.text{white-space:pre-wrap;margin-top:4px}
     \\.diagram{overflow:auto;margin:8px 0}.diagram svg{max-width:100%;height:auto}
     \\a.ref{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+    \\a.branch{text-decoration:none}a.branch code{color:#0969da}
+    \\h1.crumbs{font-size:18px;font-weight:normal}h1.crumbs code{font-size:16px}
+    \\table.tree td{padding:4px 10px}
     \\td.n a{color:inherit;text-decoration:none}tr.sel td{background:var(--card)}
     \\.blobbar{display:flex;align-items:center;gap:12px;margin:8px 0}
     \\.blobbar button{font:inherit;padding:2px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:inherit;cursor:pointer}

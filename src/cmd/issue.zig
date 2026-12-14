@@ -1015,12 +1015,12 @@ fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
         try w.writeAll("\nActivity:\n");
         for (items) |item| switch (item) {
             .event => |e| {
-                try w.print("  {s}  ", .{&history.shortTime(e.at)});
+                try w.print("  {s}  ", .{&history.displayTime(e.at)});
                 try history.writeEvent(w, e, false);
                 try w.writeAll("\n");
             },
             .comment => |c| {
-                try w.print("  {s}  comment {d}:\n", .{ &history.shortTime(c.c.at), c.n });
+                try w.print("  {s}  comment {d}:\n", .{ &history.displayTime(c.c.at), c.n });
                 var lines = std.mem.splitScalar(u8, c.c.text, '\n');
                 while (lines.next()) |line| try w.print("      {s}\n", .{line});
             },

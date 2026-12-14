@@ -117,8 +117,10 @@ To read issues and reviews in a browser, run in a terminal of its own:
 - It opens the overview. Pages are built from `.localhub/` when they are
   requested, and an open page reloads by itself within 2 seconds when an
   issue or review changes.
-- The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`
-  and `/blob/<branch>/<path>` for a file.
+- The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`,
+  `/tree/<branch>[/<dir>]` for a branch's files, and
+  `/blob/<branch>/<path>` for a file. Branch names on the pages link to
+  their files.
 - Only this machine can connect (127.0.0.1). The URL lh serve prints
   passes a random token once and the browser keeps it in a cookie;
   without it the pages show nothing, so other users of the machine cannot

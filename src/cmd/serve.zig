@@ -22,7 +22,7 @@ pub const usage =
     \\on every request and reload by themselves when it changes. Stop with Ctrl-C.
     \\
     \\Pages: /, /issues, /issues/<n>, /reviews, /reviews/<n>,
-    \\/blob/<branch>/<path> (a file on a branch).
+    \\/tree/<branch>[/<dir>] (a branch's files), /blob/<branch>/<path> (a file).
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
     \\with a random token; pages need it, so other users of the machine cannot

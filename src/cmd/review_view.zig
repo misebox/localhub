@@ -413,6 +413,11 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8, ctx: refs.C
         }
         try w.writeAll("</a></p>\n");
     }
+    if (r.branch) |b| {
+        try w.writeAll("<p>Branch ");
+        try html.branchLink(w, b);
+        try w.writeAll("</p>\n");
+    }
     try w.writeAll("<p class=\"muted\">");
     try writeCounts(w, r);
     try w.writeAll("</p>\n");

@@ -137,6 +137,7 @@ pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8) !?[]const u8 {
     // Freed with the arena.
     const cfg = try config_mod.read(arena, io, config_mod.path);
     if (std.mem.startsWith(u8, path, "/blob/")) return renderBlob(arena, io, cfg.repository_name, path["/blob/".len..]);
+    if (std.mem.startsWith(u8, path, "/tree/")) return renderTree(arena, io, cfg.repository_name, std.mem.trimEnd(u8, path["/tree/".len..], "/"));
     const site: Site = .{
         .io = io,
         .repository = cfg.repository_name,
@@ -352,10 +353,10 @@ fn one(arena: std.mem.Allocator, site: Site, section: html.Section, item: anytyp
 fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void {
     try w.writeAll("<h1>Overview</h1>\n<table class=\"meta\">\n");
     try metaRow(w, "Repository", site.repository);
-    if (site.base_branch.len > 0) try metaCode(w, "Base branch", site.base_branch);
+    if (site.base_branch.len > 0) try metaBranch(w, "Base branch", site.base_branch);
     if (git.runOrFail(arena, io, &.{ "branch", "--show-current" })) |out| {
         const branch = std.mem.trim(u8, out, " \r\n");
-        if (branch.len > 0) try metaCode(w, "Current branch", branch);
+        if (branch.len > 0) try metaBranch(w, "Current branch", branch);
     } else |_| {}
     try w.writeAll("</table>\n<div class=\"stats\">\n");
     for ([_][]const u8{ "open", "blocked", "closed" }) |status| {
@@ -420,11 +421,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
         try html.label(w, i.status);
         try w.writeAll("</td><td>");
         const branch = issues.frontmatterField(i.content, "branch") orelse "";
-        if (branch.len > 0) {
-            try w.writeAll("<code>");
-            try html.escaped(w, branch);
-            try w.writeAll("</code>");
-        }
+        if (branch.len > 0) try html.branchLink(w, branch);
         try w.writeAll("</td><td>");
         try html.escaped(w, issues.frontmatterField(i.content, "created") orelse "");
         try w.writeAll("</td></tr>\n");
@@ -462,9 +459,9 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
         try w.writeAll("</td></tr>\n");
     }
     const branch = issues.frontmatterField(i.content, "branch") orelse "";
-    if (branch.len > 0) try metaCode(w, "Branch", branch);
+    if (branch.len > 0) try metaBranch(w, "Branch", branch);
     const base = issues.frontmatterField(i.content, "base") orelse "";
-    if (base.len > 0) try metaCode(w, "Base", base);
+    if (base.len > 0) try metaBranch(w, "Base", base);
     try metaCode(w, "File", i.path);
     try w.writeAll("</table>\n");
 
@@ -510,12 +507,12 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
     try w.writeAll("<h2>Activity</h2>\n<ul class=\"timeline\">\n");
     for (items) |item| switch (item) {
         .event => |e| {
-            try w.print("<li><span class=\"when\">{s}</span>", .{&history.shortTime(e.at)});
+            try w.print("<li><span class=\"when\">{s}</span>", .{&history.displayTime(e.at)});
             try history.writeEvent(w, e, true);
             try w.writeAll("</li>\n");
         },
         .comment => |c| {
-            try w.print("<li id=\"c{d}\"><span class=\"when\">{s}</span>commented <span class=\"num\">{d}</span>\n<div class=\"box\">\n", .{ c.n, &history.shortTime(c.c.at), c.n });
+            try w.print("<li id=\"c{d}\"><span class=\"when\">{s}</span>commented <span class=\"num\">{d}</span>\n<div class=\"box\">\n", .{ c.n, &history.displayTime(c.c.at), c.n });
             try html.markdown(w, c.c.text, ctx);
             try w.writeAll("</div></li>\n");
         },
@@ -580,29 +577,123 @@ fn writeReviewPage(w: *Io.Writer, _: std.mem.Allocator, site: Site, r: view.Revi
 
 // ── files ──────────────────────────────────────────────────────────
 
-/// "/blob/<branch>/<path>", given without "/blob/": the file as committed on the branch (or at a
-/// commit), with numbered lines. A branch name may hold "/", so the longest
-/// leading part that names a commit is the branch. Null if there is no such file.
-fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded: []const u8) !?[]const u8 {
+/// "<branch>/<path>" from a URL, split where the branch ends.
+const Located = struct {
+    branch: []const u8,
+    commit: []const u8,
+    /// "" for the top of the branch.
+    path: []const u8,
+};
+
+/// Split the percent-encoded "<branch>/<path>". A branch name may hold
+/// "/", so the longest leading part that names a commit is the branch.
+/// `path_needed`: the branch alone is not enough. Null if nothing matches.
+fn locate(arena: std.mem.Allocator, io: Io, encoded: []const u8, path_needed: bool) !?Located {
     const decoded = try refs.decode(arena, encoded) orelse return null;
     var segments = std.mem.splitScalar(u8, decoded, '/');
     while (segments.next()) |s| {
         if (s.len == 0 or std.mem.eql(u8, s, ".") or std.mem.eql(u8, s, "..")) return null;
     }
-
-    var cut = std.mem.findScalarLast(u8, decoded, '/') orelse return null;
-    const found: struct { branch: []const u8, commit: []const u8 } = while (true) {
+    var cut = if (path_needed) std.mem.findScalarLast(u8, decoded, '/') orelse return null else decoded.len;
+    while (true) {
         const branch = decoded[0..cut];
         if (branch[0] != '-') {
             const spec = try std.fmt.allocPrint(arena, "{s}^{{commit}}", .{branch});
             if (git.runOrFail(arena, io, &.{ "rev-parse", "--verify", "--quiet", spec })) |out| {
-                break .{ .branch = branch, .commit = std.mem.trim(u8, out, " \r\n") };
+                const path = if (cut < decoded.len) decoded[cut + 1 ..] else "";
+                return .{ .branch = branch, .commit = std.mem.trim(u8, out, " \r\n"), .path = path };
             } else |_| {}
         }
         cut = std.mem.findScalarLast(u8, decoded[0..cut], '/') orelse return null;
-    };
-    const path = decoded[found.branch.len + 1 ..];
-    const object = try std.fmt.allocPrint(arena, "{s}:{s}", .{ found.commit, path });
+    }
+}
+
+/// The heading of a file or directory page: the branch, linked to its top,
+/// and each directory of `path` linked to its listing.
+fn writeCrumbs(w: *Io.Writer, at: Located) !void {
+    try w.writeAll("<h1 class=\"crumbs\">");
+    try html.branchLink(w, at.branch);
+    var start: usize = 0;
+    while (start < at.path.len) {
+        const end = std.mem.findScalarPos(u8, at.path, start, '/') orelse at.path.len;
+        try w.writeAll(" / ");
+        if (end < at.path.len) {
+            try treeLink(w, at.branch, at.path[0..end], at.path[start..end]);
+        } else {
+            try html.escaped(w, at.path[start..end]);
+        }
+        start = end + 1;
+    }
+    try w.print(" <span class=\"muted\">{s}</span></h1>\n", .{at.commit[0..@min(at.commit.len, 10)]});
+}
+
+fn treeLink(w: *Io.Writer, branch: []const u8, dir: []const u8, text: []const u8) !void {
+    try w.writeAll("<a href=\"/tree/");
+    try refs.writeEncoded(w, branch);
+    try w.writeAll("/");
+    try refs.writeEncoded(w, dir);
+    try w.writeAll("\">");
+    try html.escaped(w, text);
+    try w.writeAll("</a>");
+}
+
+/// "/tree/<branch>[/<dir>]", given without "/tree/": the directory's entries
+/// as committed on the branch, directories first. Null if there is none.
+fn renderTree(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded: []const u8) !?[]const u8 {
+    const at = try locate(arena, io, encoded, false) orelse return null;
+    const object = try std.fmt.allocPrint(arena, "{s}:{s}", .{ at.commit, at.path });
+    const r = try git.run(arena, io, &.{ "ls-tree", "-z", object });
+    if (!r.success()) return null;
+
+    const Entry = struct { name: []const u8, dir: bool };
+    var entries: std.ArrayList(Entry) = .empty;
+    var it = std.mem.splitScalar(u8, r.stdout, 0);
+    while (it.next()) |line| {
+        // "<mode> <type> <object>\t<name>"
+        const tab = std.mem.findScalar(u8, line, '\t') orelse continue;
+        var fields = std.mem.splitScalar(u8, line[0..tab], ' ');
+        _ = fields.next();
+        const kind = fields.next() orelse continue;
+        try entries.append(arena, .{ .name = line[tab + 1 ..], .dir = std.mem.eql(u8, kind, "tree") });
+    }
+    std.mem.sort(Entry, entries.items, {}, struct {
+        fn lt(_: void, a: Entry, b: Entry) bool {
+            if (a.dir != b.dir) return a.dir;
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    }.lt);
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    const w = &aw.writer;
+    try html.pageStart(w, if (at.path.len > 0) at.path else at.branch, repository, null);
+    try writeCrumbs(w, at);
+    try w.writeAll("<table class=\"list tree\">\n");
+    for (entries.items) |e| {
+        try w.writeAll("<tr><td>");
+        const child = if (at.path.len > 0) try std.fmt.allocPrint(arena, "{s}/{s}", .{ at.path, e.name }) else e.name;
+        if (e.dir) {
+            try treeLink(w, at.branch, child, try std.fmt.allocPrint(arena, "{s}/", .{e.name}));
+        } else {
+            try w.writeAll("<a href=\"");
+            try refs.writeBlobHref(w, at.branch, child, 0, 0);
+            try w.writeAll("\">");
+            try html.escaped(w, e.name);
+            try w.writeAll("</a>");
+        }
+        try w.writeAll("</td></tr>\n");
+    }
+    if (entries.items.len == 0) try w.writeAll("<tr><td class=\"muted\">Empty</td></tr>\n");
+    try w.writeAll("</table>\n");
+    try html.pageEnd(w);
+    return aw.written();
+}
+
+/// "/blob/<branch>/<path>", given without "/blob/": the file as committed
+/// on the branch (or at a commit), with numbered lines. Null if there is no such file.
+fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded: []const u8) !?[]const u8 {
+    const at = try locate(arena, io, encoded, true) orelse return null;
+    const path = at.path;
+    const object = try std.fmt.allocPrint(arena, "{s}:{s}", .{ at.commit, path });
     const r = try git.run(arena, io, &.{ "cat-file", "blob", object });
     if (!r.success()) return null;
     const content = r.stdout;
@@ -610,11 +701,8 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded:
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     try html.pageStart(w, path, repository, null);
-    try w.writeAll("<h1>");
-    try html.escaped(w, path);
-    try w.writeAll("</h1>\n<div class=\"blobbar\"><span>on <code>");
-    try html.escaped(w, found.branch);
-    try w.print("</code> <span class=\"muted\">{s}</span></span><button id=\"copy\" type=\"button\">Copy reference</button></div>\n", .{found.commit[0..@min(found.commit.len, 10)]});
+    try writeCrumbs(w, at);
+    try w.writeAll("<div class=\"blobbar\"><button id=\"copy\" type=\"button\">Copy reference</button></div>\n");
 
     const binary = std.mem.findScalar(u8, content[0..@min(content.len, 8000)], 0) != null;
     if (binary) {
@@ -632,7 +720,7 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded:
     }
     // The reference to copy is written as in issues: @branch:path:lines.
     try w.writeAll("<script>\n(() => {\n  const ref = \"@");
-    try jsString(w, found.branch);
+    try jsString(w, at.branch);
     try w.writeAll(":");
     try jsString(w, path);
     try w.writeAll(blob_script);
@@ -692,6 +780,12 @@ fn jsString(w: *Io.Writer, s: []const u8) !void {
 fn metaRow(w: *Io.Writer, name: []const u8, value: []const u8) !void {
     try w.print("<tr><td>{s}</td><td>", .{name});
     try html.escaped(w, value);
+    try w.writeAll("</td></tr>\n");
+}
+
+fn metaBranch(w: *Io.Writer, name: []const u8, branch: []const u8) !void {
+    try w.print("<tr><td>{s}</td><td>", .{name});
+    try html.branchLink(w, branch);
     try w.writeAll("</td></tr>\n");
 }
 

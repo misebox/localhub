@@ -145,8 +145,8 @@ fn timeLess(a: []const u8, b: []const u8) bool {
 pub fn writeEvent(w: *Io.Writer, e: Event, as_html: bool) !void {
     switch (e.kind) {
         .created => try w.writeAll("created the issue"),
-        .started => try withCode(w, "started work on ", e.detail, as_html),
-        .linked => try withCode(w, "linked the branch ", e.detail, as_html),
+        .started => try withBranch(w, "started work on ", e.detail, as_html),
+        .linked => try withBranch(w, "linked the branch ", e.detail, as_html),
         .blocked => {
             try w.writeAll("blocked: ");
             try plain(w, e.detail, as_html);
@@ -175,11 +175,10 @@ pub fn writeEvent(w: *Io.Writer, e: Event, as_html: bool) !void {
     }
 }
 
-fn withCode(w: *Io.Writer, before: []const u8, code: []const u8, as_html: bool) !void {
+/// `before` and a branch name, linked to the branch's files in HTML.
+fn withBranch(w: *Io.Writer, before: []const u8, branch: []const u8, as_html: bool) !void {
     try w.writeAll(before);
-    if (as_html) try w.writeAll("<code>");
-    try plain(w, code, as_html);
-    if (as_html) try w.writeAll("</code>");
+    if (as_html) try html.branchLink(w, branch) else try w.writeAll(branch);
 }
 
 /// `s` as it is, escaped in HTML.
@@ -221,9 +220,9 @@ test timeline {
     try std.testing.expectEqualStrings("review#2: approve", w.buffered());
 }
 
-/// "2026-12-15T10:32:05" -> "2026-12-15 10:32"; a date stays as it is.
-pub fn shortTime(at: []const u8) [16]u8 {
-    var out: [16]u8 = @splat(' ');
+/// "2026-12-15T10:32:05" -> "2026-12-15 10:32:05"; a date is padded with spaces.
+pub fn displayTime(at: []const u8) [19]u8 {
+    var out: [19]u8 = @splat(' ');
     const n = @min(at.len, out.len);
     @memcpy(out[0..n], at[0..n]);
     if (n > 10 and out[10] == 'T') out[10] = ' ';
@@ -306,7 +305,8 @@ test splitComments {
     try std.testing.expectEqualStrings("\n### 2026-12-15 10:32:05\n\nnew\none\n", doc[c.start..c.end]);
 }
 
-test shortTime {
-    try std.testing.expectEqualStrings("2026-12-15 10:32", &shortTime("2026-12-15T10:32:05"));
-    try std.testing.expectEqualStrings("2026-12-15      ", &shortTime("2026-12-15"));
+test displayTime {
+    try std.testing.expectEqualStrings("2026-12-15 10:32:05", &displayTime("2026-12-15T10:32:05"));
+    try std.testing.expectEqualStrings("2026-12-15 10:32:05", &displayTime("2026-12-15 10:32:05"));
+    try std.testing.expectEqualStrings("2026-12-15         ", &displayTime("2026-12-15"));
 }

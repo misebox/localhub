@@ -631,6 +631,18 @@ get /blob/feature/changelog/../a.txt
 has "HTTP/1.1 404"
 get /blob/a.txt
 has "HTTP/1.1 404"
+# Branch names link to the branch's files.
+get /issues/7
+has '<a class="branch" href="/tree/feature/changelog"><code>feature/changelog</code></a>'
+get /tree/feature/changelog
+has "HTTP/1.1 200"
+has 'href="/blob/feature/changelog/a.txt">a.txt</a>'
+get /tree/feature/changelog/
+has "HTTP/1.1 200"
+get /tree/feature/nope
+has "HTTP/1.1 404"
+get /tree/feature/changelog/../x
+has "HTTP/1.1 404"
 stop_serve
 git worktree remove --force .lh-worktrees/changelog
 ok "$lh" issue close 7
