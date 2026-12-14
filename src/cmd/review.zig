@@ -36,10 +36,9 @@ pub const usage =
             \\  list [--web]                  List reviews
             \\  show <id> [--web]             Findings next to the diff lines they are about
             \\                                (--web: the whole diff with them)
-            \\
-            \\--web: write the pages to .localhub/web/ and open this one in the browser.
-            \\--no-open with --web: only write them.
             \\  diff <id>                     Show saved diff (colored in a terminal)
+            \\
+            \\--web: open the page in the running `lh serve` (--no-open: print its URL).
             \\
 ;
 
@@ -61,7 +60,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         const parsed = try web.takeOptions(allocator, io, rest);
         defer allocator.free(parsed.rest);
         if (parsed.rest.len > 0) cli.fail(io, "unexpected argument: {s} (usage: lh review list [--web])", .{parsed.rest[0]});
-        if (parsed.options.web) return web.publish(allocator, io, .reviews, parsed.options.no_open);
+        if (parsed.options.web) return web.open(allocator, io, .reviews, parsed.options.no_open);
         try listReviews(allocator, io);
     } else if (std.mem.eql(u8, sub, "show")) {
         try showReview(allocator, io, rest);
@@ -410,7 +409,7 @@ fn showReview(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
     const review_dir = try findReviewDir(allocator, io, parsed.rest[0]);
     defer allocator.free(review_dir);
     const id = std.fs.path.basename(review_dir);
-    if (parsed.options.web) return web.publish(allocator, io, .{ .review = id }, parsed.options.no_open);
+    if (parsed.options.web) return web.open(allocator, io, .{ .review = id }, parsed.options.no_open);
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();

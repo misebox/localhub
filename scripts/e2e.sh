@@ -24,10 +24,19 @@ case "$work" in
     *) echo "unexpected work directory: '$work'" >&2; exit 1 ;;
 esac
 out="$work/out"
+# The `lh serve` started by the tests, stopped on exit whatever happens.
+serve_pid=
+stop_serve() {
+    [ -n "$serve_pid" ] || return 0
+    kill "$serve_pid" 2>/dev/null
+    wait "$serve_pid" 2>/dev/null
+    serve_pid=
+}
 if [ "${E2E_KEEP:-}" = "1" ]; then
     echo "Keeping $work"
+    trap 'stop_serve' EXIT
 else
-    trap 'rm -rf "$work"' EXIT
+    trap 'stop_serve; rm -rf "$work"' EXIT
 fi
 # Keep git and lh from finding this repository above the test repositories.
 export GIT_CEILING_DIRECTORIES="$e2e_dir"
@@ -287,25 +296,67 @@ has "    2 + more"
 has ">> [security] <b>check</b> this"
 has "== Not in the diff =="
 has ">> [style] other.txt:1  elsewhere"
-ok "$lh" review show 1 --web --no-open
-has ".localhub/web/review-001.html"
-contains .localhub/web/review-001.html "&lt;b&gt;check&lt;/b&gt; this"
-contains .localhub/web/review-001.html '<details id="f0" class="file" open>'
-contains .localhub/web/review-001.html '<a class="brand" href="index.html">LocalHub</a>'
-ng "$lh" review show 1 --no-open
-ok "$lh" review list --web --no-open
-has ".localhub/web/reviews.html"
-contains .localhub/web/reviews.html 'href="review-001.html"'
-ok "$lh" issue show 1 --web --no-open
-has ".localhub/web/issue-001.html"
-contains .localhub/web/issue-001.html "Add login page"
-ok "$lh" issue list --web --no-open
-has ".localhub/web/issues.html"
-contains .localhub/web/issues.html 'href="issue-001.html"'
-ok "$lh" status --web --no-open
-has ".localhub/web/index.html"
-contains .localhub/web/index.html "LocalHub"
+# ── lh serve ──────────────────────────────────────────────────────────
+ng "$lh" review show 1 --web --no-open
+has "lh serve is not running"
 ng "$lh" status --no-open
+start_serve() {
+    "$lh" serve --no-open >"$work/serve.log" 2>&1 &
+    serve_pid=$!
+    for _ in $(seq 50); do
+        "$lh" status --web --no-open >/dev/null 2>&1 && return 0
+        sleep 0.1
+    done
+    fail "lh serve did not start: $(cat "$work/serve.log")"
+}
+start_serve
+ok "$lh" status --web --no-open
+has "http://127.0.0.1:"
+ng "$lh" serve --no-open
+has "already running"
+# Fetch a page of the running server into $out.
+get() {
+    local port token
+    read -r port token <.localhub/tmp/serve
+    exec 3<>"/dev/tcp/127.0.0.1/$port" || fail "cannot connect to lh serve"
+    printf 'GET /%s/%s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' "${2:-$token}" "$1" >&3
+    cat <&3 >"$out"
+    exec 3<&-
+    passed=$((passed + 1))
+}
+get review-001.html
+has "HTTP/1.1 200"
+has "referrer-policy: no-referrer"
+has "&lt;b&gt;check&lt;/b&gt; this"
+has '<details id="f0" class="file" open>'
+has '<a class="brand" href="index.html">LocalHub</a>'
+has 'fetch("_state"'
+get reviews.html
+has 'href="review-001.html"'
+get issue-001.html
+has "Add login page"
+get issues.html
+has 'href="issue-001.html"'
+get ""
+has "<h1>Overview</h1>"
+get issue-999.html
+has "HTTP/1.1 404"
+get index.html wrong-token
+has "HTTP/1.1 404"
+# The state changes when an issue does, so open pages reload.
+get _state
+before=$(tail -n 1 "$out")
+ok "$lh" issue comment 1 "seen in the browser"
+get _state
+[ "$(tail -n 1 "$out")" != "$before" ] || fail "_state did not change after an issue changed"
+get issue-001.html
+has "seen in the browser"
+ok "$lh" issue show 1 --web --no-open
+has "/issue-001.html"
+ok "$lh" review list --web --no-open
+has "/reviews.html"
+stop_serve
+ng "$lh" status --web --no-open
 git status --porcelain >"$out"
 lacks ".localhub"
 ok "$lh" review diff 1
@@ -351,10 +402,13 @@ has "#001  done   approve"
 ok "$lh" issue show 1 --full
 has "### auto"
 lacks "Reviews:"
-ok "$lh" issue show 1 --web --no-open
-contains .localhub/web/issue-001.html 'href="review-001.html"'
-contains .localhub/web/issue-001.html "Files edited by Claude Code"
-contains .localhub/web/review-001.html 'href="issue-001.html"'
+start_serve
+get issue-001.html
+has 'href="review-001.html"'
+has "Files edited by Claude Code"
+get review-001.html
+has 'href="issue-001.html"'
+stop_serve
 git stash -q
 
 # ── memory ────────────────────────────────────────────────────────────

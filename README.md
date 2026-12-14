@@ -106,9 +106,10 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
+lh serve [--port <n>] [--no-open]  Issues and reviews in the browser, always current (127.0.0.1 only)
 
---web (on status, issue list/show, review list/show) writes the issues and reviews as linked
-HTML pages to .localhub/web/ and opens the requested one in the browser; --no-open only writes them.
+--web (on status, issue list/show, review list/show) opens that page in the running `lh serve`;
+--no-open prints its URL.
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

@@ -110,15 +110,20 @@ To see what is there:
     lh issue show 1 --web       # in the browser
     lh issue list --web         # all issues, by status, in the browser
 
-To read issues and reviews in a browser, add `--web` to `lh status`,
-`lh issue list`, `lh issue show`, `lh review list` or `lh review show`:
+To read issues and reviews in a browser, run in a terminal of its own:
 
-- lh writes every issue and review as linked pages to `.localhub/web/` and
-  opens the one you asked for. `lh status --web` opens the overview.
-- The pages are plain files: no server runs and nothing is sent anywhere.
-  They show the state when they were written; run the command again to
-  refresh them.
-- `--no-open` only writes them, for example over SSH.
+    lh serve          # stop with Ctrl-C
+
+- It opens the overview. Pages are built from `.localhub/` when they are
+  requested, and an open page reloads by itself within 2 seconds when an
+  issue or review changes.
+- Only this machine can connect (127.0.0.1), and every URL carries a
+  random token. Nothing is sent anywhere.
+- While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
+  `lh review list` and `lh review show` opens that page. `--no-open`
+  prints the URL instead, for example over SSH.
+- The URL stays the same after a restart while the port is free, so open
+  pages keep working. `--port <n>` chooses the port.
 
 ## work: work on an issue
 

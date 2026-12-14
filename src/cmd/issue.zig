@@ -58,8 +58,8 @@ pub const usage =
             \\  show <id> [--full]       The issue with its reviews. The edited-file lists
             \\                           lh records are summed up; --full: the file as is
             \\  list --web, show <id> --web
-            \\                           Write the pages to .localhub/web/ and open this
-            \\                           one in the browser (--no-open: only write them)
+            \\                           Open the page in the running `lh serve`
+            \\                           (--no-open: print its URL)
             \\
             \\Markdown files: the first line "# Title" is the title. Lines right after
             \\it may set "depends: 3,5" and "slug: email-limit"; the rest is the body.
@@ -881,7 +881,7 @@ fn list(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
         }
     }
     // The page lists every issue, grouped by status.
-    if (parsed.options.web) return web.publish(allocator, io, .issues, parsed.options.no_open);
+    if (parsed.options.web) return web.open(allocator, io, .issues, parsed.options.no_open);
 
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
@@ -968,7 +968,7 @@ fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
     defer allocator.free(path);
     const name = std.fs.path.basename(path);
     const id = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len];
-    if (parsed.options.web) return web.publish(allocator, io, .{ .issue = id }, parsed.options.no_open);
+    if (parsed.options.web) return web.open(allocator, io, .{ .issue = id }, parsed.options.no_open);
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();

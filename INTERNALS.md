@@ -12,7 +12,6 @@
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
 ├── tmp/                    lock files, edited files, reviews started per session
-├── web/                    HTML pages written by --web
 └── cache/
 ```
 
@@ -29,7 +28,8 @@ src/
 │   ├── review.zig
 │   ├── review_view.zig findings placed on diff lines; terminal and HTML output
 │   ├── review_watch.zig hooks that tell a session its review was cancelled
-│   ├── web.zig         --web: all issue and review pages in .localhub/web/
+│   ├── serve.zig       lh serve: HTTP on 127.0.0.1 with a token in every URL
+│   ├── web.zig         the pages lh serve builds; --web opens one
 │   ├── memory.zig
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
@@ -77,5 +77,6 @@ src/
 - `lh review-watch record` (PostToolUse on Bash) appends the review id from "Started review #N" to `.localhub/tmp/review-sessions/<session_id>`, and drops it on "Cancelled review #N". `lh review-watch check` (PreToolUse on every tool) drops finished reviews from that file and denies the call once when one of them has `verdict: cancelled`. Both ignore their own errors
 - A review directory has `info` (frontmatter: `issue`, `base`, `created`), written by `lh review start`; reviews made by older lh have none and belong to no issue. The issue is `--issue`, else the current branch's issue (`issues.findForBranch`), else none
 - `### auto` sections in an issue are written by `lh flush`; `issue show` and the web page take them out (`issues.splitAuto`) and show the listed files once
-- A perspective file holds one finding per `### <path>:<line>`, `### <path>` or `### (general)` heading; text before the first heading (written by older lh) is read as general findings, one per paragraph. `--web` (web.zig) rewrites every page in `.localhub/web/` (index, issues, reviews, one page per issue and review) on each call, after deleting the old `*.html`, so links never point at a missing page
+- A perspective file holds one finding per `### <path>:<line>`, `### <path>` or `### (general)` heading; text before the first heading (written by older lh) is read as general findings, one per paragraph.
+- `lh serve` builds each page from `.localhub/` per request, one request at a time, closing every connection after its response. `.localhub/tmp/serve` holds `<port> <token>`; the token is reused, and the last port tried first, so open pages survive a restart. Pages poll `_state` (a hash of names, sizes and mtimes under issues/ and reviews/, and the config) every 2 seconds and reload when it changes. Responses send `referrer-policy: no-referrer` so links to other sites do not carry the token. `--web` checks that the server answers before printing or opening a URL
 - `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (issue create, review start, config set)

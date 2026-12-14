@@ -54,8 +54,34 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
     try w.writeAll("</nav>\n</div></div>\n<main>\n");
 }
 
+/// Closes the page. The script asks the server every 2 seconds whether
+/// .localhub/ changed, and reloads the page when it did.
 pub fn pageEnd(w: *Io.Writer) !void {
-    try w.writeAll("</main>\n</body>\n</html>\n");
+    try w.writeAll(
+        \\</main>
+        \\<script>
+        \\(() => {
+        \\  let last = null;
+        \\  async function poll() {
+        \\    try {
+        \\      const res = await fetch("_state", { cache: "no-store" });
+        \\      if (res.ok) {
+        \\        const now = await res.text();
+        \\        if (last !== null && now !== last) location.reload();
+        \\        last = now;
+        \\      }
+        \\    } catch (e) {
+        \\      // lh serve is stopped or restarting; keep asking.
+        \\    }
+        \\    setTimeout(poll, 2000);
+        \\  }
+        \\  poll();
+        \\})();
+        \\</script>
+        \\</body>
+        \\</html>
+        \\
+    );
 }
 
 /// A status word as a colored label.

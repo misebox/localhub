@@ -13,7 +13,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const parsed = try web.takeOptions(allocator, io, args);
     defer allocator.free(parsed.rest);
     if (parsed.rest.len > 0) cli.fail(io, "unknown argument: {s} (usage: lh status [--web])", .{parsed.rest[0]});
-    if (parsed.options.web) return web.publish(allocator, io, .home, parsed.options.no_open);
+    if (parsed.options.web) return web.open(allocator, io, .home, parsed.options.no_open);
 
     var cfg = config_mod.read(allocator, io, lh ++ "/config") catch
         cli.fail(io, "cannot read " ++ lh ++ "/config", .{});

@@ -1,8 +1,6 @@
-//! `--web`: write the issues and reviews as linked HTML pages in
-//! .localhub/web/ and open one of them in the browser.
-//!
-//! Every call rewrites all pages, so links between them always work and
-//! deleted issues leave no stale page behind.
+//! The pages `lh serve` shows: built from .localhub/ on every request, so
+//! they are always current. `--web` on other commands opens one of them in
+//! the running server.
 
 const std = @import("std");
 const Io = std.Io;
@@ -17,7 +15,9 @@ const issue_cmd = @import("issue.zig");
 const view = @import("review_view.zig");
 
 const lh = paths.localhub_dir;
-pub const web_dir = lh ++ "/web";
+/// "<port> <token>\n" of the last `lh serve`. The token is kept, so open
+/// pages keep working after a restart on the same port.
+pub const state_path = lh ++ "/tmp/serve";
 const active_dir = lh ++ "/reviews/active";
 const done_dir = lh ++ "/reviews/done";
 
@@ -53,13 +53,64 @@ pub fn takeOptions(allocator: std.mem.Allocator, io: Io, args: []const [:0]const
     return .{ .options = options, .rest = try rest.toOwnedSlice(allocator) };
 }
 
-/// Write every page, print the path of the `target` page, and open it
-/// unless `no_open`.
-pub fn publish(gpa: std.mem.Allocator, io: Io, target: Target, no_open: bool) !void {
+pub const State = struct { port: u16, token: []const u8 };
+
+/// The last `lh serve`'s port and token, or null.
+pub fn readState(arena: std.mem.Allocator, io: Io) !?State {
+    const text = try files.readOptional(io, arena, state_path, 256) orelse return null;
+    var it = std.mem.tokenizeAny(u8, text, " \n");
+    const port = std.fmt.parseInt(u16, it.next() orelse return null, 10) catch return null;
+    const token = it.next() orelse return null;
+    if (token.len == 0) return null;
+    return .{ .port = port, .token = token };
+}
+
+pub fn pageName(arena: std.mem.Allocator, target: Target) ![]const u8 {
+    return switch (target) {
+        .home => "index.html",
+        .issues => "issues.html",
+        .reviews => "reviews.html",
+        .issue => |id| try std.fmt.allocPrint(arena, "issue-{s}.html", .{id}),
+        .review => |id| try std.fmt.allocPrint(arena, "review-{s}.html", .{id}),
+    };
+}
+
+/// Open the `target` page in the running `lh serve`, or print its URL with `no_open`.
+pub fn open(gpa: std.mem.Allocator, io: Io, target: Target, no_open: bool) !void {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    const state = try readState(arena, io) orelse
+        cli.fail(io, "lh serve is not running; start it in another terminal with `lh serve`", .{});
+    if (!isServing(arena, io, state)) {
+        cli.fail(io, "lh serve is not running; start it in another terminal with `lh serve`", .{});
+    }
+    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/{s}/{s}", .{ state.port, state.token, try pageName(arena, target) });
+    try cli.print(io, "{s}\n", .{url});
+    if (no_open) return;
+    if (!html.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
+}
+
+/// Whether this project's `lh serve` answers on the state's port.
+pub fn isServing(arena: std.mem.Allocator, io: Io, state: State) bool {
+    const address: Io.net.IpAddress = .{ .ip4 = .loopback(state.port) };
+    const stream = address.connect(io, .{ .mode = .stream }) catch return false;
+    defer stream.close(io);
+    var wbuf: [256]u8 = undefined;
+    var sw = stream.writer(io, &wbuf);
+    sw.interface.print("GET /{s}/_state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", .{state.token}) catch return false;
+    sw.interface.flush() catch return false;
+    var rbuf: [256]u8 = undefined;
+    var sr = stream.reader(io, &rbuf);
+    const line = sr.interface.takeDelimiterExclusive('\n') catch return false;
+    _ = arena;
+    return std.mem.startsWith(u8, line, "HTTP/1.1 200") or std.mem.startsWith(u8, line, "HTTP/1.0 200");
+}
+
+/// The page at `name` ("index.html", "issue-001.html", ...), or null if
+/// there is none. Built from .localhub/ now.
+pub fn render(arena: std.mem.Allocator, io: Io, name: []const u8) !?[]const u8 {
     // Freed with the arena.
     const cfg = try config_mod.read(arena, io, config_mod.path);
     const site: Site = .{
@@ -69,31 +120,65 @@ pub fn publish(gpa: std.mem.Allocator, io: Io, target: Target, no_open: bool) !v
         .reviews = try loadReviews(arena, io),
     };
 
-    try Io.Dir.cwd().createDirPath(io, web_dir);
-    try removeOldPages(arena, io);
-
-    try writePage(arena, io, "index.html", site, .home, writeHome);
-    try writePage(arena, io, "issues.html", site, .issues, writeIssueList);
-    try writePage(arena, io, "reviews.html", site, .reviews, writeReviewList);
-    for (site.issues) |issue| {
-        try writeOne(arena, io, try std.fmt.allocPrint(arena, "issue-{s}.html", .{issue.id}), site, .issues, issue, writeIssuePage);
+    if (name.len == 0 or std.mem.eql(u8, name, "index.html")) return try page(arena, io, "Overview", site, .home, writeHome);
+    if (std.mem.eql(u8, name, "issues.html")) return try page(arena, io, "Issues", site, .issues, writeIssueList);
+    if (std.mem.eql(u8, name, "reviews.html")) return try page(arena, io, "Reviews", site, .reviews, writeReviewList);
+    if (idIn(name, "issue-")) |id| {
+        for (site.issues) |i| {
+            if (std.mem.eql(u8, i.id, id)) return try one(arena, site, .issues, i, writeIssuePage);
+        }
     }
-    for (site.reviews) |review| {
-        try writeOne(arena, io, try std.fmt.allocPrint(arena, "review-{s}.html", .{review.id}), site, .reviews, review, writeReviewPage);
+    if (idIn(name, "review-")) |id| {
+        for (site.reviews) |r| {
+            if (std.mem.eql(u8, r.id, id)) return try one(arena, site, .reviews, r, writeReviewPage);
+        }
     }
+    return null;
+}
 
-    const page = switch (target) {
-        .home => "index.html",
-        .issues => "issues.html",
-        .reviews => "reviews.html",
-        .issue => |id| try std.fmt.allocPrint(arena, "issue-{s}.html", .{id}),
-        .review => |id| try std.fmt.allocPrint(arena, "review-{s}.html", .{id}),
-    };
-    const root = try std.process.currentPathAlloc(io, arena);
-    const abs = try std.fs.path.join(arena, &.{ root, web_dir, page });
-    try cli.print(io, "Wrote {s}\n", .{abs});
-    if (no_open) return;
-    if (!html.openInBrowser(arena, io, abs)) cli.warn(io, "could not open a browser; open the file above", .{});
+/// "issue-001.html" -> "001" for prefix "issue-".
+fn idIn(name: []const u8, prefix: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, name, prefix) or !std.mem.endsWith(u8, name, ".html")) return null;
+    const id = name[prefix.len .. name.len - ".html".len];
+    if (id.len == 0) return null;
+    for (id) |c| if (!std.ascii.isDigit(c)) return null;
+    return id;
+}
+
+/// A value that changes when an issue, review or the config changes: the
+/// pages poll it and reload. Caller owns nothing; uses `arena`.
+pub fn fingerprint(arena: std.mem.Allocator, io: Io) ![]const u8 {
+    var h = std.hash.Wyhash.init(0);
+    for ([_][]const u8{ issues.open_dir, issues.blocked_dir, issues.closed_dir, active_dir, done_dir }) |dir_path| {
+        try hashTree(io, &h, dir_path, 2);
+    }
+    if (Io.Dir.cwd().statFile(io, config_mod.path, .{})) |st| {
+        h.update(std.mem.asBytes(&st.mtime.nanoseconds));
+    } else |_| {}
+    return std.fmt.allocPrint(arena, "{x}", .{h.final()});
+}
+
+fn hashTree(io: Io, h: *std.hash.Wyhash, dir_path: []const u8, depth: u8) !void {
+    var dir = Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    try hashDir(io, h, dir, depth);
+}
+
+fn hashDir(io: Io, h: *std.hash.Wyhash, dir: Io.Dir, depth: u8) !void {
+    var iter = dir.iterate();
+    while (try iter.next(io)) |entry| {
+        h.update(entry.name);
+        if (entry.kind == .directory) {
+            if (depth == 0) continue;
+            var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch continue;
+            defer sub.close(io);
+            try hashDir(io, h, sub, depth - 1);
+        } else {
+            const st = dir.statFile(io, entry.name, .{}) catch continue;
+            h.update(std.mem.asBytes(&st.mtime.nanoseconds));
+            h.update(std.mem.asBytes(&st.size));
+        }
+    }
 }
 
 const Site = struct {
@@ -175,40 +260,23 @@ fn idNumber(id: []const u8) u32 {
     return std.fmt.parseInt(u32, id, 10) catch 0;
 }
 
-fn removeOldPages(arena: std.mem.Allocator, io: Io) !void {
-    var dir = try Io.Dir.cwd().openDir(io, web_dir, .{ .iterate = true });
-    defer dir.close(io);
-    var names: std.ArrayList([]const u8) = .empty;
-    var iter = dir.iterate();
-    while (try iter.next(io)) |entry| {
-        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".html")) try names.append(arena, try arena.dupe(u8, entry.name));
-    }
-    for (names.items) |name| try dir.deleteFile(io, name);
-}
-
-fn writePage(arena: std.mem.Allocator, io: Io, name: []const u8, site: Site, section: html.Section, body: fn (*Io.Writer, std.mem.Allocator, Io, Site) anyerror!void) !void {
+fn page(arena: std.mem.Allocator, io: Io, title: []const u8, site: Site, section: html.Section, body: fn (*Io.Writer, std.mem.Allocator, Io, Site) anyerror!void) ![]const u8 {
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
-    try html.pageStart(w, pageTitle(name), site.repository, section);
+    try html.pageStart(w, title, site.repository, section);
     try body(w, arena, io, site);
     try html.pageEnd(w);
-    try files.writeAtomic(io, try std.fs.path.join(arena, &.{ web_dir, name }), aw.written());
+    return aw.written();
 }
 
-fn writeOne(arena: std.mem.Allocator, io: Io, name: []const u8, site: Site, section: html.Section, item: anytype, body: fn (*Io.Writer, std.mem.Allocator, Site, @TypeOf(item)) anyerror!void) !void {
+fn one(arena: std.mem.Allocator, site: Site, section: html.Section, item: anytype, body: fn (*Io.Writer, std.mem.Allocator, Site, @TypeOf(item)) anyerror!void) ![]const u8 {
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     const title = try std.fmt.allocPrint(arena, "{s} #{s}", .{ if (section == .issues) "Issue" else "Review", item.id });
     try html.pageStart(w, title, site.repository, section);
     try body(w, arena, site, item);
     try html.pageEnd(w);
-    try files.writeAtomic(io, try std.fs.path.join(arena, &.{ web_dir, name }), aw.written());
-}
-
-fn pageTitle(name: []const u8) []const u8 {
-    if (std.mem.eql(u8, name, "issues.html")) return "Issues";
-    if (std.mem.eql(u8, name, "reviews.html")) return "Reviews";
-    return "Overview";
+    return aw.written();
 }
 
 // ── pages ──────────────────────────────────────────────────────────

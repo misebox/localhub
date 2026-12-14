@@ -17,6 +17,7 @@ const log_permission_cmd = @import("cmd/log_permission.zig");
 const config_cmd = @import("cmd/config.zig");
 const guide_cmd = @import("cmd/guide.zig");
 const review_watch_cmd = @import("cmd/review_watch.zig");
+const serve_cmd = @import("cmd/serve.zig");
 
 pub const version = @import("build_options").version;
 
@@ -28,6 +29,7 @@ const Command = enum {
     review,
     memory,
     status,
+    serve,
     config,
     generate,
     track,
@@ -58,6 +60,7 @@ const usage =
     \\  review     start, add, verdict, list, show, diff
     \\  status     Base branch, current branch and counts of issues, reviews, patterns
     \\  memory     add, search, list, forget learned patterns
+    \\  serve      Show issues and reviews in the browser, always current
     \\
     \\Setup:
     \\  init       Set up lh in this repository (`lh init --help` lists every file)
@@ -106,9 +109,8 @@ fn commandUsage(cmd: Command) []const u8 {
         \\Usage: lh status [--web [--no-open]]
         \\
         \\Show the base branch, current branch, and counts of issues, reviews and patterns.
-        \\  --web      Write the issues and reviews as linked pages to .localhub/web/
-        \\             and open the overview in the browser
-        \\  --no-open  With --web: only write the pages
+        \\  --web      Open the overview page of the running `lh serve`
+        \\  --no-open  With --web: print its URL only
         \\
         ,
         .track =>
@@ -145,6 +147,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .config => config_cmd.usage,
         .guide => guide_cmd.usage,
         .@"review-watch" => review_watch_cmd.usage,
+        .serve => serve_cmd.usage,
         .review => review_cmd.usage,
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
@@ -183,7 +186,7 @@ pub fn main(init: std.process.Init) !void {
     paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
 
     switch (cmd) {
-        .issue, .review, .memory, .status, .update, .uninstall, .config => {
+        .issue, .review, .memory, .status, .update, .uninstall, .config, .serve => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
             }
@@ -207,6 +210,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .review => try review_cmd.run(gpa, io, sub_args),
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .status => try status_cmd.run(gpa, io, sub_args),
+        .serve => try serve_cmd.run(gpa, io, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
         .guide => try guide_cmd.run(io, sub_args),
         .generate => try generate_cmd.run(io, sub_args),
@@ -232,6 +236,7 @@ test {
     _ = @import("lib/diff.zig");
     _ = @import("cmd/review_watch.zig");
     _ = @import("cmd/web.zig");
+    _ = @import("cmd/serve.zig");
     _ = @import("lib/html.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
