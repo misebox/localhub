@@ -11,13 +11,13 @@
 2. `lh issue start N` でブランチを作って切り替え、修正作業
 3. `lh review start --issue N` でレビュー開始
 4. レビュー結果を確認
-5. ユーザーの指示で `lh issue close N`
+5. ユーザーの指示で `lh review merge <review id>`（approve 済みのレビューのブランチをマージし、issue を close する）
 
 ### 自律作業サイクル
 1. `lh issue list` で未着手の issue を確認（`waits for #N` が付いたものは依存先が閉じるまで着手しない）
 2. issue を選んで `lh issue show <id>` で内容把握し、`lh issue start <id>` で着手
 3. 実装 → テスト → `lh review start --issue N`
-4. レビュー OK なら `lh issue close N`
+4. レビューが approve なら `lh review merge <review id>`
 5. 3回行き詰まったら `lh issue block <id> "理由"` → 次の issue へ
 6. 進捗は `lh issue comment <id> "状況"` で記録
 

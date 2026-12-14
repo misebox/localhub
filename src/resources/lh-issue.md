@@ -9,10 +9,10 @@
 - 既存ブランチを紐づける: `lh issue link <id> <branch>`
 - Issue 一覧: `lh issue list` / `lh issue list --all` / `lh issue list --blocked`
 - Issue 表示: `lh issue show <id>`
-- Issue クローズ: `lh issue close <id>`
+- Issue クローズ: approve 済みのレビューは `lh review merge <review id>`（ブランチを base にマージし、紐づく issue を close する）。マージせずに閉じるなら `lh issue close <id>`
 - Issue コメント: `lh issue comment <id> "メッセージ"` / 削除: `lh issue uncomment <id> <番号>`（番号は `lh issue show` に出る）
 - 参照の書き方（本文・コメント・レビュー指摘で使える）: `issue#3`、`review#2`、ファイルは `@src/a.zig:10`（その issue のブランチ）、`@main:src/a.zig:10-20`（ブランチ指定）、`issue#3@src/a.zig`（issue #3 のブランチ）
-- レビューの紐づけ: `lh review link <review id> <issue id>` / 外す: `lh review unlink <review id>`
+- レビューの紐づけ: `lh review link <review id> <issue id>...`（複数可）/ 外す: `lh review unlink <review id> [<issue id>...]`
 - Issue ブロック: `lh issue block <id> "理由"`
 - Issue アンブロック: `lh issue unblock <id>`
 

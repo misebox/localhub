@@ -48,8 +48,8 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
     try w.writeAll("\n<nav>");
     for ([_]struct { Section, []const u8, []const u8 }{
         .{ .home, "/", "Overview" },
-        .{ .issues, "/issues", "Issues" },
-        .{ .reviews, "/reviews", "Reviews" },
+        .{ .issues, "/issues?status=open", "Issues" },
+        .{ .reviews, "/reviews?state=all", "Reviews" },
     }) |item| {
         try w.print("<a href=\"{s}\"{s}>{s}</a>", .{ item[1], if (item[0] == current) " class=\"current\"" else "", item[2] });
     }
@@ -60,6 +60,8 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
 /// rusterd follows its latest release.
 const mermaid_url = "https://cdn.jsdelivr.net/npm/mermaid@12/dist/mermaid.esm.min.mjs";
 const rusterd_url = "https://cdn.jsdelivr.net/npm/rusterd@latest/rusterd.js";
+/// Colors code; its grammars load on demand.
+const shiki_url = "https://esm.sh/shiki@3";
 
 /// Closes the page. The script draws ```mermaid and ```erd blocks, loading
 /// mermaid or rusterd from the CDN only when the page has such a block; a
@@ -117,6 +119,53 @@ pub fn pageEnd(w: *Io.Writer) !void {
         \\    }
         \\  }
         \\}
+        \\// Put shiki's tokens for one line into `el`, as text in colored spans.
+        \\function paint(el, tokens) {
+        \\  el.textContent = "";
+        \\  for (const t of tokens) {
+        \\    const span = document.createElement("span");
+        \\    span.textContent = t.content;
+        \\    if (t.color) span.style.color = t.color;
+        \\    if (t.fontStyle & 1) span.style.fontStyle = "italic";
+        \\    if (t.fontStyle & 2) span.style.fontWeight = "600";
+        \\    el.appendChild(span);
+        \\  }
+        \\}
+        \\// Code blocks with a language, and the lines of a file page. Code in a
+        \\// language shiki does not know stays as it is.
+        \\async function highlight(blocks, table) {
+        \\  let shiki;
+        \\  try {
+        \\    shiki = await import("
+    ++ shiki_url ++
+        \\");
+        \\  } catch (e) {
+        \\    return;
+        \\  }
+        \\  const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "github-dark" : "github-light";
+        \\  for (const code of blocks) {
+        \\    try {
+        \\      const { tokens } = await shiki.codeToTokens(code.textContent.replace(/\n$/, ""), { lang: code.dataset.lang, theme });
+        \\      code.textContent = "";
+        \\      tokens.forEach((line, i) => {
+        \\        const span = document.createElement("span");
+        \\        paint(span, line);
+        \\        code.appendChild(span);
+        \\        if (i < tokens.length - 1) code.appendChild(document.createTextNode("\n"));
+        \\      });
+        \\    } catch (e) {}
+        \\  }
+        \\  if (table) {
+        \\    const cells = [...table.querySelectorAll("td.code")];
+        \\    try {
+        \\      const { tokens } = await shiki.codeToTokens(cells.map((c) => c.textContent).join("\n"), { lang: table.dataset.lang, theme });
+        \\      cells.forEach((c, i) => { if (tokens[i]) paint(c, tokens[i]); });
+        \\    } catch (e) {}
+        \\  }
+        \\}
+        \\const codeBlocks = [...document.querySelectorAll("pre code[data-lang]")];
+        \\const fileTable = document.querySelector("table.blob[data-lang]");
+        \\if (codeBlocks.length > 0 || fileTable) highlight(codeBlocks, fileTable);
         \\const mermaidBlocks = [...document.querySelectorAll('.diagram[data-kind="mermaid"]')];
         \\const erdBlocks = [...document.querySelectorAll('.diagram[data-kind="erd"]')];
         \\if (mermaidBlocks.length > 0) drawMermaid(mermaidBlocks);
@@ -156,6 +205,127 @@ pub fn branchLink(w: *Io.Writer, branch: []const u8) !void {
     try w.writeAll("</code></a>");
 }
 
+/// A file in a tree drawn by `writeFileTree`.
+pub const TreeFile = struct {
+    path: []const u8,
+    href: []const u8,
+    /// "added", "modified", "deleted" or "renamed" for a file the review
+    /// covers; "" for one it does not.
+    change: []const u8 = "",
+    /// Findings on it.
+    count: usize = 0,
+};
+
+const TreeDir = struct {
+    name: []const u8,
+    dirs: std.ArrayList(*TreeDir) = .empty,
+    files: std.ArrayList(TreeFile) = .empty,
+    /// It holds a changed file somewhere below: shown open.
+    changed: bool = false,
+
+    fn dir(self: *TreeDir, arena: std.mem.Allocator, name: []const u8) !*TreeDir {
+        for (self.dirs.items) |d| {
+            if (std.mem.eql(u8, d.name, name)) return d;
+        }
+        const d = try arena.create(TreeDir);
+        d.* = .{ .name = name };
+        try self.dirs.append(arena, d);
+        return d;
+    }
+};
+
+/// `list` as a tree of directories, each folded unless it holds a changed
+/// file. A directory with only one directory in it shares its line ("src/cmd/").
+/// `scroll`: limit the height and scroll.
+pub fn writeFileTree(arena: std.mem.Allocator, w: *Io.Writer, list: []const TreeFile, scroll: bool) !void {
+    var root: TreeDir = .{ .name = "" };
+    for (list) |f| {
+        var d = &root;
+        var it = std.mem.splitScalar(u8, f.path, '/');
+        var part = it.first();
+        while (it.next()) |next| : (part = next) {
+            if (f.change.len > 0) d.changed = true;
+            d = try d.dir(arena, part);
+        }
+        if (f.change.len > 0) d.changed = true;
+        try d.files.append(arena, f);
+    }
+    try w.print("<div class=\"tree{s}\">\n", .{if (scroll) " scroll" else ""});
+    try writeTreeDir(w, &root);
+    try w.writeAll("</div>\n");
+}
+
+fn writeTreeDir(w: *Io.Writer, d: *TreeDir) !void {
+    std.mem.sort(*TreeDir, d.dirs.items, {}, struct {
+        fn lt(_: void, a: *TreeDir, b: *TreeDir) bool {
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    }.lt);
+    std.mem.sort(TreeFile, d.files.items, {}, struct {
+        fn lt(_: void, a: TreeFile, b: TreeFile) bool {
+            return std.mem.lessThan(u8, a.path, b.path);
+        }
+    }.lt);
+    try w.writeAll("<ul>\n");
+    for (d.dirs.items) |first| {
+        var sub = first;
+        try w.print("<li><details{s}><summary>", .{if (first.changed) " open" else ""});
+        try escaped(w, sub.name);
+        while (sub.files.items.len == 0 and sub.dirs.items.len == 1) {
+            sub = sub.dirs.items[0];
+            try w.writeAll("/");
+            try escaped(w, sub.name);
+        }
+        try w.writeAll("/</summary>\n");
+        try writeTreeDir(w, sub);
+        try w.writeAll("</details></li>\n");
+    }
+    for (d.files.items) |f| {
+        const name = f.path[if (std.mem.findScalarLast(u8, f.path, '/')) |i| i + 1 else 0..];
+        try w.print("<li class=\"f{s}\"><a href=\"", .{if (f.change.len > 0) " changed" else ""});
+        try escaped(w, f.href);
+        try w.writeAll("\">");
+        try escaped(w, name);
+        try w.writeAll("</a>");
+        if (f.change.len > 0) try w.print(" <span class=\"chg {s}\" title=\"{s}\">{c}</span>", .{ f.change, f.change, std.ascii.toUpper(f.change[0]) });
+        if (f.count > 0) try w.print(" <span class=\"count\">{d}</span>", .{f.count});
+        try w.writeAll("</li>\n");
+    }
+    try w.writeAll("</ul>\n");
+}
+
+test writeFileTree {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var aw: Io.Writer.Allocating = .init(arena);
+    try writeFileTree(arena, &aw.writer, &.{
+        .{ .path = "src/cmd/b.zig", .href = "#f1", .change = "modified", .count = 2 },
+        .{ .path = "README.md", .href = "/blob/x/README.md" },
+        .{ .path = "src/cmd/a.zig", .href = "#f0", .change = "added" },
+        .{ .path = "docs/x.md", .href = "/blob/x/docs/x.md" },
+    }, true);
+    try std.testing.expectEqualStrings(
+        \\<div class="tree scroll">
+        \\<ul>
+        \\<li><details><summary>docs/</summary>
+        \\<ul>
+        \\<li class="f"><a href="/blob/x/docs/x.md">x.md</a></li>
+        \\</ul>
+        \\</details></li>
+        \\<li><details open><summary>src/cmd/</summary>
+        \\<ul>
+        \\<li class="f changed"><a href="#f0">a.zig</a> <span class="chg added" title="added">A</span></li>
+        \\<li class="f changed"><a href="#f1">b.zig</a> <span class="chg modified" title="modified">M</span> <span class="count">2</span></li>
+        \\</ul>
+        \\</details></li>
+        \\<li class="f"><a href="/blob/x/README.md">README.md</a></li>
+        \\</ul>
+        \\</div>
+        \\
+    , aw.written());
+}
+
 /// A status word as a colored label.
 pub fn label(w: *Io.Writer, text: []const u8) !void {
     try w.writeAll("<span class=\"label l-");
@@ -177,6 +347,9 @@ pub fn markdown(w: *Io.Writer, text: []const u8, ctx: refs.Context) !void {
     var in_para = false;
     var in_code = false;
     var in_diagram = false;
+    var in_indent = false;
+    // Blank lines inside an indented code block, written if it goes on.
+    var blank_lines: usize = 0;
 
     var it = std.mem.splitScalar(u8, text, '\n');
     while (it.next()) |raw| {
@@ -195,6 +368,9 @@ pub fn markdown(w: *Io.Writer, text: []const u8, ctx: refs.Context) !void {
                 in_diagram = std.mem.eql(u8, lang, "mermaid") or std.mem.eql(u8, lang, "erd");
                 if (in_diagram) {
                     try w.print("<div class=\"diagram\" data-kind=\"{s}\"><pre><code>", .{lang});
+                } else if (codeLang(lang)) |l| {
+                    // The page script colors it when it knows the language.
+                    try w.print("<pre><code data-lang=\"{s}\">", .{l});
                 } else {
                     try w.writeAll("<pre><code>");
                 }
@@ -207,9 +383,49 @@ pub fn markdown(w: *Io.Writer, text: []const u8, ctx: refs.Context) !void {
             try w.writeAll("\n");
             continue;
         }
+        // Lines indented by 4 spaces or a tab, not inside a paragraph or list.
+        if (indentedCode(line)) |code| {
+            if (in_indent or (!in_para and list == .none)) {
+                if (!in_indent) try w.writeAll("<pre><code>");
+                for (0..blank_lines) |_| try w.writeAll("\n");
+                blank_lines = 0;
+                in_indent = true;
+                try escaped(w, code);
+                try w.writeAll("\n");
+                continue;
+            }
+        }
         if (trimmed.len == 0) {
+            if (in_indent) {
+                blank_lines += 1;
+                continue;
+            }
             try closeBlocks(w, &in_para, &list);
             continue;
+        }
+        if (in_indent) {
+            try w.writeAll("</code></pre>\n");
+            in_indent = false;
+            blank_lines = 0;
+        }
+        // A table: a row of cells, then a row of dashes under them.
+        if (std.mem.findScalar(u8, trimmed, '|') != null) {
+            var aligns: [max_cells]Align = undefined;
+            if (it.peek()) |next| if (delimiterRow(std.mem.trim(u8, next, " \t\r"), &aligns)) |columns| {
+                _ = it.next();
+                try closeBlocks(w, &in_para, &list);
+                try w.writeAll("<table class=\"md\">\n<thead>");
+                try tableRow(w, trimmed, aligns[0..columns], "th", ctx);
+                try w.writeAll("</thead>\n<tbody>\n");
+                while (it.peek()) |row_raw| {
+                    const row = std.mem.trim(u8, row_raw, " \t\r");
+                    if (row.len == 0 or std.mem.findScalar(u8, row, '|') == null) break;
+                    _ = it.next();
+                    try tableRow(w, row, aligns[0..columns], "td", ctx);
+                }
+                try w.writeAll("</tbody>\n</table>\n");
+                continue;
+            };
         }
         if (headingLevel(trimmed)) |level| {
             try closeBlocks(w, &in_para, &list);
@@ -246,7 +462,97 @@ pub fn markdown(w: *Io.Writer, text: []const u8, ctx: refs.Context) !void {
         try inline_(w, trimmed, ctx);
     }
     if (in_code) try w.writeAll(if (in_diagram) "</code></pre></div>\n" else "</code></pre>\n");
+    if (in_indent) try w.writeAll("</code></pre>\n");
     try closeBlocks(w, &in_para, &list);
+}
+
+/// The language of a code block from its fence ("zig title=x" -> "zig"),
+/// if it is a plain name.
+fn codeLang(info: []const u8) ?[]const u8 {
+    const name = info[0 .. std.mem.findAny(u8, info, " \t{") orelse info.len];
+    if (name.len == 0 or name.len > 32) return null;
+    for (name) |c| {
+        if (!std.ascii.isAlphanumeric(c) and std.mem.findScalar(u8, "+-_#.", c) == null) return null;
+    }
+    return name;
+}
+
+/// The code in a line indented by 4 spaces or a tab, or null.
+fn indentedCode(line: []const u8) ?[]const u8 {
+    if (std.mem.startsWith(u8, line, "    ")) return line[4..];
+    if (std.mem.startsWith(u8, line, "\t")) return line[1..];
+    return null;
+}
+
+const max_cells = 64;
+const Align = enum { none, left, center, right };
+
+/// The cells of "| a | b |" or "a | b"; "\|" does not split.
+fn splitCells(row: []const u8, out: *[max_cells][]const u8) usize {
+    var s = row;
+    if (std.mem.startsWith(u8, s, "|")) s = s[1..];
+    if (std.mem.endsWith(u8, s, "|") and !std.mem.endsWith(u8, s, "\\|")) s = s[0 .. s.len - 1];
+    var n: usize = 0;
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= s.len) : (i += 1) {
+        if (i < s.len and s[i] == '\\') {
+            i += 1;
+            continue;
+        }
+        if (i == s.len or s[i] == '|') {
+            if (n == max_cells) break;
+            out[n] = std.mem.trim(u8, s[start..@min(i, s.len)], " \t");
+            n += 1;
+            start = i + 1;
+        }
+    }
+    return n;
+}
+
+/// The number of columns of a row such as "|---|:-:|--:|", with their
+/// alignment in `aligns`; null if it is not one.
+fn delimiterRow(row: []const u8, aligns: *[max_cells]Align) ?usize {
+    if (std.mem.findScalar(u8, row, '-') == null) return null;
+    var cells: [max_cells][]const u8 = undefined;
+    const n = splitCells(row, &cells);
+    if (n == 0) return null;
+    for (cells[0..n], aligns[0..n]) |c, *a| {
+        if (c.len == 0) return null;
+        const left = c[0] == ':';
+        const right = c[c.len - 1] == ':';
+        const dashes = c[@intFromBool(left) .. c.len - @intFromBool(right and c.len > 1)];
+        if (dashes.len == 0) return null;
+        for (dashes) |d| if (d != '-') return null;
+        a.* = if (left and right) .center else if (right) .right else if (left) .left else .none;
+    }
+    return n;
+}
+
+fn tableRow(w: *Io.Writer, row: []const u8, aligns: []const Align, tag: []const u8, ctx: refs.Context) !void {
+    var cells: [max_cells][]const u8 = undefined;
+    const n = splitCells(row, &cells);
+    try w.writeAll("<tr>");
+    for (aligns, 0..) |a, i| {
+        if (a == .none) {
+            try w.print("<{s}>", .{tag});
+        } else {
+            try w.print("<{s} class=\"al-{s}\">", .{ tag, @tagName(a) });
+        }
+        if (i < n) {
+            // "\|" is a "|" in the cell, also inside `code`.
+            var buf: [4096]u8 = undefined;
+            const cell = cells[i];
+            if (cell.len <= buf.len) {
+                const len = std.mem.replace(u8, cell, "\\|", "|", &buf);
+                try inline_(w, buf[0 .. cell.len - len], ctx);
+            } else {
+                try inline_(w, cell, ctx);
+            }
+        }
+        try w.print("</{s}>", .{tag});
+    }
+    try w.writeAll("</tr>\n");
 }
 
 fn closeBlocks(w: *Io.Writer, in_para: *bool, list: anytype) !void {
@@ -432,6 +738,66 @@ test markdown {
     , w.buffered());
 }
 
+test "markdown tables and code" {
+    var buf: [2048]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try markdown(&w,
+        \\| Name | Count | Note |
+        \\|:-----|------:|:----:|
+        \\| `a\|b` | 2 | issue#1 |
+        \\| short |
+        \\
+        \\a | b
+        \\--|--
+        \\x | y
+        \\not | a table
+        \\
+        \\Text
+        \\    not code: in a paragraph
+        \\
+        \\    code <1>
+        \\
+        \\    code 2
+        \\after
+        \\```zig title=x
+        \\const a = 1;
+        \\```
+        \\```bad"lang
+        \\x
+        \\```
+    , .{});
+    try std.testing.expectEqualStrings(
+        \\<table class="md">
+        \\<thead><tr><th class="al-left">Name</th><th class="al-right">Count</th><th class="al-center">Note</th></tr>
+        \\</thead>
+        \\<tbody>
+        \\<tr><td class="al-left"><code>a|b</code></td><td class="al-right">2</td><td class="al-center"><a class="ref" href="/issues/1">issue#1</a></td></tr>
+        \\<tr><td class="al-left">short</td><td class="al-right"></td><td class="al-center"></td></tr>
+        \\</tbody>
+        \\</table>
+        \\<table class="md">
+        \\<thead><tr><th>a</th><th>b</th></tr>
+        \\</thead>
+        \\<tbody>
+        \\<tr><td>x</td><td>y</td></tr>
+        \\<tr><td>not</td><td>a table</td></tr>
+        \\</tbody>
+        \\</table>
+        \\<p>Text<br>
+        \\not code: in a paragraph</p>
+        \\<pre><code>code &lt;1&gt;
+        \\
+        \\code 2
+        \\</code></pre>
+        \\<p>after</p>
+        \\<pre><code data-lang="zig">const a = 1;
+        \\</code></pre>
+        \\<pre><code>x
+        \\</code></pre>
+        \\
+    , w.buffered());
+}
+
 // ── browser ────────────────────────────────────────────────────────
 
 /// Open `path` with the desktop's default handler. False if that failed.
@@ -463,7 +829,21 @@ const css =
     \\pre{background:var(--soft);padding:12px;border-radius:6px;overflow:auto}pre code{padding:0;background:none}
     \\.label{font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
     \\.l-open{background:#1a7f37;color:#fff;border-color:#1a7f37}.l-blocked{background:#bc4c00;color:#fff;border-color:#bc4c00}.l-closed{background:#8250df;color:#fff;border-color:#8250df}
-    \\.l-active{background:#0969da;color:#fff;border-color:#0969da}.l-approve{background:#1a7f37;color:#fff;border-color:#1a7f37}.l-request-changes{background:#cf222e;color:#fff;border-color:#cf222e}.l-cancelled{color:var(--muted)}
+    \\.l-active{background:#0969da;color:#fff;border-color:#0969da}.l-approve{background:#1a7f37;color:#fff;border-color:#1a7f37}.l-request-changes{background:#cf222e;color:#fff;border-color:#cf222e}.l-cancelled{color:var(--muted)}.l-merged{background:#8250df;color:#fff;border-color:#8250df}
+    \\.tree{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin:8px 0 16px;font-size:13px}
+    \\.tree.scroll{max-height:320px;overflow:auto}
+    \\.tree ul{list-style:none;margin:0;padding-left:16px}.tree>ul{padding-left:0}
+    \\.tree li{margin:2px 0}.tree summary{cursor:pointer;color:var(--muted)}
+    \\.tree li.f a{color:var(--muted)}.tree li.changed a{color:inherit;font-weight:600}
+    \\.chg{font:11px ui-monospace,Menlo,monospace;padding:0 4px;border-radius:4px}
+    \\.chg.added{color:#1a7f37;background:#dafbe1}.chg.modified{color:#9a6700;background:#fff8c5}.chg.deleted{color:#cf222e;background:#ffebe9}.chg.renamed{color:#0969da;background:#ddf4ff}
+    \\nav.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:12px 0}
+    \\.tab{padding:6px 12px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:inherit}
+    \\.tab.on{background:var(--soft);font-weight:600;border-color:#8c959f}
+    \\form.filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+    \\form.filters input,form.filters select,form.filters button{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+    \\form.filters input[type=search]{min-width:240px}
+    \\nav.pager{display:flex;gap:16px;align-items:center;justify-content:center;margin:12px 0}
     \\table.list{border-collapse:collapse;width:100%;border:1px solid var(--line);border-radius:6px}
     \\table.list th,table.list td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
     \\table.list th{background:var(--soft);font-weight:600}
@@ -473,8 +853,6 @@ const css =
     \\.stat{border:1px solid var(--line);border-radius:6px;padding:8px 16px;min-width:120px}
     \\.stat b{display:block;font-size:22px}
     \\details>summary{cursor:pointer}
-    \\.files{list-style:none;padding:0;margin:8px 0 16px;columns:2}
-    \\.files a{color:inherit}
     \\.count{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:#d4a72c;color:#000;font-size:12px;text-align:center}
     \\.group,.file{border:1px solid var(--line);border-radius:6px;margin:0 0 16px;padding:12px}
     \\.file{padding:0}
@@ -496,6 +874,13 @@ const css =
     \\.p0 .badge{background:#cf222e}.p1 .badge{background:#0969da}.p2 .badge{background:#8250df}.p3 .badge{background:#1a7f37}.p4 .badge{background:#bc4c00}.p5 .badge{background:#57606a}
     \\.loc{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
     \\.text{white-space:pre-wrap;margin-top:4px}
+    \\.btn{display:inline-block;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:var(--soft);font:inherit;cursor:pointer}
+    \\.btn.primary{background:#1a7f37;border-color:#1a7f37;color:#fff;font-weight:600}
+    \\details.merge{margin:12px 0}details.merge>summary{list-style:none}details.merge>summary::-webkit-details-marker{display:none}
+    \\details.merge form{border:1px solid var(--line);border-radius:6px;padding:8px 16px;margin-top:8px}details.merge label{display:block;margin:4px 0}
+    \\table.md{border-collapse:collapse;margin:8px 0;display:block;overflow:auto}
+    \\table.md th,table.md td{border:1px solid var(--line);padding:4px 10px}table.md th{background:var(--soft);font-weight:600}
+    \\.al-left{text-align:left}.al-center{text-align:center}.al-right{text-align:right}
     \\.diagram{overflow:auto;margin:8px 0}.diagram svg{max-width:100%;height:auto}
     \\a.ref{font-family:ui-monospace,Menlo,monospace;font-size:12px}
     \\a.branch{text-decoration:none}a.branch code{color:#0969da}

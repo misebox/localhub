@@ -27,22 +27,36 @@ pub const Place = union(enum) {
     line: struct { file: usize, hunk: usize, line: usize },
 };
 
-/// In a review directory: "---\nissue: 001\nbase: main\ncreated: ...\n---\n",
-/// written by `lh review start`. Older reviews have none.
+/// In a review directory: "---\nissue: 001 004\nbranch: ...\nhead: <commit>\nbase: main\ncreated: ...\n---\n",
+/// written by `lh review start`; `lh review merge` adds "merged: <commit>".
+/// Older reviews have none.
 pub const info_file = "info";
 
 pub const Review = struct {
     id: []const u8,
     done: bool,
     verdict: ?[]const u8,
-    /// The issue it reviews, such as "001", or null.
-    issue: ?[]const u8,
+    /// The issues it belongs to, such as "001".
+    issues: []const []const u8,
+    /// The merge commit, once `lh review merge` merged it.
+    merged: ?[]const u8,
     /// The branch it reviewed; null in reviews older than lh 0.3.
     branch: ?[]const u8,
+    /// The commit the branch was at; null in reviews older than lh 0.3.
+    head: ?[]const u8,
+    /// The branch it is compared with and merged into.
+    base: ?[]const u8,
     created: ?[]const u8,
     files: []const diff.File,
     findings: []const Finding,
     places: []const Place,
+
+    pub fn has(self: Review, issue: []const u8) bool {
+        for (self.issues) |i| {
+            if (std.mem.eql(u8, i, issue)) return true;
+        }
+        return false;
+    }
 };
 
 /// "### src/x.zig:42", "### src/x.zig" or "### (general)": the line that starts
@@ -168,10 +182,25 @@ pub fn load(arena: std.mem.Allocator, io: Io, review_dir: []const u8, id: []cons
     for (findings.items, places) |f, *p| p.* = place(files, f);
 
     const info = try readInfo(arena, io, dir);
-    return .{ .id = id, .done = done, .verdict = verdict, .issue = info.issue, .branch = info.branch, .created = info.created, .files = files, .findings = findings.items, .places = places };
+    return .{ .id = id, .done = done, .verdict = verdict, .issues = info.issues, .merged = info.merged, .branch = info.branch, .head = info.head, .base = info.base, .created = info.created, .files = files, .findings = findings.items, .places = places };
 }
 
-pub const Info = struct { issue: ?[]const u8 = null, branch: ?[]const u8 = null, created: ?[]const u8 = null };
+pub const Info = struct {
+    issues: []const []const u8 = &.{},
+    branch: ?[]const u8 = null,
+    /// The commit the branch was at when the review started.
+    head: ?[]const u8 = null,
+    base: ?[]const u8 = null,
+    created: ?[]const u8 = null,
+    merged: ?[]const u8 = null,
+
+    pub fn has(self: Info, issue: []const u8) bool {
+        for (self.issues) |i| {
+            if (std.mem.eql(u8, i, issue)) return true;
+        }
+        return false;
+    }
+};
 
 /// The review's info file; all null if it has none.
 pub fn readInfo(arena: std.mem.Allocator, io: Io, dir: Io.Dir) !Info {
@@ -179,7 +208,21 @@ pub fn readInfo(arena: std.mem.Allocator, io: Io, dir: Io.Dir) !Info {
         error.FileNotFound => return .{},
         else => return err,
     };
-    return .{ .issue = nonEmpty(info, "issue"), .branch = nonEmpty(info, "branch"), .created = nonEmpty(info, "created") };
+    return parseInfo(arena, info);
+}
+
+pub fn parseInfo(arena: std.mem.Allocator, info: []const u8) !Info {
+    var list: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.tokenizeScalar(u8, issues.frontmatterField(info, "issue") orelse "", ' ');
+    while (it.next()) |i| try list.append(arena, i);
+    return .{
+        .issues = list.items,
+        .branch = nonEmpty(info, "branch"),
+        .head = nonEmpty(info, "head"),
+        .base = nonEmpty(info, "base"),
+        .created = nonEmpty(info, "created"),
+        .merged = nonEmpty(info, "merged"),
+    };
 }
 
 fn nonEmpty(info: []const u8, field: []const u8) ?[]const u8 {
@@ -193,6 +236,7 @@ pub const Brief = struct {
     done: bool,
     verdict: ?[]const u8,
     created: ?[]const u8,
+    merged: bool,
 };
 
 /// The reviews of issue `issue_id` ("001"), oldest first.
@@ -211,14 +255,14 @@ pub fn reviewsOf(arena: std.mem.Allocator, io: Io, issue_id: []const u8) ![]Brie
             var dir = pdir.openDir(io, entry.name, .{}) catch continue;
             defer dir.close(io);
             const info = try readInfo(arena, io, dir);
-            const issue = info.issue orelse continue;
-            if (!std.mem.eql(u8, issue, issue_id)) continue;
+            if (!info.has(issue_id)) continue;
             const summary = dir.readFileAlloc(io, "summary.md", arena, .limited(1 << 16)) catch null;
             try list.append(arena, .{
                 .id = try arena.dupe(u8, entry.name),
                 .done = std.mem.eql(u8, state, "done"),
                 .verdict = if (summary) |s| issues.frontmatterField(s, "verdict") else null,
                 .created = info.created,
+                .merged = info.merged != null,
             });
         }
     }
@@ -284,7 +328,8 @@ const Style = struct {
 pub fn writeText(w: *Io.Writer, r: Review, color: bool) !void {
     const st: Style = .{ .on = color };
     try w.print("{s}Review #{s}{s}  {s}\n", .{ st.s("\x1b[1m"), r.id, st.reset(), if (r.done) "done" else "active" });
-    if (r.issue) |i| try w.print("Issue: #{s}  (lh issue show {s})\n", .{ i, i });
+    for (r.issues) |i| try w.print("Issue: #{s}  (lh issue show {s})\n", .{ i, i });
+    if (r.merged) |m| try w.print("Merged: {s}\n", .{m[0..@min(m.len, 10)]});
     try w.print("Verdict: {s}\n", .{r.verdict orelse "(none yet)"});
     try writeCounts(w, r);
     try w.writeAll("\n");
@@ -397,17 +442,78 @@ fn textFinding(w: *Io.Writer, st: Style, f: Finding, with_location: bool) !void 
 /// The page content: the whole diff with each finding under its line.
 /// Files with findings are open; the others are folded.
 /// References in the findings take their left-out parts from `ctx`.
-pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8, ctx: refs.Context) !void {
+/// The merge button, for an approved review not merged yet: it opens the
+/// options and a button that runs `lh review merge`. Otherwise why not.
+fn writeMergeForm(w: *Io.Writer, r: Review, csrf: []const u8) !void {
+    if (r.merged != null) return;
+    const branch = r.branch orelse return;
+    const base = r.base orelse return;
+    if (r.head == null) return;
+    if (!std.mem.eql(u8, r.verdict orelse "", "approve")) {
+        return w.writeAll("<p class=\"muted\">Merging needs an approve verdict.</p>\n");
+    }
+    try w.writeAll("<details class=\"merge\"><summary class=\"btn primary\">Merge&hellip;</summary>\n");
+    try w.print("<form method=\"post\" action=\"/reviews/{d}/merge\">\n<input type=\"hidden\" name=\"csrf\" value=\"{s}\">\n<p>Merge ", .{ std.fmt.parseInt(u32, r.id, 10) catch 0, csrf });
+    try html.branchLink(w, branch);
+    try w.writeAll(" into ");
+    try html.branchLink(w, base);
+    if (r.issues.len > 0) {
+        try w.writeAll(" and close");
+        for (r.issues, 0..) |i, n| try w.print("{s} <a href=\"/issues/{d}\">#{s}</a>", .{ if (n > 0) "," else "", std.fmt.parseInt(u32, i, 10) catch 0, i });
+    }
+    try w.writeAll(
+        \\.</p>
+        \\<label><input type="checkbox" name="squash"> Squash into one commit</label>
+        \\<label><input type="checkbox" name="keep_open"> Keep the issues open</label>
+        \\<label><input type="checkbox" name="delete_branch"> Delete the branch (and its worktree)</label>
+        \\<p><button type="submit" class="btn primary">Confirm merge</button></p>
+        \\</form>
+        \\</details>
+        \\
+    );
+}
+
+/// Findings on file `fi` of the review.
+fn countFile(r: Review, fi: usize) usize {
+    var n: usize = 0;
+    for (r.places) |p| {
+        if (placeFile(p) == fi) n += 1;
+    }
+    return n;
+}
+
+/// Open the folded file a link such as "#f3" goes to.
+const open_target_script =
+    \\<script>
+    \\(() => {
+    \\  const open = () => {
+    \\    const t = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+    \\    if (t && t.tagName === "DETAILS") t.open = true;
+    \\  };
+    \\  addEventListener("hashchange", open);
+    \\  open();
+    \\})();
+    \\</script>
+    \\
+;
+
+/// `issue_titles`: the title of each of `r.issues`, or null.
+/// `csrf`: for the merge form.
+pub fn writeHtml(arena: std.mem.Allocator, w: *Io.Writer, r: Review, issue_titles: []const ?[]const u8, ctx: refs.Context, csrf: []const u8) !void {
     try w.print("<h1>Review #{s} ", .{r.id});
     try html.label(w, if (r.done) "done" else "active");
     if (r.verdict) |v| {
         try w.writeAll(" ");
         try html.label(w, v);
     }
+    if (r.merged != null) {
+        try w.writeAll(" ");
+        try html.label(w, "merged");
+    }
     try w.writeAll("</h1>\n");
-    if (r.issue) |i| {
+    for (r.issues, issue_titles) |i, title| {
         try w.print("<p>Issue <a href=\"/issues/{d}\">#{s}", .{ std.fmt.parseInt(u32, i, 10) catch 0, i });
-        if (issue_title) |t| {
+        if (title) |t| {
             try w.writeAll(" ");
             try escaped(w, t);
         }
@@ -416,26 +522,25 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8, ctx: refs.C
     if (r.branch) |b| {
         try w.writeAll("<p>Branch ");
         try html.branchLink(w, b);
+        if (r.merged) |m| try w.print(" <span class=\"muted\">merged as {s}</span>", .{m[0..@min(m.len, 10)]});
         try w.writeAll("</p>\n");
     }
+    try writeMergeForm(w, r, csrf);
     try w.writeAll("<p class=\"muted\">");
     try writeCounts(w, r);
     try w.writeAll("</p>\n");
 
     if (r.files.len > 0) {
-        try w.writeAll("<ul class=\"files\">\n");
-        for (r.files, 0..) |file, fi| {
-            var n: usize = 0;
-            for (r.places) |p| {
-                if (placeFile(p) == fi) n += 1;
-            }
-            try w.print("<li><a href=\"#f{d}\">", .{fi});
-            try escaped(w, file.path);
-            try w.writeAll("</a>");
-            if (n > 0) try w.print(" <span class=\"count\">{d}</span>", .{n});
-            try w.writeAll("</li>\n");
-        }
-        try w.writeAll("</ul>\n");
+        const list = try arena.alloc(html.TreeFile, r.files.len);
+        for (r.files, list, 0..) |file, *t, fi| t.* = .{
+            .path = file.path,
+            .href = try std.fmt.allocPrint(arena, "#f{d}", .{fi}),
+            .change = @tagName(file.status),
+            .count = countFile(r, fi),
+        };
+        try w.print("<p class=\"muted\">{d} files &middot; <a href=\"/reviews/{d}/files\">All files of the branch</a></p>\n", .{ r.files.len, std.fmt.parseInt(u32, r.id, 10) catch 0 });
+        try html.writeFileTree(arena, w, list, true);
+        try w.writeAll(open_target_script);
     } else {
         try w.writeAll("<p class=\"muted\">The diff is empty.</p>\n");
     }

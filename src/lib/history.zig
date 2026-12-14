@@ -36,6 +36,8 @@ pub const Kind = enum {
     review_linked,
     /// detail: the review id
     review_unlinked,
+    /// detail: "<review id> <commit> <branch> <base>"
+    merged,
 };
 
 /// Append an event to issue `id`'s log ("003").
@@ -171,6 +173,18 @@ pub fn writeEvent(w: *Io.Writer, e: Event, as_html: bool) !void {
             } else {
                 try w.print(": {s}", .{verdict});
             }
+        },
+        .merged => {
+            var it = std.mem.splitScalar(u8, e.detail, ' ');
+            const review = it.next() orelse "";
+            const commit = it.next() orelse "";
+            const branch = it.next() orelse "";
+            const base = it.next() orelse "";
+            try w.writeAll("merged ");
+            try reviewRef(w, review, as_html);
+            try withBranch(w, ": ", branch, as_html);
+            try withBranch(w, " into ", base, as_html);
+            try w.print(" ({s})", .{commit[0..@min(commit.len, 10)]});
         },
     }
 }

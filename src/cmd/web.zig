@@ -10,6 +10,7 @@ const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const history = @import("../lib/history.zig");
 const html = @import("../lib/html.zig");
+const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const refs = @import("../lib/refs.zig");
 const paths = @import("../lib/paths.zig");
@@ -25,7 +26,8 @@ const done_dir = lh ++ "/reviews/done";
 
 pub const Target = union(enum) {
     home,
-    issues,
+    /// The status shown: open, blocked, closed or all.
+    issues: []const u8,
     issue: []const u8,
     reviews,
     review: []const u8,
@@ -72,9 +74,24 @@ pub const State = struct {
     pub fn url(self: State, arena: std.mem.Allocator, path: []const u8) ![]const u8 {
         if (!self.auth) return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}{s}", .{ self.port, path });
         if (std.mem.eql(u8, path, "/")) return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/auth/{s}", .{ self.port, self.token });
-        return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/auth/{s}?next={s}", .{ self.port, self.token, path });
+        var aw: Io.Writer.Allocating = .init(arena);
+        try aw.writer.print("http://127.0.0.1:{d}/auth/{s}?next=", .{ self.port, self.token });
+        try refs.writeEncoded(&aw.writer, path);
+        return aw.written();
     }
 };
+
+/// The value a form that changes something must send back: made from the
+/// token, so only pages of this server have it. Even with `--no-auth`
+/// another site cannot read it.
+pub fn csrfToken(buf: *[64]u8, token: []const u8) []const u8 {
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    h.update(token);
+    h.update("|lh-form");
+    var digest: [32]u8 = undefined;
+    h.final(&digest);
+    return std.fmt.bufPrint(buf, "{x}", .{&digest}) catch unreachable; // 64 hex digits fit
+}
 
 /// The last `lh serve`'s port, token and mode, or null.
 pub fn readState(arena: std.mem.Allocator, io: Io) !?State {
@@ -86,12 +103,12 @@ pub fn readState(arena: std.mem.Allocator, io: Io) !?State {
     return .{ .port = port, .token = token, .auth = !std.mem.eql(u8, it.next() orelse "auth", "open") };
 }
 
-/// "/", "/issues", "/issues/3", "/reviews", "/reviews/2".
+/// "/", "/issues?status=open", "/issues/3", "/reviews?state=all", "/reviews/2".
 pub fn pagePath(arena: std.mem.Allocator, target: Target) ![]const u8 {
     return switch (target) {
         .home => "/",
-        .issues => "/issues",
-        .reviews => "/reviews",
+        .issues => |status| try std.fmt.allocPrint(arena, "/issues?status={s}", .{status}),
+        .reviews => "/reviews?state=all",
         .issue => |id| try std.fmt.allocPrint(arena, "/issues/{d}", .{idNumber(id)}),
         .review => |id| try std.fmt.allocPrint(arena, "/reviews/{d}", .{idNumber(id)}),
     };
@@ -132,8 +149,9 @@ pub fn isServing(io: Io, state: State) bool {
 }
 
 /// The page at `path` ("/", "/issues/3", "/blob/main/a.zig", ...), or null
-/// if there is none. Built from .localhub/ now.
-pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8) !?[]const u8 {
+/// if there is none. Built from .localhub/ now. `query`: after "?", for
+/// the lists.
+pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8, query: []const u8, csrf: []const u8) !?[]const u8 {
     // Freed with the arena.
     const cfg = try config_mod.read(arena, io, config_mod.path);
     if (std.mem.startsWith(u8, path, "/blob/")) return renderBlob(arena, io, cfg.repository_name, path["/blob/".len..]);
@@ -145,6 +163,8 @@ pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8) !?[]const u8 {
         .base = try issues.defaultBase(arena, io, cfg.base_branch),
         .issues = try loadIssues(arena, io),
         .reviews = try loadReviews(arena, io),
+        .query = query,
+        .csrf = csrf,
     };
 
     // "/issues/" is "/issues".
@@ -162,7 +182,60 @@ pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8) !?[]const u8 {
             if (idNumber(r.id) == n) return try one(arena, site, .reviews, r, writeReviewPage);
         }
     }
+    // "/reviews/2/files": every file of the branch the review saw.
+    if (std.mem.endsWith(u8, p, "/files")) {
+        if (idIn(p[0 .. p.len - "/files".len], "/reviews/")) |n| {
+            for (site.reviews) |r| {
+                if (idNumber(r.id) == n) return try one(arena, site, .reviews, r, writeReviewFiles);
+            }
+        }
+    }
     return null;
+}
+
+/// The files of the commit the review saw (else of its branch), as a tree;
+/// those in the review are marked and link to their diff.
+fn writeReviewFiles(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
+    const n = idNumber(r.id);
+    try w.print("<h1><a href=\"/reviews/{d}\">Review #{s}</a> &middot; all files</h1>\n", .{ n, r.id });
+    const commit = r.head orelse r.branch orelse
+        return w.writeAll("<p class=\"muted\">This review does not record its branch.</p>\n");
+    const out = git.runOrFail(arena, site.io, &.{ "ls-tree", "-r", "-z", "--name-only", commit }) catch
+        return w.writeAll("<p class=\"muted\">The commit is no longer in the repository.</p>\n");
+
+    var list: std.ArrayList(html.TreeFile) = .empty;
+    const reviewed = try arena.alloc(bool, r.files.len);
+    @memset(reviewed, false);
+    var it = std.mem.splitScalar(u8, out, 0);
+    while (it.next()) |path| {
+        if (path.len == 0) continue;
+        var item: html.TreeFile = .{ .path = path, .href = "" };
+        for (r.files, 0..) |f, fi| {
+            if (!std.mem.eql(u8, f.path, path)) continue;
+            reviewed[fi] = true;
+            item.change = @tagName(f.status);
+            item.href = try std.fmt.allocPrint(arena, "/reviews/{d}#f{d}", .{ n, fi });
+        }
+        if (item.href.len == 0) {
+            var aw: Io.Writer.Allocating = .init(arena);
+            try refs.writeBlobHref(&aw.writer, commit, path, 0, 0);
+            item.href = aw.written();
+        }
+        try list.append(arena, item);
+    }
+    // Files the review saw that the commit lacks: deleted, or not committed.
+    for (r.files, reviewed, 0..) |f, seen, fi| {
+        if (seen) continue;
+        try list.append(arena, .{ .path = f.path, .href = try std.fmt.allocPrint(arena, "/reviews/{d}#f{d}", .{ n, fi }), .change = @tagName(f.status) });
+    }
+
+    try w.writeAll("<p class=\"muted\">");
+    if (r.branch) |b| {
+        try html.branchLink(w, b);
+        try w.writeAll(" ");
+    }
+    try w.print("at {s} &middot; {d} files, {d} in the review</p>\n", .{ commit[0..@min(commit.len, 10)], list.items.len, r.files.len });
+    try html.writeFileTree(arena, w, list.items, false);
 }
 
 /// "/issues/3" -> 3 for prefix "/issues/".
@@ -218,6 +291,10 @@ const Site = struct {
     base: ?[]const u8,
     issues: []const Issue,
     reviews: []const view.Review,
+    /// The request's query, after "?".
+    query: []const u8,
+    /// Goes into forms that change something; see `csrfToken`.
+    csrf: []const u8,
 
     fn issue(self: Site, id: []const u8) ?Issue {
         for (self.issues) |i| {
@@ -235,8 +312,8 @@ const Site = struct {
     /// The branch the review reviewed, else its issue's, else the base branch.
     fn reviewBranch(self: Site, r: view.Review) ?[]const u8 {
         if (r.branch) |b| return b;
-        if (r.issue) |id| {
-            if (self.issue(id)) |i| return self.issueBranch(i);
+        if (r.issues.len > 0) {
+            if (self.issue(r.issues[0])) |i| return self.issueBranch(i);
         }
         return self.base;
     }
@@ -364,50 +441,247 @@ fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void 
         for (site.issues) |i| {
             if (std.mem.eql(u8, i.status, status)) n += 1;
         }
-        try w.print("<a class=\"stat\" href=\"/issues#{s}\"><b>{d}</b>{s} issues</a>\n", .{ status, n, status });
+        try w.print("<a class=\"stat\" href=\"/issues?status={s}\"><b>{d}</b>{s} issues</a>\n", .{ status, n, status });
     }
     var active: usize = 0;
     for (site.reviews) |r| {
         if (!r.done) active += 1;
     }
-    try w.print("<a class=\"stat\" href=\"/reviews\"><b>{d}</b>active reviews</a>\n", .{active});
-    try w.print("<a class=\"stat\" href=\"/reviews\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
+    try w.print("<a class=\"stat\" href=\"/reviews?state=active\"><b>{d}</b>active reviews</a>\n", .{active});
+    try w.print("<a class=\"stat\" href=\"/reviews?state=done\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
     try w.writeAll("</div>\n");
 
     try w.writeAll("<h2>Open and blocked issues</h2>\n");
     try issueTable(w, site.issues, &.{ "open", "blocked" });
     if (active > 0) {
         try w.writeAll("<h2>Active reviews</h2>\n");
-        try reviewTable(w, site.reviews, true);
+        try reviewTable(w, try ordered(view.Review, arena, site.reviews, "newest"), true);
     }
 }
 
-fn writeIssueList(w: *Io.Writer, _: std.mem.Allocator, _: Io, site: Site) !void {
+// ── list pages: filters and pages, all in the query ────────────────
+
+const issue_statuses = [_][]const u8{ "open", "blocked", "closed", "all" };
+const review_states = [_][]const u8{ "active", "done", "merged", "all" };
+const review_verdicts = [_][]const u8{ "", "approve", "request-changes", "cancelled", "none" };
+const sorts = [_][]const u8{ "newest", "oldest" };
+const per_page_default = 25;
+
+/// What /issues and /reviews show, read from and written to the query:
+/// /issues?status=open&q=login&sort=oldest&page=2
+/// /reviews?state=done&verdict=approve&issue=3
+pub const ListQuery = struct {
+    /// "/issues" or "/reviews".
+    path: []const u8,
+    /// "status" (issues) or "state" (reviews), and its value.
+    state_key: []const u8,
+    state: []const u8,
+    /// Issues: text in the title.
+    q: []const u8 = "",
+    /// Reviews: the verdict ("none": no verdict yet); "" for any.
+    verdict: []const u8 = "",
+    /// Reviews: the issue they belong to ("3"); "" for any.
+    issue: []const u8 = "",
+    sort: []const u8 = "newest",
+    page: usize = 1,
+    per_page: usize = per_page_default,
+
+    /// A link to this list with `state` or `page` changed; a new state starts at page 1.
+    fn writeHref(self: ListQuery, w: *Io.Writer, change: struct { state: ?[]const u8 = null, page: ?usize = null }) !void {
+        try w.print("{s}?{s}=", .{ self.path, self.state_key });
+        try refs.writeEncoded(w, change.state orelse self.state);
+        for ([_]struct { []const u8, []const u8 }{ .{ "q", self.q }, .{ "verdict", self.verdict }, .{ "issue", self.issue } }) |kv| {
+            if (kv[1].len == 0) continue;
+            try w.print("&amp;{s}=", .{kv[0]});
+            try refs.writeEncoded(w, kv[1]);
+        }
+        if (!std.mem.eql(u8, self.sort, sorts[0])) try w.print("&amp;sort={s}", .{self.sort});
+        if (self.per_page != per_page_default) try w.print("&amp;per_page={d}", .{self.per_page});
+        const p = if (change.state != null) 1 else change.page orelse self.page;
+        if (p > 1) try w.print("&amp;page={d}", .{p});
+    }
+};
+
+/// The list query in `query` ("status=open&page=2"); unknown values fall
+/// back to the defaults.
+pub fn listQuery(arena: std.mem.Allocator, path: []const u8, query: []const u8) !ListQuery {
+    const reviews = std.mem.eql(u8, path, "/reviews");
+    var lq: ListQuery = .{
+        .path = path,
+        .state_key = if (reviews) "state" else "status",
+        .state = try choice(arena, query, if (reviews) "state" else "status", if (reviews) &review_states else &issue_statuses),
+        .sort = try choice(arena, query, "sort", &sorts),
+        .page = number(try param(arena, query, "page"), 1, std.math.maxInt(u32)),
+        .per_page = number(try param(arena, query, "per_page"), per_page_default, 100),
+    };
+    if (reviews) {
+        lq.verdict = try choice(arena, query, "verdict", &review_verdicts);
+        const issue = try param(arena, query, "issue") orelse "";
+        lq.issue = if (idValid(issue)) issue else "";
+    } else {
+        lq.q = std.mem.trim(u8, try param(arena, query, "q") orelse "", " ");
+    }
+    return lq;
+}
+
+/// "3" or "#003".
+fn idValid(s: []const u8) bool {
+    const digits = if (std.mem.startsWith(u8, s, "#")) s[1..] else s;
+    if (digits.len == 0 or digits.len > 9) return false;
+    for (digits) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// The value of `key` in "a=1&key=x+y", decoded: "x y". Null if it is
+/// missing or malformed.
+fn param(arena: std.mem.Allocator, query: []const u8, key: []const u8) !?[]const u8 {
+    var it = std.mem.splitScalar(u8, query, '&');
+    while (it.next()) |pair| {
+        const eq = std.mem.findScalar(u8, pair, '=') orelse continue;
+        if (!std.mem.eql(u8, pair[0..eq], key)) continue;
+        const raw = try arena.dupe(u8, pair[eq + 1 ..]);
+        std.mem.replaceScalar(u8, raw, '+', ' ');
+        return try refs.decode(arena, raw);
+    }
+    return null;
+}
+
+/// `key`'s value if it is one of `allowed`, else the first of them.
+fn choice(arena: std.mem.Allocator, query: []const u8, key: []const u8, allowed: []const []const u8) ![]const u8 {
+    const v = try param(arena, query, key) orelse return allowed[0];
+    for (allowed) |a| {
+        if (std.mem.eql(u8, a, v)) return a;
+    }
+    return allowed[0];
+}
+
+/// A number from 1 to `max`, else `default`.
+fn number(value: ?[]const u8, default: usize, max: usize) usize {
+    const n = std.fmt.parseInt(usize, value orelse return default, 10) catch return default;
+    return if (n >= 1 and n <= max) n else default;
+}
+
+/// The links between states, each with how many items it has.
+fn writeTabs(w: *Io.Writer, lq: ListQuery, states: []const []const u8, counts: []const usize) !void {
+    try w.writeAll("<nav class=\"tabs\">");
+    for (states, counts) |s, n| {
+        try w.print("<a class=\"tab{s}\" href=\"", .{if (std.mem.eql(u8, s, lq.state)) " on" else ""});
+        try lq.writeHref(w, .{ .state = s });
+        try w.print("\">{c}{s} <span class=\"muted\">{d}</span></a>", .{ std.ascii.toUpper(s[0]), s[1..], n });
+    }
+    try w.writeAll("</nav>\n");
+}
+
+/// The filter form: changing it starts at page 1.
+fn writeFilterForm(w: *Io.Writer, lq: ListQuery) !void {
+    try w.print("<form class=\"filters\" method=\"get\" action=\"{s}\">", .{lq.path});
+    try w.print("<input type=\"hidden\" name=\"{s}\" value=\"", .{lq.state_key});
+    try html.escaped(w, lq.state);
+    try w.writeAll("\">");
+    if (std.mem.eql(u8, lq.state_key, "status")) {
+        try w.writeAll("<input type=\"search\" name=\"q\" placeholder=\"Title contains\" value=\"");
+        try html.escaped(w, lq.q);
+        try w.writeAll("\">");
+    } else {
+        try w.writeAll("<select name=\"verdict\">");
+        for (review_verdicts) |v| {
+            try w.print("<option value=\"{s}\"{s}>{s}</option>", .{ v, if (std.mem.eql(u8, v, lq.verdict)) " selected" else "", if (v.len == 0) "any verdict" else v });
+        }
+        try w.writeAll("</select><input type=\"text\" name=\"issue\" placeholder=\"Issue #\" size=\"6\" value=\"");
+        try html.escaped(w, lq.issue);
+        try w.writeAll("\">");
+    }
+    try w.writeAll("<select name=\"sort\">");
+    for (sorts) |s| {
+        try w.print("<option value=\"{s}\"{s}>{s} first</option>", .{ s, if (std.mem.eql(u8, s, lq.sort)) " selected" else "", s });
+    }
+    try w.writeAll("</select>");
+    if (lq.per_page != per_page_default) try w.print("<input type=\"hidden\" name=\"per_page\" value=\"{d}\">", .{lq.per_page});
+    try w.writeAll("<button type=\"submit\">Filter</button></form>\n");
+}
+
+/// The part of `total` items on the page, after clamping the page to the last.
+const Slice = struct { start: usize, end: usize, page: usize, pages: usize };
+
+fn slice(lq: ListQuery, total: usize) Slice {
+    const pages = @max(1, (total + lq.per_page - 1) / lq.per_page);
+    const p = @min(lq.page, pages);
+    const start = (p - 1) * lq.per_page;
+    return .{ .start = start, .end = @min(total, start + lq.per_page), .page = p, .pages = pages };
+}
+
+fn writePager(w: *Io.Writer, lq: ListQuery, s: Slice, total: usize, noun: []const u8) !void {
+    try w.writeAll("<nav class=\"pager\">");
+    if (s.page > 1) {
+        try w.writeAll("<a href=\"");
+        try lq.writeHref(w, .{ .page = s.page - 1 });
+        try w.writeAll("\">&larr; Previous</a>");
+    }
+    try w.print("<span class=\"muted\">Page {d} of {d} &middot; {d} {s}</span>", .{ s.page, s.pages, total, noun });
+    if (s.page < s.pages) {
+        try w.writeAll("<a href=\"");
+        try lq.writeHref(w, .{ .page = s.page + 1 });
+        try w.writeAll("\">Next &rarr;</a>");
+    }
+    try w.writeAll("</nav>\n");
+}
+
+/// Whether `haystack` contains `needle`, ignoring ASCII case.
+fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
+    if (needle.len > haystack.len) return false;
+    var i: usize = 0;
+    while (i + needle.len <= haystack.len) : (i += 1) {
+        if (std.ascii.eqlIgnoreCase(haystack[i .. i + needle.len], needle)) return true;
+    }
+    return false;
+}
+
+/// `all` in the order `sort` asks for: they are kept oldest first.
+fn ordered(comptime T: type, arena: std.mem.Allocator, all: []const T, sort: []const u8) ![]const T {
+    if (std.mem.eql(u8, sort, "oldest")) return all;
+    const out = try arena.dupe(T, all);
+    std.mem.reverse(T, out);
+    return out;
+}
+
+fn writeIssueList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !void {
+    const lq = try listQuery(arena, "/issues", site.query);
     try w.writeAll("<h1>Issues</h1>\n");
-    for ([_][]const u8{ "open", "blocked", "closed" }) |status| {
-        var n: usize = 0;
-        for (site.issues) |i| {
-            if (std.mem.eql(u8, i.status, status)) n += 1;
+
+    var counts: [issue_statuses.len]usize = @splat(0);
+    var shown: std.ArrayList(Issue) = .empty;
+    for (try ordered(Issue, arena, site.issues, lq.sort)) |i| {
+        if (lq.q.len > 0 and !containsIgnoreCase(i.title, lq.q)) continue;
+        for (issue_statuses, &counts) |s, *n| {
+            if (std.mem.eql(u8, s, "all") or std.mem.eql(u8, s, i.status)) n.* += 1;
         }
-        try w.print("<h2 id=\"{s}\">{c}{s} <span class=\"muted\">{d}</span></h2>\n", .{ status, std.ascii.toUpper(status[0]), status[1..], n });
-        try issueTable(w, site.issues, &.{status});
+        if (std.mem.eql(u8, lq.state, "all") or std.mem.eql(u8, lq.state, i.status)) try shown.append(arena, i);
     }
+    try writeTabs(w, lq, &issue_statuses, &counts);
+    try writeFilterForm(w, lq);
+    const s = slice(lq, shown.items.len);
+    try issueTable(w, shown.items[s.start..s.end], &issue_statuses);
+    try writePager(w, lq, s, shown.items.len, "issues");
 }
 
+/// The issues of `all` whose status is one of `statuses` ("all": any).
 fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !void {
-    var any = false;
-    for (all) |i| {
-        for (statuses) |s| {
-            if (std.mem.eql(u8, i.status, s)) any = true;
+    const Match = struct {
+        fn f(i: Issue, ss: []const []const u8) bool {
+            for (ss) |s| {
+                if (std.mem.eql(u8, s, "all") or std.mem.eql(u8, i.status, s)) return true;
+            }
+            return false;
         }
-    }
+    };
+    const any = for (all) |i| {
+        if (Match.f(i, statuses)) break true;
+    } else false;
     if (!any) return w.writeAll("<p class=\"muted\">None.</p>\n");
 
     try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Title</th><th>Status</th><th>Branch</th><th>Created</th></tr>\n");
     for (all) |i| {
-        const shown = for (statuses) |s| {
-            if (std.mem.eql(u8, i.status, s)) break true;
-        } else false;
+        const shown = Match.f(i, statuses);
         if (!shown) continue;
         try w.print("<tr><td><a href=\"/issues/{d}\">#{s}</a></td><td><a href=\"/issues/{d}\">", .{ idNumber(i.id), i.id, idNumber(i.id) });
         try html.escaped(w, i.title);
@@ -472,8 +746,7 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
     while (k > 0) {
         k -= 1;
         const r = site.reviews[k];
-        const issue = r.issue orelse continue;
-        if (!std.mem.eql(u8, issue, i.id)) continue;
+        if (!r.has(i.id)) continue;
         if (!any) try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
         any = true;
         try reviewRow(w, r, false);
@@ -501,7 +774,7 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
 
     var mine: std.ArrayList(history.ReviewRef) = .empty;
     for (site.reviews) |r| {
-        if (std.mem.eql(u8, r.issue orelse "", i.id)) try mine.append(arena, .{ .id = r.id, .created = r.created });
+        if (r.has(i.id)) try mine.append(arena, .{ .id = r.id, .created = r.created });
     }
     const items = try history.timeline(arena, try history.read(arena, site.io, i.id), split.comments, issues.frontmatterField(i.content, "created"), mine.items);
     try w.writeAll("<h2>Activity</h2>\n<ul class=\"timeline\">\n");
@@ -538,18 +811,50 @@ test issueBody {
     try std.testing.expectEqualStrings("\n\n## Description\n\nx\n", issueBody("---\nid: 001\ntitle: T\n---\n\n# T\n\n## Description\n\nx\n", "T"));
 }
 
-fn writeReviewList(w: *Io.Writer, _: std.mem.Allocator, _: Io, site: Site) !void {
-    try w.writeAll("<h1>Reviews</h1>\n");
-    if (site.reviews.len == 0) return w.writeAll("<p class=\"muted\">None.</p>\n");
-    try reviewTable(w, site.reviews, false);
+fn reviewState(r: view.Review, state: []const u8) bool {
+    if (std.mem.eql(u8, state, "all")) return true;
+    if (std.mem.eql(u8, state, "active")) return !r.done;
+    if (std.mem.eql(u8, state, "done")) return r.done;
+    return r.merged != null;
 }
 
-fn reviewTable(w: *Io.Writer, all: []const view.Review, active_only: bool) !void {
+fn writeReviewList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !void {
+    const lq = try listQuery(arena, "/reviews", site.query);
+    try w.writeAll("<h1>Reviews</h1>\n");
+
+    var issue_buf: ids.Buf = undefined;
+    const issue: ?[]const u8 = if (lq.issue.len > 0)
+        ids.normalize(&issue_buf, std.mem.trimStart(u8, lq.issue, "#")) catch null
+    else
+        null;
+    var counts: [review_states.len]usize = @splat(0);
+    var shown: std.ArrayList(view.Review) = .empty;
+    for (try ordered(view.Review, arena, site.reviews, lq.sort)) |r| {
+        if (issue) |i| if (!r.has(i)) continue;
+        if (lq.verdict.len > 0) {
+            const v = r.verdict orelse "none";
+            if (!std.mem.eql(u8, v, lq.verdict)) continue;
+        }
+        for (review_states, &counts) |s, *n| {
+            if (reviewState(r, s)) n.* += 1;
+        }
+        if (reviewState(r, lq.state)) try shown.append(arena, r);
+    }
+    try writeTabs(w, lq, &review_states, &counts);
+    try writeFilterForm(w, lq);
+    const s = slice(lq, shown.items.len);
+    if (s.start == s.end) {
+        try w.writeAll("<p class=\"muted\">None.</p>\n");
+    } else {
+        try reviewTable(w, shown.items[s.start..s.end], false);
+    }
+    try writePager(w, lq, s, shown.items.len, "reviews");
+}
+
+/// `list` in its order; `active_only`: only reviews without a verdict yet.
+fn reviewTable(w: *Io.Writer, list: []const view.Review, active_only: bool) !void {
     try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Issue</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
-    var i = all.len;
-    while (i > 0) {
-        i -= 1;
-        const r = all[i];
+    for (list) |r| {
         if (active_only and r.done) continue;
         try reviewRow(w, r, true);
     }
@@ -560,19 +865,23 @@ fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
     try w.print("<tr><td><a href=\"/reviews/{d}\">#{s}</a></td>", .{ idNumber(r.id), r.id });
     if (with_issue) {
         try w.writeAll("<td>");
-        if (r.issue) |id| try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
+        for (r.issues, 0..) |id, n| {
+            if (n > 0) try w.writeAll(" ");
+            try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
+        }
         try w.writeAll("</td>");
     }
     try w.writeAll("<td>");
-    try html.label(w, if (r.done) "done" else "active");
+    try html.label(w, if (r.merged != null) "merged" else if (r.done) "done" else "active");
     try w.writeAll("</td><td>");
     if (r.verdict) |v| try html.label(w, v);
     try w.print("</td><td>{d}</td><td>{d}</td></tr>\n", .{ r.findings.len, r.files.len });
 }
 
-fn writeReviewPage(w: *Io.Writer, _: std.mem.Allocator, site: Site, r: view.Review) !void {
-    const title: ?[]const u8 = if (r.issue) |id| if (site.issue(id)) |i| i.title else null else null;
-    try view.writeHtml(w, r, title, site.context(site.reviewBranch(r)));
+fn writeReviewPage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
+    const titles = try arena.alloc(?[]const u8, r.issues.len);
+    for (r.issues, titles) |id, *t| t.* = if (site.issue(id)) |i| i.title else null;
+    try view.writeHtml(arena, w, r, titles, site.context(site.reviewBranch(r)), site.csrf);
 }
 
 // ── files ──────────────────────────────────────────────────────────
@@ -708,7 +1017,11 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded:
     if (binary) {
         try w.writeAll("<p class=\"muted\">Binary file</p>\n");
     } else {
-        try w.writeAll("<table class=\"diff blob\">\n");
+        if (fileLang(path)) |lang| {
+            try w.print("<table class=\"diff blob\" data-lang=\"{s}\">\n", .{lang});
+        } else {
+            try w.writeAll("<table class=\"diff blob\">\n");
+        }
         var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, content, "\n"), '\n');
         var n: usize = 1;
         while (lines.next()) |line| : (n += 1) {
@@ -726,6 +1039,23 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded:
     try w.writeAll(blob_script);
     try html.pageEnd(w);
     return aw.written();
+}
+
+/// The language the page script colors `path` as: its extension, or a
+/// name such as "Makefile"; null for none or a long file. Languages shiki
+/// does not know stay plain.
+fn fileLang(path: []const u8) ?[]const u8 {
+    const name = std.fs.path.basename(path);
+    for ([_]struct { []const u8, []const u8 }{ .{ "Makefile", "makefile" }, .{ "Dockerfile", "dockerfile" }, .{ "CMakeLists.txt", "cmake" } }) |kv| {
+        if (std.mem.eql(u8, name, kv[0])) return kv[1];
+    }
+    const dot = std.mem.findScalarLast(u8, name, '.') orelse return null;
+    const ext = name[dot + 1 ..];
+    if (dot == 0 or ext.len == 0 or ext.len > 10) return null;
+    for (ext) |c| if (!std.ascii.isAlphanumeric(c)) return null;
+    if (std.mem.eql(u8, ext, "h")) return "c";
+    if (std.mem.eql(u8, ext, "txt")) return null;
+    return ext;
 }
 
 /// The rest of the file page's script: select lines with clicks on their
@@ -793,4 +1123,40 @@ fn metaCode(w: *Io.Writer, name: []const u8, value: []const u8) !void {
     try w.print("<tr><td>{s}</td><td><code>", .{name});
     try html.escaped(w, value);
     try w.writeAll("</code></td></tr>\n");
+}
+
+test listQuery {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const lq = try listQuery(arena, "/issues", "status=closed&q=log+in%21&sort=oldest&page=3&per_page=10");
+    try std.testing.expectEqualStrings("closed", lq.state);
+    try std.testing.expectEqualStrings("log in!", lq.q);
+    try std.testing.expectEqualStrings("oldest", lq.sort);
+    try std.testing.expectEqual(@as(usize, 3), lq.page);
+    try std.testing.expectEqual(@as(usize, 10), lq.per_page);
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    try lq.writeHref(&aw.writer, .{ .page = 4 });
+    try std.testing.expectEqualStrings("/issues?status=closed&amp;q=log%20in%21&amp;sort=oldest&amp;per_page=10&amp;page=4", aw.written());
+    aw.clearRetainingCapacity();
+    try lq.writeHref(&aw.writer, .{ .state = "all" });
+    try std.testing.expectEqualStrings("/issues?status=all&amp;q=log%20in%21&amp;sort=oldest&amp;per_page=10", aw.written());
+
+    // Unknown values fall back to the defaults.
+    const bad = try listQuery(arena, "/reviews", "state=x&verdict=maybe&issue=3a&page=0&per_page=1000&q=x");
+    try std.testing.expectEqualStrings("active", bad.state);
+    try std.testing.expectEqualStrings("", bad.verdict);
+    try std.testing.expectEqualStrings("", bad.issue);
+    try std.testing.expectEqualStrings("", bad.q);
+    try std.testing.expectEqual(@as(usize, 1), bad.page);
+    try std.testing.expectEqual(@as(usize, per_page_default), bad.per_page);
+}
+
+test slice {
+    const lq: ListQuery = .{ .path = "/issues", .state_key = "status", .state = "open", .page = 9, .per_page = 10 };
+    const s = slice(lq, 25);
+    try std.testing.expectEqual(Slice{ .start = 20, .end = 25, .page = 3, .pages = 3 }, s);
+    try std.testing.expectEqual(Slice{ .start = 0, .end = 0, .page = 1, .pages = 1 }, slice(lq, 0));
 }

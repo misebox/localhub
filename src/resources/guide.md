@@ -118,9 +118,14 @@ To read issues and reviews in a browser, run in a terminal of its own:
   requested, and an open page reloads by itself within 2 seconds when an
   issue or review changes.
 - The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`,
+  `/reviews/2/files` for every file of the reviewed commit,
   `/tree/<branch>[/<dir>]` for a branch's files, and
   `/blob/<branch>/<path>` for a file. Branch names on the pages link to
   their files.
+- The lists take their filters and page from the query, so a URL keeps
+  them: `/issues?status=open|blocked|closed|all&q=<title text>`,
+  `/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=3`,
+  and on both `sort=newest|oldest`, `page=2`, `per_page=50`.
 - Only this machine can connect (127.0.0.1). The URL lh serve prints
   passes a random token once and the browser keeps it in a cookie;
   without it the pages show nothing, so other users of the machine cannot
@@ -129,6 +134,13 @@ To read issues and reviews in a browser, run in a terminal of its own:
 - ```` ```mermaid ```` and ```` ```erd ```` blocks are drawn as diagrams, with
   mermaid and rusterd loaded from jsDelivr only on pages that have such
   a block. Without a connection the block shows its source.
+- Code blocks with a language (```` ```zig ````) and file pages are
+  colored by shiki, loaded from esm.sh the same way; without it they stay
+  plain. Tables (`| a | b |` over `|---|---|`) and code indented by 4
+  spaces are shown as such.
+- An approved review's page has a Merge button with the options of
+  `lh review merge`; it runs that command, and shows its error if it
+  stops.
 - While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
   `lh review list` and `lh review show` opens that page. `--no-open`
   prints the URL instead, for example over SSH.
@@ -196,13 +208,22 @@ While working:
 - When Claude Code finishes a reply on an issue branch, the files it changed
   with its Edit and Write tools are added to that issue.
 
-When the work is done and reviewed:
+When the work is done and the review approved:
 
-    lh issue close 1
+    lh review merge 2
 
-- close only marks the issue closed.
-- Merging the branch into the base branch, and deleting it, are up to you.
-- Issues that depend on it can now be started.
+- It merges review 2's branch into its base branch with a merge commit,
+  and closes the review's issues. Issues that depend on them can now be
+  started.
+- Only an approved review is merged, and only the commit it saw: after
+  new commits, or with uncommitted changes on the branch, start a new
+  review.
+- It stops without changing anything on a conflict, or when the base
+  branch is checked out with uncommitted changes.
+- `--squash` makes one commit without the branch's history.
+  `--keep-open` leaves the issues open. `--delete-branch` then deletes the
+  branch, and its worktree under `.lh-worktrees/`.
+- `lh issue close 1` closes an issue without merging.
 
 To let Claude pick issues and work through them, use `/lh-work` in Claude
 Code.
@@ -225,8 +246,10 @@ The review belongs to the issue:
   branch, or one attached with `lh issue link`).
 - `--no-issue` makes a review of no issue. Its diff is against
   `base_branch`.
-- `lh review link 2 1` makes review 2 belong to issue 1;
-  `lh review unlink 2` to none. Both appear in the issues' activity.
+- `lh review link 2 1 4` makes review 2 belong to issues 1 and 4 too,
+  for a branch that does the work of several issues; `lh review unlink 2 4`
+  takes issue 4 away, `lh review unlink 2` all. Both appear in the issues'
+  activity.
 - `lh issue show 1` lists the issue's reviews with their verdicts, and on
   the `--web` pages the issue and its reviews link to each other.
 - After request-changes, fix the code and start a new review of the same

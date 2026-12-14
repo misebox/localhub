@@ -99,14 +99,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try show(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "close")) {
         if (rest.len == 0) cli.fail(io, "usage: lh issue close <id>", .{});
-        // A blocked issue can be closed too.
-        const blocked = issues.findIn(allocator, io, issues.blocked_dir, rest[0]) catch
-            cli.fail(io, "invalid issue id: {s}", .{rest[0]});
-        const from = if (blocked) |p| blk: {
-            allocator.free(p);
-            break :blk issues.blocked_dir;
-        } else issues.open_dir;
-        try move(allocator, io, rest[0], from, issues.closed_dir, .closed, "");
+        if (!try close(allocator, io, rest[0])) cli.fail(io, "issue #{s} not found in {s}/ or {s}/", .{ rest[0], issues.open_dir, issues.blocked_dir });
     } else if (std.mem.eql(u8, sub, "comment")) {
         try comment(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "uncomment")) {
@@ -777,7 +770,7 @@ fn idOf(path: []const u8) []const u8 {
 /// Put `branch` in a worktree under .lh-worktrees/ (or find the one it is in)
 /// and print its path. The current checkout is not touched.
 fn startInWorktree(allocator: std.mem.Allocator, io: Io, branch: []const u8, base: []const u8, exists: bool) !void {
-    if (try worktreeOf(allocator, io, branch)) |existing| {
+    if (try git.worktreeOf(allocator, io, branch)) |existing| {
         defer allocator.free(existing);
         try cli.print(io, "{s} is checked out in {s}\ncd {s}\n", .{ branch, existing, existing });
         return;
@@ -806,21 +799,6 @@ fn startInWorktree(allocator: std.mem.Allocator, io: Io, branch: []const u8, bas
         try gitOrFail(allocator, io, &.{ "worktree", "add", "-b", branch, wt_path, base });
         try cli.print(io, "Created branch {s} from {s} in {s}\ncd {s}\n", .{ branch, base, wt_path, wt_path });
     }
-}
-
-/// Path of the worktree that has `branch` checked out, or null. Caller owns the result.
-fn worktreeOf(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {
-    const out = git.runOrFail(allocator, io, &.{ "worktree", "list", "--porcelain" }) catch return null;
-    defer allocator.free(out);
-    const ref = try std.fmt.allocPrint(allocator, "branch refs/heads/{s}", .{branch});
-    defer allocator.free(ref);
-    var current: []const u8 = "";
-    var lines = std.mem.splitScalar(u8, out, '\n');
-    while (lines.next()) |line| {
-        if (std.mem.startsWith(u8, line, "worktree ")) current = line["worktree ".len..];
-        if (std.mem.eql(u8, line, ref)) return try allocator.dupe(u8, current);
-    }
-    return null;
 }
 
 fn link(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -897,8 +875,10 @@ fn list(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
             cli.fail(io, "unknown argument: {s}", .{a});
         }
     }
-    // The page lists every issue, grouped by status.
-    if (parsed.options.web) return web.open(allocator, io, .issues, parsed.options.no_open);
+    if (parsed.options.web) {
+        const status = if (show_blocked) "blocked" else if (show_all) "all" else "open";
+        return web.open(allocator, io, .{ .issues = status }, parsed.options.no_open);
+    }
 
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
@@ -1042,6 +1022,19 @@ fn findIssue(allocator: std.mem.Allocator, io: Io, id_text: []const u8) ![]u8 {
         error.InvalidId => cli.fail(io, "invalid issue id: {s}", .{id_text}),
         else => return err,
     } orelse cli.fail(io, "issue #{s} not found", .{id_text});
+}
+
+/// Close an open or blocked issue. False if it is in neither.
+pub fn close(allocator: std.mem.Allocator, io: Io, id_text: []const u8) !bool {
+    for ([_][]const u8{ issues.open_dir, issues.blocked_dir }) |from| {
+        const found = issues.findIn(allocator, io, from, id_text) catch
+            cli.fail(io, "invalid issue id: {s}", .{id_text});
+        const p = found orelse continue;
+        allocator.free(p);
+        try move(allocator, io, id_text, from, issues.closed_dir, .closed, "");
+        return true;
+    }
+    return false;
 }
 
 /// Move an issue between open/, blocked/ and closed/, set its status to the

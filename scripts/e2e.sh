@@ -329,19 +329,44 @@ get() {
 read -r port token _ <.localhub/tmp/serve
 get /reviews/1
 has "HTTP/1.1 200"
-has "referrer-policy: no-referrer"
+has "referrer-policy: same-origin"
 has "&lt;b&gt;check&lt;/b&gt; this"
 has '<details id="f0" class="file" open>'
 has '<a class="brand" href="/">LocalHub</a>'
 has 'fetch("/_state"'
 get /reviews
 has 'href="/reviews/1"'
+# The review's files as a tree, and every file of its commit on another page.
+get /reviews/1
+has '<div class="tree scroll">'
+has '<a href="/reviews/1/files">All files of the branch</a>'
+get /reviews/1/files
+has "HTTP/1.1 200"
+has '<li class="f changed"><a href="/reviews/1#f0">'
+get /reviews/999/files
+has "HTTP/1.1 404"
 get /issues/001
 has "Add login page"
 get /issues/
 has 'href="/issues/1"'
 get /
 has "<h1>Overview</h1>"
+has 'href="/issues?status=open"'
+has 'href="/reviews?state=active"'
+# Lists: filters and pages are in the query.
+get "/issues?status=all&q=LOGIN"
+has '<a class="tab on" href="/issues?status=all&amp;q=LOGIN">'
+has "Add login page"
+get "/issues?status=all&q=no+such+title"
+has "None."
+has "Page 1 of 1 &middot; 0 issues"
+get "/issues?status=all&per_page=1&page=2&sort=oldest"
+has "Page 2 of"
+has 'href="/issues?status=all&amp;sort=oldest&amp;per_page=1">&larr; Previous</a>'
+get "/reviews?state=all&verdict=none&issue=1"
+has 'href="/reviews/1"'
+get "/reviews?state=done"
+lacks 'href="/reviews/1"'
 get /issues/999
 has "HTTP/1.1 404"
 # Without the token's cookie, nothing is shown.
@@ -647,6 +672,127 @@ stop_serve
 git worktree remove --force .lh-worktrees/changelog
 ok "$lh" issue close 7
 ok "$lh" issue close 8
+p1=$PWD
+
+# ── review merge ──────────────────────────────────────────────────────
+new_repo pm
+ok "$lh" init
+ok "$lh" issue create "Merge me"
+ok "$lh" issue create "Also fixed"
+ok "$lh" issue create "Squash me"
+ok "$lh" issue create "Conflicting"
+ok "$lh" issue start 1
+echo b >b.txt && git add b.txt && git commit -qm "Add b"
+ok "$lh" review start
+ok "$lh" review link 1 2
+has "Review #001 now belongs to issue #002"
+ok "$lh" review link 1 2
+has "already belongs"
+contains .localhub/reviews/active/001/info "issue: 001 002"
+ok "$lh" review unlink 1 2
+has "no longer belongs to issue #002"
+ng "$lh" review merge 1
+has "not approved"
+ok "$lh" review verdict 1 approve
+# Only what was reviewed is merged.
+echo c >c.txt && git add c.txt && git commit -qm "Add c"
+ng "$lh" review merge 1
+has "has changed since review #001"
+ok "$lh" review start
+ok "$lh" review link 2 2
+ok "$lh" review verdict 2 approve
+# main is checked out nowhere: only the branch moves.
+ok "$lh" review merge 2
+has "Merged review #002: feature/issue-001-merge-me into main"
+has "Moved issue #001 to .localhub/issues/closed/"
+has "Moved issue #002 to .localhub/issues/closed/"
+[ "$(git rev-list --parents -n 1 main | wc -w)" -eq 3 ] || fail "review merge made no merge commit"
+git log -1 --format=%s main >"$out"
+has "Merge review#2: feature/issue-001-merge-me (issue#1, issue#2)"
+git show main:c.txt >/dev/null 2>&1 || fail "c.txt is not on main"
+ng "$lh" review merge 2
+has "already merged"
+ok "$lh" issue show 2
+has "merged review#2: feature/issue-001-merge-me into main"
+ok "$lh" review show 2
+has "Merged: "
+git switch -q main
+
+# Squash from a worktree; main is checked out here, so its files move too.
+ok "$lh" issue start 3 --worktree
+cd .lh-worktrees/issue-003-squash-me || exit 1
+echo d >d.txt && git add d.txt && git commit -qm "Add d"
+echo e >e.txt && git add e.txt && git commit -qm "Add e"
+ok "$lh" review start
+ok "$lh" review verdict 3 approve
+cd ../.. || exit 1
+echo dirty >>a.txt
+ng "$lh" review merge 3 --squash --delete-branch
+has "main has uncommitted changes"
+git checkout -q -- a.txt
+ok "$lh" review merge 3 --squash --delete-branch
+has "Removed the worktree"
+has "Deleted the branch feature/issue-003-squash-me"
+exists e.txt
+[ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 2 ] || fail "--squash made a merge commit"
+absent .lh-worktrees/issue-003-squash-me
+clean
+
+# A conflict merges nothing and closes nothing.
+ok "$lh" issue start 4
+echo theirs >a.txt && git commit -qam "Change a"
+ok "$lh" review start
+ok "$lh" review verdict 4 approve
+git switch -q main
+echo ours >a.txt && git commit -qam "Change a on main"
+before=$(git rev-parse main)
+ng "$lh" review merge 4
+has "does not merge cleanly"
+[ "$(git rev-parse main)" = "$before" ] || fail "a conflicting merge moved main"
+exists .localhub/issues/open/004-conflicting.md
+
+# Merge from the review page.
+ok "$lh" issue create "From the browser"
+ok "$lh" issue start 5
+echo f >f.txt && git add f.txt && git commit -qm "Add f"
+ok "$lh" review start
+git switch -q main
+start_serve
+get /reviews/5
+has "Merging needs an approve verdict."
+ok "$lh" review verdict 5 approve
+get /reviews/5
+has '<form method="post" action="/reviews/5/merge">'
+csrf=$(sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' "$out")
+[ -n "$csrf" ] || fail "no csrf value on the review page"
+# Post a form: post <path> <form> [<origin>].
+post() {
+    read -r port token _ <.localhub/tmp/serve
+    exec 3<>"/dev/tcp/127.0.0.1/$port" || fail "cannot connect to lh serve"
+    printf 'POST %s HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nCookie: lh_%s=%s\r\nOrigin: %s\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' \
+        "$1" "$port" "$port" "$token" "${3-http://127.0.0.1:$port}" "${#2}" "$2" >&3
+    cat <&3 >"$out"
+    exec 3<&-
+    passed=$((passed + 1))
+}
+post /reviews/5/merge "csrf=$csrf" "http://evil.example"
+has "HTTP/1.1 403"
+post /reviews/5/merge "csrf=wrong"
+has "HTTP/1.1 403"
+post /reviews/4/merge "csrf=$csrf"
+has "HTTP/1.1 409"
+has "does not merge cleanly"
+post /reviews/5/merge "csrf=$csrf&delete_branch=on"
+has "HTTP/1.1 303"
+has "location: /reviews/5"
+exists .localhub/issues/closed/005-from-the-browser.md
+exists f.txt
+git rev-parse --verify --quiet feature/issue-005-from-the-browser >/dev/null && fail "the branch was not deleted"
+get /reviews/5
+has '<span class="label l-merged">merged</span>'
+lacks '<form method="post"'
+stop_serve
+cd "$p1" || exit 1
 
 # ── check-deny ────────────────────────────────────────────────────────
 ok deny_json '"git -C . reset --hard"'

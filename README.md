@@ -46,8 +46,9 @@ lh init                            # creates .localhub/, hooks, commands; record
 lh issue create "Add login page"   # creates issue #001; no branch yet
 lh issue start 1                   # creates feature/issue-001-add-login-page from base_branch and switches to it
 # ... edit files ...
-lh review start --issue 1          # open a review of the changes since the issue's base branch
-lh issue close 1                   # done
+lh review start --issue 1          # open review #001 of the changes since the issue's base branch
+lh review verdict 1 approve
+lh review merge 1                  # merge the branch into its base and close issue #001
 ```
 
 `lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to an existing issue branch. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.lh-worktrees/` (excluded from git) instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch the issue's branch.
@@ -101,18 +102,21 @@ lh review start [--issue <id> | --no-issue] [--include-untracked]   Start review
 lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict
-lh review link <id> <issue> / unlink <id>   Tie a review to an issue, or to none
+lh review link <id> <issue>... / unlink <id> [<issue>...]   Tie a review to issues, or untie it
+lh review merge <id> [--squash] [--keep-open] [--delete-branch]   Merge an approved review's branch, as reviewed, into its base and close its issues
 lh review show <id> [--web]        Findings next to their diff lines
 lh review list/diff                List reviews / show the saved diff
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
-lh serve [--port <n>] [--no-open] [--no-auth]   Issues and reviews in the browser, always current: /, /issues/3, /reviews/2, /tree/<branch>, /blob/<branch>/<path> (127.0.0.1 only; a token cookie unless --no-auth)
+lh serve [--port <n>] [--no-open] [--no-auth]   Issues and reviews in the browser, always current: /, /issues?status=open&q=<text>&page=2, /issues/3, /reviews?state=done&verdict=approve, /reviews/2, /reviews/2/files, /tree/<branch>, /blob/<branch>/<path> (127.0.0.1 only; a token cookie unless --no-auth)
 
 --web (on status, issue list/show, review list/show) opens that page in the running `lh serve`;
 --no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,
-loading the library from jsDelivr only on pages that have one.
+loading the library from jsDelivr only on pages that have one. Code blocks with a language,
+and file pages, are colored by shiki from esm.sh the same way. Markdown tables are drawn too.
+An approved review's page has a Merge button that runs `lh review merge`.
 
 References in issues, comments and review findings become links in `lh serve`: issue#3,
 review#2, and files as review#2@main:src/a.zig:10-20. Left-out parts come from where the

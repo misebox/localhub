@@ -75,6 +75,21 @@ pub fn hasTrackedChanges(allocator: std.mem.Allocator, io: Io) !bool {
     return out.len > 0;
 }
 
+/// Path of the worktree that has `branch` checked out, or null. Caller owns the result.
+pub fn worktreeOf(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {
+    const out = runOrFail(allocator, io, &.{ "worktree", "list", "--porcelain" }) catch return null;
+    defer allocator.free(out);
+    const ref = try std.fmt.allocPrint(allocator, "branch refs/heads/{s}", .{branch});
+    defer allocator.free(ref);
+    var current: []const u8 = "";
+    var lines = std.mem.splitScalar(u8, out, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "worktree ")) current = line["worktree ".len..];
+        if (std.mem.eql(u8, line, ref)) return try allocator.dupe(u8, current);
+    }
+    return null;
+}
+
 /// Name of the checked-out branch, or null on a detached HEAD. Caller owns the result.
 pub fn currentBranch(allocator: std.mem.Allocator, io: Io) !?[]u8 {
     const out = try runOrFail(allocator, io, &.{ "branch", "--show-current" });

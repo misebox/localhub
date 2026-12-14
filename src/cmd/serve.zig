@@ -13,6 +13,8 @@ const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 const files = @import("../lib/files.zig");
 const html = @import("../lib/html.zig");
+const paths = @import("../lib/paths.zig");
+const refs = @import("../lib/refs.zig");
 const web = @import("web.zig");
 
 pub const usage =
@@ -22,6 +24,8 @@ pub const usage =
     \\on every request and reload by themselves when it changes. Stop with Ctrl-C.
     \\
     \\Pages: /, /issues, /issues/<n>, /reviews, /reviews/<n>,
+    \\/issues?status=open|blocked|closed|all&q=<title text>&sort=newest|oldest&page=<n>,
+    \\/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=<n>&sort=...&page=<n>,
     \\/tree/<branch>[/<dir>] (a branch's files), /blob/<branch>/<path> (a file).
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
@@ -117,26 +121,37 @@ fn handle(gpa: std.mem.Allocator, io: Io, conn: Io.net.Stream, state: web.State)
     var server = std.http.Server.init(&reader.interface, &writer.interface);
     var request = try server.receiveHead();
 
-    var host: []const u8 = "";
-    var cookie: []const u8 = "";
-    var headers = request.iterateHeaders();
-    while (headers.next()) |h| {
-        if (std.ascii.eqlIgnoreCase(h.name, "host")) host = h.value;
-        if (std.ascii.eqlIgnoreCase(h.name, "cookie")) cookie = h.value;
-    }
-
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const reply = try respond(arena, io, .{ .method = request.head.method, .target = request.head.target, .host = host, .cookie = cookie }, state);
+    // Copied: reading the body makes the head's strings invalid.
+    var req: Request = .{ .method = request.head.method, .target = try arena.dupe(u8, request.head.target) };
+    var headers = request.iterateHeaders();
+    while (headers.next()) |h| {
+        const value = try arena.dupe(u8, h.value);
+        if (std.ascii.eqlIgnoreCase(h.name, "host")) req.host = value;
+        if (std.ascii.eqlIgnoreCase(h.name, "cookie")) req.cookie = value;
+        if (std.ascii.eqlIgnoreCase(h.name, "origin")) req.origin = value;
+        if (std.ascii.eqlIgnoreCase(h.name, "sec-fetch-site")) req.fetch_site = value;
+    }
+    if (req.method == .POST) {
+        if ((request.head.content_length orelse max_form) >= max_form) return request.respond("Form too large\n", .{ .status = .payload_too_large, .keep_alive = false });
+        request.head.expect = null;
+        var body_buf: [max_form]u8 = undefined;
+        const body_reader = request.readerExpectNone(&body_buf);
+        req.form = try body_reader.allocRemaining(arena, .limited(max_form));
+    }
+
+    const reply = try respond(arena, io, req, state);
     var extra: std.ArrayList(std.http.Header) = .empty;
     try extra.appendSlice(arena, &.{
         .{ .name = "content-type", .value = reply.content_type },
         .{ .name = "cache-control", .value = "no-store" },
         .{ .name = "x-content-type-options", .value = "nosniff" },
-        // Links in issues go to other sites; tell them nothing.
-        .{ .name = "referrer-policy", .value = "no-referrer" },
+        // Links in issues go to other sites; tell them nothing. (With
+        // "no-referrer", form posts would carry "Origin: null".)
+        .{ .name = "referrer-policy", .value = "same-origin" },
     });
     if (reply.location) |l| try extra.append(arena, .{ .name = "location", .value = l });
     if (reply.set_cookie) |c| try extra.append(arena, .{ .name = "set-cookie", .value = c });
@@ -147,9 +162,17 @@ const Request = struct {
     method: std.http.Method,
     /// "/issues/3?x"
     target: []const u8,
-    host: []const u8,
-    cookie: []const u8,
+    host: []const u8 = "",
+    cookie: []const u8 = "",
+    /// Sent by browsers with a form post: the site the form was on.
+    origin: []const u8 = "",
+    /// Sent by browsers: "same-origin" for a form on this server's pages.
+    fetch_site: []const u8 = "",
+    /// A posted form, "csrf=...&squash=on".
+    form: []const u8 = "",
 };
+
+const max_form = 4096;
 
 const Reply = struct {
     status: std.http.Status,
@@ -162,7 +185,7 @@ const Reply = struct {
 const plain = "text/plain; charset=utf-8";
 
 fn respond(arena: std.mem.Allocator, io: Io, req: Request, state: web.State) !Reply {
-    if (req.method != .GET and req.method != .HEAD) return .{ .status = .method_not_allowed, .content_type = plain, .body = "Method not allowed\n" };
+    if (req.method != .GET and req.method != .HEAD and req.method != .POST) return .{ .status = .method_not_allowed, .content_type = plain, .body = "Method not allowed\n" };
     if (!hostAllowed(req.host, state.port)) return .{ .status = .forbidden, .content_type = plain, .body = "Forbidden: open lh serve at 127.0.0.1 or localhost\n" };
 
     const q = std.mem.findScalar(u8, req.target, '?');
@@ -172,7 +195,7 @@ fn respond(arena: std.mem.Allocator, io: Io, req: Request, state: web.State) !Re
     // "/auth/<token>?next=/issues/3": set the cookie and go to the page.
     if (std.mem.startsWith(u8, path, "/auth/")) {
         if (state.auth and !sameBytes(path["/auth/".len..], state.token)) return notFound();
-        const next = queryValue(query, "next") orelse "/";
+        const next = try refs.decode(arena, queryValue(query, "next") orelse "/") orelse return notFound();
         if (!localPath(next)) return notFound();
         var name_buf: [16]u8 = undefined;
         return .{
@@ -186,12 +209,57 @@ fn respond(arena: std.mem.Allocator, io: Io, req: Request, state: web.State) !Re
     if (state.auth and !hasToken(req.cookie, state)) {
         return .{ .status = .unauthorized, .body = "<!DOCTYPE html><meta charset=\"utf-8\"><title>LocalHub</title><p>Open the URL that <code>lh serve</code> printed, or run <code>lh status --web</code>.</p>\n" };
     }
+    var csrf_buf: [64]u8 = undefined;
+    const csrf = web.csrfToken(&csrf_buf, state.token);
+    if (req.method == .POST) return post(arena, io, req, path, state, csrf);
     if (std.mem.eql(u8, path, "/_state")) {
         return .{ .status = .ok, .content_type = plain, .body = try web.fingerprint(arena, io) };
     }
-    const body = web.render(arena, io, path) catch |err|
+    const body = web.render(arena, io, path, query, csrf) catch |err|
         return .{ .status = .internal_server_error, .content_type = plain, .body = try std.fmt.allocPrint(arena, "lh could not build this page: {s}\n", .{@errorName(err)}) };
     return if (body) |b| .{ .status = .ok, .body = b } else notFound();
+}
+
+/// A form post. Only from this server's pages: the browser's Origin must be
+/// this server, and the form must carry the value only its pages hold.
+/// "/reviews/<n>/merge" runs `lh review merge <n>` with the options ticked.
+fn post(arena: std.mem.Allocator, io: Io, req: Request, path: []const u8, state: web.State, csrf: []const u8) !Reply {
+    const forbidden: Reply = .{ .status = .forbidden, .content_type = plain, .body = "Forbidden: the form did not come from this lh serve\n" };
+    const same_origin = if (req.fetch_site.len > 0)
+        std.mem.eql(u8, req.fetch_site, "same-origin")
+    else
+        std.mem.startsWith(u8, req.origin, "http://") and hostAllowed(req.origin["http://".len..], state.port);
+    if (!same_origin) return forbidden;
+    if (!sameBytes(queryValue(req.form, "csrf") orelse "", csrf)) return forbidden;
+
+    const prefix = "/reviews/";
+    const suffix = "/merge";
+    if (!std.mem.startsWith(u8, path, prefix) or !std.mem.endsWith(u8, path, suffix) or path.len <= prefix.len + suffix.len) return notFound();
+    const id = path[prefix.len .. path.len - suffix.len];
+    for (id) |c| if (!std.ascii.isDigit(c)) return notFound();
+
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(arena, &.{ try std.process.executablePathAlloc(io, arena), "review", "merge", id });
+    for ([_]struct { []const u8, []const u8 }{ .{ "squash", "--squash" }, .{ "keep_open", "--keep-open" }, .{ "delete_branch", "--delete-branch" } }) |opt| {
+        if (queryValue(req.form, opt[0]) != null) try argv.append(arena, opt[1]);
+    }
+    const result = try std.process.run(arena, io, .{ .argv = argv.items, .cwd = .{ .path = paths.invocation_dir } });
+    const ok = switch (result.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+    const back = try std.fmt.allocPrint(arena, "/reviews/{s}", .{id});
+    if (ok) return .{ .status = .see_other, .content_type = plain, .body = "", .location = back };
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    const w = &aw.writer;
+    try html.pageStart(w, "Merge failed", "", .reviews);
+    try w.writeAll("<h1>Merge failed</h1>\n<p>Nothing was merged.</p>\n<pre><code>");
+    try html.escaped(w, result.stdout);
+    try html.escaped(w, result.stderr);
+    try w.print("</code></pre>\n<p><a href=\"{s}\">Back to review #{s}</a></p>\n", .{ back, id });
+    try html.pageEnd(w);
+    return .{ .status = .conflict, .body = aw.written() };
 }
 
 fn notFound() Reply {
@@ -269,8 +337,27 @@ test respond {
     try std.testing.expectEqual(std.http.Status.unauthorized, other_port.status);
     const rebound = try respond(arena, io, .{ .method = .GET, .target = "/_state", .host = "evil.example:4000", .cookie = "lh_4000=abc" }, state);
     try std.testing.expectEqual(std.http.Status.forbidden, rebound.status);
-    const post = try respond(arena, io, .{ .method = .POST, .target = "/", .host = host, .cookie = "" }, state);
-    try std.testing.expectEqual(std.http.Status.method_not_allowed, post.status);
+    const put = try respond(arena, io, .{ .method = .PUT, .target = "/", .host = host, .cookie = "lh_4000=abc" }, state);
+    try std.testing.expectEqual(std.http.Status.method_not_allowed, put.status);
+
+    // A form post must come from a page of this server.
+    var csrf_buf: [64]u8 = undefined;
+    const form = try std.fmt.allocPrint(arena, "csrf={s}", .{web.csrfToken(&csrf_buf, "abc")});
+    const no_cookie_post = try respond(arena, io, .{ .method = .POST, .target = "/reviews/1/merge", .host = host, .origin = "http://127.0.0.1:4000", .form = form }, state);
+    try std.testing.expectEqual(std.http.Status.unauthorized, no_cookie_post.status);
+    for ([_][2][]const u8{
+        .{ "", form }, // no Origin
+        .{ "http://evil.example", form },
+        .{ "http://127.0.0.1:4000", "csrf=abc" },
+        .{ "http://127.0.0.1:4000", "" },
+    }) |c| {
+        const r = try respond(arena, io, .{ .method = .POST, .target = "/reviews/1/merge", .host = host, .cookie = "lh_4000=abc", .origin = c[0], .form = c[1] }, state);
+        try std.testing.expectEqual(std.http.Status.forbidden, r.status);
+    }
+    const cross = try respond(arena, io, .{ .method = .POST, .target = "/reviews/1/merge", .host = host, .cookie = "lh_4000=abc", .origin = "http://127.0.0.1:4000", .fetch_site = "cross-site", .form = form }, state);
+    try std.testing.expectEqual(std.http.Status.forbidden, cross.status);
+    const elsewhere = try respond(arena, io, .{ .method = .POST, .target = "/reviews/x/merge", .host = host, .cookie = "lh_4000=abc", .origin = "http://localhost:4000", .form = form }, state);
+    try std.testing.expectEqual(std.http.Status.not_found, elsewhere.status);
 
     // Without auth no token is asked for, and /auth/ still leads to the page.
     const open: web.State = .{ .port = 4000, .token = "abc", .auth = false };

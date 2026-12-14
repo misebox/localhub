@@ -8,6 +8,7 @@ const git = @import("../lib/git.zig");
 const history = @import("../lib/history.zig");
 const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
+const issue_cmd = @import("issue.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
 const diff_mod = @import("../lib/diff.zig");
@@ -34,8 +35,15 @@ pub const usage =
             \\                                --at: the file, and line in its new version, it is about
             \\  verdict <id> <approve|request-changes>  Set verdict; approve finishes the review
             \\  cancel <id>                   Finish an open review without a verdict
-            \\  link <id> <issue>             Make the review belong to <issue>
-            \\  unlink <id>                   Make it belong to no issue
+            \\  link <id> <issue>...          Make the review belong to these issues too
+            \\  unlink <id> [<issue>...]      Make it no longer belong to them (default: to any)
+            \\  merge <id> [--squash] [--keep-open] [--delete-branch]
+            \\                                Merge the approved review's branch, as reviewed,
+            \\                                into its base branch, and close its issues.
+            \\                                --squash: one commit without the branch's history.
+            \\                                --keep-open: leave the issues open.
+            \\                                --delete-branch: then delete the branch (and its
+            \\                                worktree under .lh-worktrees/)
             \\  list [--web]                  List reviews
             \\  show <id> [--web]             Findings next to the diff lines they are about
             \\                                (--web: the whole diff with them)
@@ -63,6 +71,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try setIssue(allocator, io, rest, true);
     } else if (std.mem.eql(u8, sub, "unlink")) {
         try setIssue(allocator, io, rest, false);
+    } else if (std.mem.eql(u8, sub, "merge")) {
+        try merge(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
         const parsed = try web.takeOptions(allocator, io, rest);
         defer allocator.free(parsed.rest);
@@ -177,7 +187,11 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     // The branch reviewed: file references in findings point into it.
     const branch = try git.currentBranch(allocator, io);
     defer if (branch) |b| allocator.free(b);
-    const info = try std.fmt.allocPrint(allocator, "---\nissue: {s}\nbranch: {s}\nbase: {s}\ncreated: {s}\n---\n", .{ issue_norm orelse "", branch orelse "", base, &date.today(allocator, io) });
+    // `lh review merge` merges only this commit.
+    const head_out = try git.runOrFail(allocator, io, &.{ "rev-parse", "HEAD" });
+    defer allocator.free(head_out);
+    const head = std.mem.trim(u8, head_out, " \r\n");
+    const info = try std.fmt.allocPrint(allocator, "---\nissue: {s}\nbranch: {s}\nhead: {s}\nbase: {s}\ncreated: {s}\n---\n", .{ issue_norm orelse "", branch orelse "", head, base, &date.today(allocator, io) });
     defer allocator.free(info);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = info_path, .data = info });
 
@@ -265,73 +279,240 @@ fn cancel(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     try cli.print(io, "Cancelled review #{s}\n", .{id_str});
 }
 
-/// Put the verdict in the timeline of the review's issue, if it has one.
+/// Put the verdict in the timelines of the review's issues.
 fn recordVerdict(allocator: std.mem.Allocator, io: Io, review_dir: []const u8, id_str: []const u8, verdict_str: []const u8) !void {
-    const issue = try issueOf(allocator, io, review_dir) orelse return;
-    defer allocator.free(issue);
-    const detail = try std.fmt.allocPrint(allocator, "{s} {s}", .{ id_str, verdict_str });
-    defer allocator.free(detail);
-    try history.record(allocator, io, issue, .review_verdict, detail);
-}
-
-/// The issue a review belongs to ("003"), or null. Caller owns the result.
-fn issueOf(allocator: std.mem.Allocator, io: Io, review_dir: []const u8) !?[]u8 {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
-    var dir = try Io.Dir.cwd().openDir(io, review_dir, .{});
-    defer dir.close(io);
-    const info = try view.readInfo(arena_state.allocator(), io, dir);
-    return if (info.issue) |i| try allocator.dupe(u8, i) else null;
+    const info = try readInfoAt(arena_state.allocator(), io, review_dir);
+    const detail = try std.fmt.allocPrint(arena_state.allocator(), "{s} {s}", .{ id_str, verdict_str });
+    for (info.issues) |issue| try history.record(allocator, io, issue, .review_verdict, detail);
 }
 
-/// `lh review link <id> <issue>` and `lh review unlink <id>`: set or clear
-/// the issue a review belongs to.
-fn setIssue(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8, linking: bool) !void {
-    if (linking and args.len != 2) cli.fail(io, "usage: lh review link <id> <issue>", .{});
-    if (!linking and args.len != 1) cli.fail(io, "usage: lh review unlink <id>", .{});
+fn readInfoAt(arena: std.mem.Allocator, io: Io, review_dir: []const u8) !view.Info {
+    var dir = try Io.Dir.cwd().openDir(io, review_dir, .{});
+    defer dir.close(io);
+    return view.readInfo(arena, io, dir);
+}
 
-    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
-    defer lk.release();
-
-    const review_dir = try findReviewDir(allocator, io, args[0]);
-    defer allocator.free(review_dir);
-    const id_str = std.fs.path.basename(review_dir);
-
-    var issue_buf: ids.Buf = undefined;
-    const new_issue: []const u8 = if (linking) blk: {
-        const path = issues.find(allocator, io, args[1]) catch cli.fail(io, "invalid issue id: {s}", .{args[1]}) orelse
-            cli.fail(io, "issue #{s} not found", .{args[1]});
-        allocator.free(path);
-        break :blk ids.normalize(&issue_buf, args[1]) catch unreachable; // find checked it
-    } else "";
-
-    const old_issue = try issueOf(allocator, io, review_dir);
-    defer if (old_issue) |o| allocator.free(o);
-    if (std.mem.eql(u8, old_issue orelse "", new_issue)) {
-        if (linking) return cli.print(io, "Review #{s} already belongs to issue #{s}\n", .{ id_str, new_issue });
-        return cli.print(io, "Review #{s} belongs to no issue\n", .{id_str});
-    }
-
+/// Replace the info file's field `name`, or write an info file with it:
+/// reviews from before lh 0.2 have none.
+fn setInfoField(allocator: std.mem.Allocator, io: Io, review_dir: []const u8, name: []const u8, value: []const u8) !void {
     const info_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ review_dir, view.info_file });
     defer allocator.free(info_path);
     const old_info = try files.readOptional(io, allocator, info_path, 1 << 16);
     defer if (old_info) |o| allocator.free(o);
-    // Reviews from before lh 0.2 have no info file.
     const updated = if (old_info) |o|
-        try issues.putFrontmatterField(allocator, o, "issue", new_issue) orelse
+        try issues.putFrontmatterField(allocator, o, name, value) orelse
             cli.fail(io, "{s} has no frontmatter", .{info_path})
     else
-        try std.fmt.allocPrint(allocator, "---\nissue: {s}\n---\n", .{new_issue});
+        try std.fmt.allocPrint(allocator, "---\n{s}: {s}\n---\n", .{ name, value });
     defer allocator.free(updated);
     try files.writeAtomic(io, info_path, updated);
+}
 
-    if (old_issue) |o| try history.record(allocator, io, o, .review_unlinked, id_str);
-    if (linking) {
-        try history.record(allocator, io, new_issue, .review_linked, id_str);
-        try cli.print(io, "Review #{s} now belongs to issue #{s}\n", .{ id_str, new_issue });
-    } else {
-        try cli.print(io, "Review #{s} no longer belongs to issue #{s}\n", .{ id_str, old_issue orelse "" });
+/// `lh review link <id> <issue>...` adds issues the review belongs to;
+/// `lh review unlink <id> [<issue>...]` removes them, or all.
+fn setIssue(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8, linking: bool) !void {
+    if (linking and args.len < 2) cli.fail(io, "usage: lh review link <id> <issue>...", .{});
+    if (!linking and args.len < 1) cli.fail(io, "usage: lh review unlink <id> [<issue>...]", .{});
+
+    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
+    defer lk.release();
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const review_dir = try findReviewDir(arena, io, args[0]);
+    const id_str = std.fs.path.basename(review_dir);
+    const old = (try readInfoAt(arena, io, review_dir)).issues;
+
+    // The issues named, normalized ("3" -> "003").
+    const given = try arena.alloc([]const u8, args.len - 1);
+    for (args[1..], given) |a, *g| {
+        var buf: ids.Buf = undefined;
+        g.* = try arena.dupe(u8, ids.normalize(&buf, a) catch cli.fail(io, "invalid issue id: {s}", .{a}));
+        if (linking) {
+            const path = try issues.find(arena, io, g.*) orelse cli.fail(io, "issue #{s} not found", .{a});
+            _ = path;
+        }
     }
+
+    var kept: std.ArrayList([]const u8) = .empty;
+    var changed: std.ArrayList([]const u8) = .empty;
+    for (old) |o| {
+        const named = for (given) |g| {
+            if (std.mem.eql(u8, g, o)) break true;
+        } else false;
+        if (!linking and (given.len == 0 or named)) {
+            try changed.append(arena, o);
+        } else {
+            try kept.append(arena, o);
+        }
+    }
+    if (linking) {
+        for (given) |g| {
+            const present = for (kept.items) |k| {
+                if (std.mem.eql(u8, k, g)) break true;
+            } else false;
+            if (present) continue;
+            try kept.append(arena, g);
+            try changed.append(arena, g);
+        }
+    }
+    if (changed.items.len == 0) {
+        if (linking) return cli.print(io, "Review #{s} already belongs to {s}\n", .{ id_str, try issueList(arena, given) });
+        return cli.print(io, "Review #{s} does not belong to {s}\n", .{ id_str, if (given.len == 0) "any issue" else try issueList(arena, given) });
+    }
+
+    try setInfoField(allocator, io, review_dir, "issue", try std.mem.join(arena, " ", kept.items));
+    for (changed.items) |c| try history.record(allocator, io, c, if (linking) .review_linked else .review_unlinked, id_str);
+    try cli.print(io, "Review #{s} {s} {s}\n", .{ id_str, if (linking) "now belongs to" else "no longer belongs to", try issueList(arena, changed.items) });
+}
+
+/// "issue #001, #004".
+fn issueList(arena: std.mem.Allocator, list: []const []const u8) ![]const u8 {
+    var aw: Io.Writer.Allocating = .init(arena);
+    try aw.writer.writeAll(if (list.len == 1) "issue " else "issues ");
+    for (list, 0..) |i, n| try aw.writer.print("{s}#{s}", .{ if (n > 0) ", " else "", i });
+    return aw.written();
+}
+
+// ── merge ──────────────────────────────────────────────────────────
+
+/// `lh review merge <id> [--squash] [--keep-open] [--delete-branch]`: merge
+/// the approved review's branch into its base, as the review saw it, and
+/// close its issues.
+fn merge(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const merge_usage = "usage: lh review merge <id> [--squash] [--keep-open] [--delete-branch]";
+    var id_arg: ?[]const u8 = null;
+    var squash = false;
+    var keep_open = false;
+    var delete_branch = false;
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--squash")) {
+            squash = true;
+        } else if (std.mem.eql(u8, a, "--keep-open")) {
+            keep_open = true;
+        } else if (std.mem.eql(u8, a, "--delete-branch")) {
+            delete_branch = true;
+        } else if (id_arg == null and !std.mem.startsWith(u8, a, "-")) {
+            id_arg = a;
+        } else {
+            cli.fail(io, "unexpected argument: {s} ({s})", .{ a, merge_usage });
+        }
+    }
+    const id_text = id_arg orelse cli.fail(io, "{s}", .{merge_usage});
+
+    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
+    defer lk.release();
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var id_buf: ids.Buf = undefined;
+    const id_str = ids.normalize(&id_buf, id_text) catch cli.fail(io, "invalid review id: {s}", .{id_text});
+    const review_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ done_dir, id_str });
+    const summary = try files.readOptional(io, arena, try std.fmt.allocPrint(arena, "{s}/summary.md", .{review_dir}), 1 << 16);
+    const verdict_str = if (summary) |s| issues.frontmatterField(s, "verdict") orelse "" else "";
+    if (!std.mem.eql(u8, verdict_str, "approve")) {
+        if (files.exists(io, try std.fmt.allocPrint(arena, "{s}/{s}", .{ active_dir, id_str })) or summary != null) {
+            cli.fail(io, "review #{s} is not approved: only an approved review can be merged", .{id_str});
+        }
+        cli.fail(io, "review #{s} not found", .{id_str});
+    }
+
+    const info = try readInfoAt(arena, io, review_dir);
+    if (info.merged) |m| cli.fail(io, "review #{s} is already merged ({s})", .{ id_str, m[0..@min(m.len, 10)] });
+    const branch = info.branch orelse cli.fail(io, "review #{s} does not record its branch (it is older than lh 0.3)", .{id_str});
+    const head = info.head orelse cli.fail(io, "review #{s} does not record its commit (it is older than lh 0.3)", .{id_str});
+    const base = info.base orelse cli.fail(io, "review #{s} does not record its base branch", .{id_str});
+
+    // Merge what was reviewed, nothing more.
+    const tip = try revParse(arena, io, try std.fmt.allocPrint(arena, "refs/heads/{s}", .{branch})) orelse
+        cli.fail(io, "branch {s} not found", .{branch});
+    if (!std.mem.eql(u8, tip, head)) {
+        cli.fail(io, "{s} has changed since review #{s} (it was {s}, it is {s}): start a new review", .{ branch, id_str, head[0..10], tip[0..10] });
+    }
+    if (try git.worktreeOf(arena, io, branch)) |wt| {
+        if (try dirty(arena, io, wt)) cli.fail(io, "{s} has uncommitted changes in {s}; review #{s} saw them, but a merge takes only commits: commit them and start a new review", .{ branch, wt, id_str });
+    }
+    const base_wt = try git.worktreeOf(arena, io, base);
+    if (base_wt) |wt| {
+        if (try dirty(arena, io, wt)) cli.fail(io, "{s} has uncommitted changes in {s}: commit or stash them first", .{ base, wt });
+    }
+    const base_tip = try revParse(arena, io, try std.fmt.allocPrint(arena, "refs/heads/{s}", .{base})) orelse
+        cli.fail(io, "base branch {s} not found", .{base});
+
+    // Build the merge without touching any working tree; stop on conflicts.
+    const mt = try git.run(arena, io, &.{ "merge-tree", "--write-tree", "--messages", base_tip, head });
+    if (mt.exit_code == 1) {
+        cli.fail(io, "{s} does not merge cleanly into {s}:\n{s}", .{ branch, base, std.mem.trim(u8, mt.stdout, "\n") });
+    }
+    if (!mt.success()) cli.fail(io, "git merge-tree failed: {s}", .{std.mem.trim(u8, mt.stderr, " \r\n")});
+    const tree = std.mem.trim(u8, mt.stdout[0 .. std.mem.findScalar(u8, mt.stdout, '\n') orelse mt.stdout.len], " \r");
+
+    var title_buf: std.ArrayList(u8) = .empty;
+    try title_buf.print(arena, "Merge review#{d}: {s}", .{ std.fmt.parseInt(u32, id_str, 10) catch 0, branch });
+    for (info.issues, 0..) |i, n| try title_buf.print(arena, "{s}issue#{d}", .{ if (n == 0) " (" else ", ", std.fmt.parseInt(u32, i, 10) catch 0 });
+    if (info.issues.len > 0) try title_buf.append(arena, ')');
+    const commit_args: []const []const u8 = if (squash)
+        &.{ "commit-tree", tree, "-p", base_tip, "-m", title_buf.items }
+    else
+        &.{ "commit-tree", tree, "-p", base_tip, "-p", head, "-m", title_buf.items };
+    const commit = std.mem.trim(u8, git.runOrFail(arena, io, commit_args) catch cli.fail(io, "git commit-tree failed", .{}), " \r\n");
+
+    // Move the base branch; where it is checked out, its files move with it.
+    if (base_wt) |wt| {
+        const r = try git.run(arena, io, &.{ "-C", wt, "merge", "--ff-only", "--quiet", commit });
+        if (!r.success()) cli.fail(io, "could not update {s} in {s}: {s}", .{ base, wt, std.mem.trim(u8, r.stderr, " \r\n") });
+    } else {
+        const ref = try std.fmt.allocPrint(arena, "refs/heads/{s}", .{base});
+        const msg = try std.fmt.allocPrint(arena, "lh review merge {s}", .{id_str});
+        _ = git.runOrFail(arena, io, &.{ "update-ref", "-m", msg, ref, commit, base_tip }) catch
+            cli.fail(io, "could not update {s}", .{base});
+    }
+
+    try setInfoField(allocator, io, review_dir, "merged", commit);
+    const detail = try std.fmt.allocPrint(arena, "{s} {s} {s} {s}", .{ id_str, commit, branch, base });
+    for (info.issues) |i| try history.record(allocator, io, i, .merged, detail);
+    try cli.print(io, "Merged review #{s}: {s} into {s} ({s})\n", .{ id_str, branch, base, commit[0..10] });
+
+    if (!keep_open) {
+        for (info.issues) |i| _ = try issue_cmd.close(allocator, io, i);
+    }
+    if (delete_branch) try deleteBranch(arena, io, branch, head);
+}
+
+/// Remove the merged branch, and the worktree under .lh-worktrees/ it is in.
+/// Only while it is still at `head`, the commit merged: after --squash, git
+/// does not see it as merged.
+fn deleteBranch(arena: std.mem.Allocator, io: Io, branch: []const u8, head: []const u8) !void {
+    if (try git.worktreeOf(arena, io, branch)) |wt| {
+        const r = try git.run(arena, io, &.{ "worktree", "remove", wt });
+        if (!r.success()) {
+            cli.warn(io, "kept {s}: it is checked out in {s} ({s})", .{ branch, wt, std.mem.trim(u8, r.stderr, " \r\n") });
+            return;
+        }
+        try cli.print(io, "Removed the worktree {s}\n", .{wt});
+    }
+    const ref = try std.fmt.allocPrint(arena, "refs/heads/{s}", .{branch});
+    const r = try git.run(arena, io, &.{ "update-ref", "-d", ref, head });
+    if (!r.success()) return cli.warn(io, "kept {s}: {s}", .{ branch, std.mem.trim(u8, r.stderr, " \r\n") });
+    try cli.print(io, "Deleted the branch {s}\n", .{branch});
+}
+
+/// The commit `ref` names, or null.
+fn revParse(arena: std.mem.Allocator, io: Io, ref: []const u8) !?[]const u8 {
+    const out = git.runOrFail(arena, io, &.{ "rev-parse", "--verify", "--quiet", ref }) catch return null;
+    return std.mem.trim(u8, out, " \r\n");
+}
+
+/// Whether the worktree at `path` has changes to tracked files.
+fn dirty(arena: std.mem.Allocator, io: Io, path: []const u8) !bool {
+    const out = try git.runOrFail(arena, io, &.{ "-C", path, "status", "--porcelain", "--untracked-files=no" });
+    return out.len > 0;
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
