@@ -1,44 +1,33 @@
 const std = @import("std");
+const Io = std.Io;
+const cli = @import("../lib/cli.zig");
 const config = @import("../lib/config.zig");
 const git = @import("../lib/git.zig");
 const paths = @import("../lib/paths.zig");
 const update_cmd = @import("update.zig");
 
-const out_file = std.fs.File.stdout;
-const err_file = std.fs.File.stderr;
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const cwd = Io.Dir.cwd();
 
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     // Check if already initialized
-    if (std.fs.cwd().statFile(paths.localhub_dir)) |stat| {
+    if (cwd.statFile(io, paths.localhub_dir, .{})) |stat| {
         if (stat.kind == .directory) {
-            try err_file().writeAll("[lh] error: .localhub/ already exists (use `lh update` to refresh setup)\n");
-            std.process.exit(1);
+            cli.fail(io, ".localhub/ already exists (use `lh update` to refresh setup)", .{});
         }
     } else |_| {}
 
     // Determine repository name: use arg or infer from cwd
-    const repo_name: []const u8 = if (args.len > 0)
-        args[0]
-    else
-        inferRepoName(allocator) catch "project";
+    const cwd_path = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(cwd_path);
+    const repo_name: []const u8 = if (args.len > 0) args[0] else std.fs.path.basename(cwd_path);
 
     // Create directory structure (update also ensures dirs, but init needs them for config write)
-    const dirs = [_][]const u8{
-        paths.localhub_dir ++ "/issues/open",
-        paths.localhub_dir ++ "/issues/closed",
-        paths.localhub_dir ++ "/issues/blocked",
-        paths.localhub_dir ++ "/reviews/active",
-        paths.localhub_dir ++ "/reviews/done",
-        paths.localhub_dir ++ "/memory",
-        paths.localhub_dir ++ "/tmp",
-        paths.localhub_dir ++ "/cache",
-    };
-    for (dirs) |dir| {
-        try std.fs.cwd().makePath(dir);
+    for (update_cmd.data_dirs) |dir| {
+        try cwd.createDirPath(io, dir);
     }
 
     // Write config
-    try config.write(paths.localhub_dir ++ "/config", .{
+    try config.write(io, paths.localhub_dir ++ "/config", .{
         .repository_name = repo_name,
         .version = "0.1.0",
         .next_issue_id = 1,
@@ -46,55 +35,44 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     });
 
     // Write .localhub/.gitignore
-    try std.fs.cwd().writeFile(.{
+    try cwd.writeFile(io, .{
         .sub_path = paths.localhub_dir ++ "/.gitignore",
         .data = "cache/\ntmp/\n*.lock\n",
     });
 
     // Write empty patterns.jsonl
-    try std.fs.cwd().writeFile(.{
+    try cwd.writeFile(io, .{
         .sub_path = paths.localhub_dir ++ "/memory/patterns.jsonl",
         .data = "",
     });
 
     // Initialize bare repo
-    var bare_result = try git.run(allocator, &.{ "init", "--bare", paths.localhub_dir ++ "/local.git" });
+    var bare_result = try git.run(allocator, io, &.{ "init", "--bare", paths.localhub_dir ++ "/local.git" });
     defer bare_result.deinit(allocator);
     if (!bare_result.success()) {
-        try err_file().writeAll("[lh] error: failed to create bare repo\n");
-        std.process.exit(1);
+        cli.fail(io, "failed to create bare repo", .{});
     }
 
     // Add remote "local"
-    var remote_result = try git.run(allocator, &.{ "remote", "add", "local", paths.localhub_dir ++ "/local.git" });
+    var remote_result = try git.run(allocator, io, &.{ "remote", "add", "local", paths.localhub_dir ++ "/local.git" });
     defer remote_result.deinit(allocator);
 
     // Push current branch to local
-    var push_result = try git.run(allocator, &.{ "push", "local", "HEAD" });
+    var push_result = try git.run(allocator, io, &.{ "push", "local", "HEAD" });
     defer push_result.deinit(allocator);
 
-    // Print success
-    var buf: [1024]u8 = undefined;
-    var w = out_file().writer(&buf);
-    try w.interface.print(
+    try cli.print(io,
         \\[localhub] Initialized .localhub/ for {s}
         \\  Bare repo: .localhub/local.git/ (remote "local")
         \\  Issues:    .localhub/issues/{{open,closed,blocked}}/
         \\  Reviews:   .localhub/reviews/{{active,done}}/
         \\  Memory:    .localhub/memory/patterns.jsonl
         \\
+        \\
     , .{repo_name});
-    try w.interface.flush();
 
     // Install hooks, commands, CLAUDE.local.md, and exclude them from git
-    try out_file().writeAll("\n");
-    try update_cmd.run(allocator, &.{});
+    try update_cmd.run(allocator, io, &.{});
 
-    try out_file().writeAll("\nNext steps:\n  lh issue create \"Your first issue\"\n  lh status\n");
-}
-
-fn inferRepoName(allocator: std.mem.Allocator) ![]const u8 {
-    const cwd = try std.fs.cwd().realpathAlloc(allocator, ".");
-    defer allocator.free(cwd);
-    return std.fs.path.basename(cwd);
+    try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh status\n");
 }

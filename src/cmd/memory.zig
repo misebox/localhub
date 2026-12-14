@@ -1,15 +1,16 @@
 const std = @import("std");
+const Io = std.Io;
+const cli = @import("../lib/cli.zig");
+const files = @import("../lib/files.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
 
 const lh = paths.localhub_dir;
 const patterns_path = lh ++ "/memory/patterns.jsonl";
-const out_file = std.fs.File.stdout;
-const err_file = std.fs.File.stderr;
 
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) {
-        try out_file().writeAll(
+        try cli.write(io,
             \\Usage: lh memory <subcommand> [args]
             \\
             \\Subcommands:
@@ -26,24 +27,20 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     const rest = args[1..];
 
     if (std.mem.eql(u8, sub, "add")) {
-        try addPattern(allocator, rest);
+        try addPattern(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "search")) {
-        try search(allocator, rest);
+        try search(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
-        try listPatterns(allocator, rest);
+        try listPatterns(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "forget")) {
-        try forget(allocator, rest);
+        try forget(allocator, io, rest);
     } else {
-        try err_file().writeAll("[lh] error: unknown memory subcommand\n");
-        std.process.exit(1);
+        cli.fail(io, "unknown memory subcommand", .{});
     }
 }
 
-fn addPattern(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try err_file().writeAll("[lh] error: usage: lh memory add <pattern> [--context <ctx>]\n");
-        std.process.exit(1);
-    }
+fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) cli.fail(io, "usage: lh memory add <pattern> [--context <ctx>]", .{});
 
     const pattern: []const u8 = args[0];
 
@@ -57,21 +54,21 @@ fn addPattern(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         }
     }
 
-    var lk = try lock_mod.Lock.acquire(lh ++ "/tmp/memory.lock");
+    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/memory.lock");
     defer lk.release();
 
     // Generate next pattern ID
-    const content = std.fs.cwd().readFileAlloc(allocator, patterns_path, 65536) catch "";
-    defer if (content.len > 0) allocator.free(content);
+    const content = try files.readOptional(io, allocator, patterns_path, 65536) orelse try allocator.dupe(u8, "");
+    defer allocator.free(content);
 
     var max_id: u32 = 0;
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
         // Find "id":"pNNN" pattern
-        if (std.mem.indexOf(u8, line, "\"id\":\"p")) |pos| {
+        if (std.mem.find(u8, line, "\"id\":\"p")) |pos| {
             const start = pos + 7; // after "id":"p
-            if (std.mem.indexOfScalarPos(u8, line, start, '"')) |end| {
+            if (std.mem.findScalarPos(u8, line, start, '"')) |end| {
                 const num = std.fmt.parseInt(u32, line[start..end], 10) catch continue;
                 if (num > max_id) max_id = num;
             }
@@ -80,57 +77,43 @@ fn addPattern(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     const new_id = max_id + 1;
 
-    // Append to file
-    const file = try std.fs.cwd().openFile(patterns_path, .{ .mode = .read_write });
-    defer file.close();
-    try file.seekFromEnd(0);
+    const record = try std.fmt.allocPrint(allocator, "{{\"id\":\"p{d:0>3}\",\"context\":\"{s}\",\"pattern\":\"{s}\",\"ts\":\"2026-03-04\"}}\n", .{ new_id, context, pattern });
+    defer allocator.free(record);
+    try files.append(io, patterns_path, record);
 
-    var buf: [1024]u8 = undefined;
-    var w = file.writer(&buf);
-    try w.interface.print("{{\"id\":\"p{d:0>3}\",\"context\":\"{s}\",\"pattern\":\"{s}\",\"ts\":\"2026-03-04\"}}\n", .{ new_id, context, pattern });
-    try w.interface.flush();
-
-    var out_buf: [256]u8 = undefined;
-    var ow = out_file().writer(&out_buf);
-    try ow.interface.print("Added pattern p{d:0>3}: {s} [{s}]\n", .{ new_id, pattern, context });
-    try ow.interface.flush();
+    try cli.print(io, "Added pattern p{d:0>3}: {s} [{s}]\n", .{ new_id, pattern, context });
 }
 
-fn search(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try err_file().writeAll("[lh] error: usage: lh memory search <query>\n");
-        std.process.exit(1);
-    }
+fn search(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) cli.fail(io, "usage: lh memory search <query>", .{});
 
     const query: []const u8 = args[0];
 
-    const content = std.fs.cwd().readFileAlloc(allocator, patterns_path, 65536) catch {
-        try out_file().writeAll("No patterns found.\n");
+    const content = try files.readOptional(io, allocator, patterns_path, 65536) orelse {
+        try cli.write(io, "No patterns found.\n");
         return;
     };
     defer allocator.free(content);
 
     var buf: [4096]u8 = undefined;
-    var w = out_file().writer(&buf);
+    var fw = cli.stdoutWriter(io, &buf);
+    const w = &fw.interface;
     var found = false;
 
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
-        if (std.ascii.indexOfIgnoreCase(line, query) != null) {
-            try w.interface.print("{s}\n", .{line});
+        if (std.ascii.findIgnoreCase(line, query) != null) {
+            try w.print("{s}\n", .{line});
             found = true;
         }
     }
 
-    if (!found) {
-        try w.interface.print("No matching patterns.\n", .{});
-    }
-
-    try w.interface.flush();
+    if (!found) try w.writeAll("No matching patterns.\n");
+    try w.flush();
 }
 
-fn listPatterns(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+fn listPatterns(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     var limit: u32 = 20;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
@@ -140,44 +123,42 @@ fn listPatterns(allocator: std.mem.Allocator, args: []const [:0]const u8) !void 
         }
     }
 
-    const content = std.fs.cwd().readFileAlloc(allocator, patterns_path, 65536) catch {
-        try out_file().writeAll("No patterns.\n");
+    const content = try files.readOptional(io, allocator, patterns_path, 65536) orelse {
+        try cli.write(io, "No patterns.\n");
         return;
     };
     defer allocator.free(content);
 
     if (content.len == 0) {
-        try out_file().writeAll("No patterns.\n");
+        try cli.write(io, "No patterns.\n");
         return;
     }
 
     var buf: [4096]u8 = undefined;
-    var w = out_file().writer(&buf);
+    var fw = cli.stdoutWriter(io, &buf);
+    const w = &fw.interface;
     var count: u32 = 0;
 
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
         if (count >= limit) break;
-        try w.interface.print("{s}\n", .{line});
+        try w.print("{s}\n", .{line});
         count += 1;
     }
 
-    try w.interface.flush();
+    try w.flush();
 }
 
-fn forget(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try err_file().writeAll("[lh] error: usage: lh memory forget <pattern-id>\n");
-        std.process.exit(1);
-    }
+fn forget(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) cli.fail(io, "usage: lh memory forget <pattern-id>", .{});
 
     const target_id: []const u8 = args[0];
 
-    var lk = try lock_mod.Lock.acquire(lh ++ "/tmp/memory.lock");
+    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/memory.lock");
     defer lk.release();
 
-    const content = std.fs.cwd().readFileAlloc(allocator, patterns_path, 65536) catch return;
+    const content = try files.readOptional(io, allocator, patterns_path, 65536) orelse return;
     defer allocator.free(content);
 
     // Rebuild file without the target line
@@ -191,7 +172,7 @@ fn forget(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
-        if (std.mem.indexOf(u8, line, search_str) != null) {
+        if (std.mem.find(u8, line, search_str) != null) {
             removed = true;
             continue;
         }
@@ -199,14 +180,11 @@ fn forget(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         try new_content.append(allocator, '\n');
     }
 
-    try std.fs.cwd().writeFile(.{ .sub_path = patterns_path, .data = new_content.items });
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = patterns_path, .data = new_content.items });
 
     if (removed) {
-        var buf: [128]u8 = undefined;
-        var w = out_file().writer(&buf);
-        try w.interface.print("Removed pattern {s}\n", .{target_id});
-        try w.interface.flush();
+        try cli.print(io, "Removed pattern {s}\n", .{target_id});
     } else {
-        try err_file().writeAll("[lh] error: pattern not found\n");
+        cli.fail(io, "pattern not found", .{});
     }
 }

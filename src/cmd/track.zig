@@ -1,34 +1,30 @@
 const std = @import("std");
+const Io = std.Io;
+const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
 
-const lh = paths.localhub_dir;
-const edited_files_path = lh ++ "/tmp/edited-files.txt";
+const edited_files_path = paths.localhub_dir ++ "/tmp/edited-files.txt";
 
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    // Get filepath from arg or stdin JSON
+/// Runs as a PostToolUse hook: errors are ignored so the hook never blocks Claude Code.
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     const filepath: []const u8 = if (args.len > 0)
         args[0]
     else
-        readFilePathFromStdin(allocator) catch return;
-
+        readFilePathFromStdin(allocator, io) catch return;
     defer if (args.len == 0) allocator.free(filepath);
 
     if (filepath.len == 0) return;
 
-    // Append filepath to edited-files.txt (errors silently ignored)
-    const file = std.fs.cwd().openFile(edited_files_path, .{ .mode = .read_write }) catch
-        std.fs.cwd().createFile(edited_files_path, .{}) catch return;
-    defer file.close();
-
-    file.seekFromEnd(0) catch return;
-    file.writeAll(filepath) catch return;
-    file.writeAll("\n") catch return;
+    const line = std.mem.concat(allocator, u8, &.{ filepath, "\n" }) catch return;
+    defer allocator.free(line);
+    files.appendOrCreate(io, edited_files_path, line) catch return;
 }
 
 /// Read tool_input.file_path from stdin JSON (PostToolUse hook input)
-fn readFilePathFromStdin(allocator: std.mem.Allocator) ![]const u8 {
-    const stdin = std.fs.File.stdin();
-    const input = try stdin.readToEndAlloc(allocator, 65536);
+fn readFilePathFromStdin(allocator: std.mem.Allocator, io: Io) ![]const u8 {
+    var buf: [4096]u8 = undefined;
+    var reader = Io.File.stdin().readerStreaming(io, &buf);
+    const input = try reader.interface.allocRemaining(allocator, .limited(1 << 20));
     defer allocator.free(input);
 
     var parsed = try std.json.parseFromSlice(std.json.Value, allocator, input, .{});

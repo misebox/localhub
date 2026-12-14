@@ -1,5 +1,5 @@
 const std = @import("std");
-const paths = @import("paths.zig");
+const Io = std.Io;
 
 pub const Config = struct {
     repository_name: []const u8,
@@ -14,8 +14,8 @@ pub const Config = struct {
 };
 
 /// Read config from .localhub/config file.
-pub fn read(allocator: std.mem.Allocator, config_path: []const u8) !Config {
-    const content = try std.fs.cwd().readFileAlloc(allocator, config_path, 4096);
+pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Config {
+    const content = try Io.Dir.cwd().readFileAlloc(io, config_path, allocator, .limited(4096));
     defer allocator.free(content);
 
     var config = Config{
@@ -30,7 +30,7 @@ pub fn read(allocator: std.mem.Allocator, config_path: []const u8) !Config {
         const trimmed = std.mem.trim(u8, line, " \t\r");
         if (trimmed.len == 0) continue;
 
-        if (std.mem.indexOfScalar(u8, trimmed, '=')) |eq_pos| {
+        if (std.mem.findScalar(u8, trimmed, '=')) |eq_pos| {
             const key = std.mem.trim(u8, trimmed[0..eq_pos], " \t");
             const value = std.mem.trim(u8, trimmed[eq_pos + 1 ..], " \t");
 
@@ -52,25 +52,14 @@ pub fn read(allocator: std.mem.Allocator, config_path: []const u8) !Config {
 }
 
 /// Write config to file.
-pub fn write(config_path: []const u8, config: Config) !void {
-    const file = try std.fs.cwd().createFile(config_path, .{});
-    defer file.close();
+pub fn write(io: Io, config_path: []const u8, config: Config) !void {
     var buf: [1024]u8 = undefined;
-    var w = file.writer(&buf);
-    try w.interface.print(
+    const content = try std.fmt.bufPrint(&buf,
         \\repository_name = {s}
         \\version = {s}
         \\next_issue_id = {d}
         \\next_review_id = {d}
         \\
     , .{ config.repository_name, config.version, config.next_issue_id, config.next_review_id });
-    try w.interface.flush();
-}
-
-/// Read config, apply a mutation, write it back.
-pub fn update(allocator: std.mem.Allocator, config_path: []const u8, mutate: *const fn (*Config) void) !void {
-    var config = try read(allocator, config_path);
-    defer config.deinit(allocator);
-    mutate(&config);
-    try write(config_path, config);
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = config_path, .data = content });
 }

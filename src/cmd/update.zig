@@ -1,6 +1,9 @@
 const std = @import("std");
-const paths = @import("../lib/paths.zig");
+const Io = std.Io;
+const cli = @import("../lib/cli.zig");
 const exclude = @import("../lib/exclude.zig");
+const files = @import("../lib/files.zig");
+const paths = @import("../lib/paths.zig");
 
 // Embedded resources
 const hooks_template = @embedFile("../resources/hooks.json");
@@ -12,12 +15,23 @@ const prompts_template = @embedFile("../resources/claude-md-section.md");
 const check_deny_script = @embedFile("../resources/check-deny.sh");
 const log_permission_script = @embedFile("../resources/log-permission.sh");
 
-const out_file = std.fs.File.stdout;
-
 const settings_path = ".claude/settings.local.json";
 const commands_dir = ".claude/commands";
 const hook_scripts_dir = paths.localhub_dir ++ "/hooks";
 const claude_md_path = "CLAUDE.local.md";
+const prompts_marker = "## localhub";
+
+/// Directories under .localhub/ that every command expects.
+pub const data_dirs = [_][]const u8{
+    paths.localhub_dir ++ "/issues/open",
+    paths.localhub_dir ++ "/issues/closed",
+    paths.localhub_dir ++ "/issues/blocked",
+    paths.localhub_dir ++ "/reviews/active",
+    paths.localhub_dir ++ "/reviews/done",
+    paths.localhub_dir ++ "/memory",
+    paths.localhub_dir ++ "/tmp",
+    paths.localhub_dir ++ "/cache",
+};
 
 /// Everything update writes stays out of commits.
 const excluded_patterns = [_][]const u8{
@@ -40,133 +54,124 @@ const legacy_files = [_][]const u8{
     ".claude/hooks/permission.log",
 };
 
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     _ = args;
+    const cwd = Io.Dir.cwd();
 
     // Ensure all dirs exist (safe for new and old projects)
-    const dirs = [_][]const u8{
-        paths.localhub_dir ++ "/issues/open",
-        paths.localhub_dir ++ "/issues/closed",
-        paths.localhub_dir ++ "/issues/blocked",
-        paths.localhub_dir ++ "/reviews/active",
-        paths.localhub_dir ++ "/reviews/done",
-        paths.localhub_dir ++ "/memory",
-        paths.localhub_dir ++ "/tmp",
-        paths.localhub_dir ++ "/cache",
-    };
-    for (dirs) |dir| {
-        std.fs.cwd().makePath(dir) catch {};
+    for (data_dirs) |dir| {
+        try cwd.createDirPath(io, dir);
     }
 
     // Install hooks (merge into existing settings)
-    const hooks_result = try installHooks(allocator);
-    switch (hooks_result) {
-        .installed => try out_file().writeAll("  Hooks: installed\n"),
-        .merged => try out_file().writeAll("  Hooks: updated\n"),
-        .manual => try out_file().writeAll("  Hooks: could not parse settings, wrote .lh-new\n"),
+    switch (try installHooks(allocator, io)) {
+        .installed => try cli.write(io, "  Hooks: installed\n"),
+        .merged => try cli.write(io, "  Hooks: updated\n"),
+        .manual => try cli.write(io, "  Hooks: could not parse " ++ settings_path ++ ", wrote " ++ settings_path ++ ".lh-new\n"),
     }
 
     // Install slash commands (overwrite)
-    try installCommands();
-    try out_file().writeAll("  Commands: installed (lh-review, lh-issue, lh-status, lh-work)\n");
+    try installCommands(io);
+    try cli.write(io, "  Commands: installed (lh-review, lh-issue, lh-status, lh-work)\n");
 
     // Install hook scripts
-    try installHookScripts();
-    try out_file().writeAll("  Hook scripts: installed in " ++ hook_scripts_dir ++ "/ (check-deny.sh, log-permission.sh)\n");
+    try installHookScripts(io);
+    try cli.write(io, "  Hook scripts: installed in " ++ hook_scripts_dir ++ "/ (check-deny.sh, log-permission.sh)\n");
 
     // Install CLAUDE.local.md section (append if missing)
-    const prompts_added = try installPrompts(allocator);
-    if (prompts_added) {
-        try out_file().writeAll("  " ++ claude_md_path ++ ": section added\n");
+    if (try installPrompts(allocator, io)) {
+        try cli.write(io, "  " ++ claude_md_path ++ ": section added\n");
     } else {
-        try out_file().writeAll("  " ++ claude_md_path ++ ": already present\n");
+        try cli.write(io, "  " ++ claude_md_path ++ ": already present\n");
     }
 
-    try exclude.add(allocator, &excluded_patterns);
-    try out_file().writeAll("  Git: all of the above added to .git/info/exclude\n");
+    try exclude.add(allocator, io, &excluded_patterns);
+    try cli.write(io, "  Git: all of the above added to .git/info/exclude\n");
 
-    try reportLegacy(allocator);
+    try reportLegacy(allocator, io);
 }
 
 /// List leftovers from older versions; the user decides whether to delete them.
-fn reportLegacy(allocator: std.mem.Allocator) !void {
-    var found: std.ArrayListUnmanaged(u8) = .empty;
+fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
+    var found: std.ArrayList(u8) = .empty;
     defer found.deinit(allocator);
 
     for (legacy_files) |path| {
-        std.fs.cwd().access(path, .{}) catch continue;
+        if (!files.exists(io, path)) continue;
         try found.appendSlice(allocator, "    ");
         try found.appendSlice(allocator, path);
         try found.append(allocator, '\n');
     }
 
-    if (std.fs.cwd().readFileAlloc(allocator, "CLAUDE.md", 1 << 20)) |content| {
+    if (try files.readOptional(io, allocator, "CLAUDE.md", 1 << 20)) |content| {
         defer allocator.free(content);
-        if (std.mem.indexOf(u8, content, prompts_marker) != null) {
+        if (std.mem.find(u8, content, prompts_marker) != null) {
             try found.appendSlice(allocator, "    CLAUDE.md (" ++ prompts_marker ++ " section)\n");
         }
-    } else |_| {}
+    }
 
-    if (std.fs.cwd().readFileAlloc(allocator, ".gitignore", 1 << 20)) |content| {
+    if (try files.readOptional(io, allocator, ".gitignore", 1 << 20)) |content| {
         defer allocator.free(content);
-        if (std.mem.indexOf(u8, content, paths.localhub_dir ++ "/") != null) {
+        if (std.mem.find(u8, content, paths.localhub_dir ++ "/") != null) {
             try found.appendSlice(allocator, "    .gitignore (" ++ paths.localhub_dir ++ "/ entry)\n");
         }
-    } else |_| {}
+    }
 
     if (found.items.len == 0) return;
-    try out_file().writeAll("\nLeft by an older version of lh and no longer used (safe to remove):\n");
-    try out_file().writeAll(found.items);
+    try cli.write(io, "\nLeft by an older version of lh and no longer used (safe to remove):\n");
+    try cli.write(io, found.items);
 }
 
 // ── Hooks installation (with JSON merge) ───────────────────────────
 
 const HooksResult = enum { installed, merged, manual };
 
-fn installHooks(allocator: std.mem.Allocator) !HooksResult {
-    try std.fs.cwd().makePath(".claude");
+fn installHooks(allocator: std.mem.Allocator, io: Io) !HooksResult {
+    const cwd = Io.Dir.cwd();
+    try cwd.createDirPath(io, ".claude");
 
-    const existing = std.fs.cwd().readFileAlloc(allocator, settings_path, 65536) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = settings_path, .data = hooks_template });
+    const existing = try files.readOptional(io, allocator, settings_path, 1 << 20) orelse {
+        try cwd.writeFile(io, .{ .sub_path = settings_path, .data = hooks_template });
         return .installed;
     };
     defer allocator.free(existing);
 
     var parsed = std.json.parseFromSlice(std.json.Value, allocator, existing, .{}) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = settings_path ++ ".lh-new", .data = hooks_template });
+        try cwd.writeFile(io, .{ .sub_path = settings_path ++ ".lh-new", .data = hooks_template });
         return .manual;
     };
     defer parsed.deinit();
 
-    var tmpl_parsed = std.json.parseFromSlice(std.json.Value, allocator, hooks_template, .{}) catch return .manual;
+    var tmpl_parsed = try std.json.parseFromSlice(std.json.Value, allocator, hooks_template, .{});
     defer tmpl_parsed.deinit();
 
-    const arena_alloc = parsed.arena.allocator();
-    try mergeSettingsJson(arena_alloc, &parsed.value, tmpl_parsed.value);
+    try mergeSettingsJson(parsed.arena.allocator(), &parsed.value, tmpl_parsed.value);
 
-    var output: std.ArrayListUnmanaged(u8) = .empty;
-    defer output.deinit(allocator);
-    try writeJsonValue(allocator, &output, parsed.value, 0);
-    try output.append(allocator, '\n');
+    const output = try std.json.Stringify.valueAlloc(allocator, parsed.value, .{ .whitespace = .indent_2 });
+    defer allocator.free(output);
 
-    try std.fs.cwd().writeFile(.{ .sub_path = settings_path, .data = output.items });
+    const content = try std.mem.concat(allocator, u8, &.{ output, "\n" });
+    defer allocator.free(content);
+    try cwd.writeFile(io, .{ .sub_path = settings_path, .data = content });
     return .merged;
 }
 
 // ── Commands installation ──────────────────────────────────────────
 
-fn installCommands() !void {
-    try std.fs.cwd().makePath(commands_dir);
-    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-review.md", .data = review_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-issue.md", .data = issue_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-status.md", .data = status_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-work.md", .data = work_cmd_template });
+fn installCommands(io: Io) !void {
+    const cwd = Io.Dir.cwd();
+    try cwd.createDirPath(io, commands_dir);
+    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-review.md", .data = review_cmd_template });
+    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-issue.md", .data = issue_cmd_template });
+    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-status.md", .data = status_cmd_template });
+    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-work.md", .data = work_cmd_template });
 }
 
 // ── Hook scripts installation ──────────────────────────────────────
 
-fn installHookScripts() !void {
-    try std.fs.cwd().makePath(hook_scripts_dir);
+fn installHookScripts(io: Io) !void {
+    const cwd = Io.Dir.cwd();
+    try cwd.createDirPath(io, hook_scripts_dir);
 
     const scripts = .{
         .{ hook_scripts_dir ++ "/check-deny.sh", check_deny_script },
@@ -174,42 +179,28 @@ fn installHookScripts() !void {
     };
 
     inline for (scripts) |entry| {
-        const sub_path = entry[0];
-        const content = entry[1];
-
-        try std.fs.cwd().writeFile(.{ .sub_path = sub_path, .data = content });
-
-        // chmod +x (0o755)
-        const file = try std.fs.cwd().openFile(sub_path, .{});
-        defer file.close();
-        try file.chmod(0o755);
+        const file = try cwd.createFile(io, entry[0], .{});
+        defer file.close(io);
+        try file.writeStreamingAll(io, entry[1]);
+        try file.setPermissions(io, .fromMode(0o755));
     }
 }
 
 // ── Prompts installation ───────────────────────────────────────────
 
-const prompts_marker = "## localhub";
-
-fn installPrompts(allocator: std.mem.Allocator) !bool {
-    const existing = std.fs.cwd().readFileAlloc(allocator, claude_md_path, 65536) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = claude_md_path, .data = prompts_template });
+fn installPrompts(allocator: std.mem.Allocator, io: Io) !bool {
+    const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse {
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = claude_md_path, .data = prompts_template });
         return true;
     };
     defer allocator.free(existing);
 
-    if (std.mem.indexOf(u8, existing, prompts_marker) != null) {
-        return false;
-    }
+    if (std.mem.find(u8, existing, prompts_marker) != null) return false;
 
-    const file = try std.fs.cwd().openFile(claude_md_path, .{ .mode = .read_write });
-    defer file.close();
-    try file.seekFromEnd(0);
-
-    if (existing.len > 0 and existing[existing.len - 1] != '\n') {
-        try file.writeAll("\n");
-    }
-    try file.writeAll("\n");
-    try file.writeAll(prompts_template);
+    const separator = if (existing.len > 0 and existing[existing.len - 1] != '\n') "\n\n" else "\n";
+    const content = try std.mem.concat(allocator, u8, &.{ separator, prompts_template });
+    defer allocator.free(content);
+    try files.append(io, claude_md_path, content);
     return true;
 }
 
@@ -240,13 +231,13 @@ fn mergePermAllow(
     root: *std.json.ObjectMap,
     tmpl_arr: std.json.Array,
 ) !void {
-    const gop_perms = try root.getOrPut("permissions");
+    const gop_perms = try root.getOrPut(allocator, "permissions");
     if (!gop_perms.found_existing) {
-        gop_perms.value_ptr.* = .{ .object = std.json.ObjectMap.init(allocator) };
+        gop_perms.value_ptr.* = .{ .object = .empty };
     }
     if (gop_perms.value_ptr.* != .object) return;
 
-    const gop_allow = try gop_perms.value_ptr.object.getOrPut("allow");
+    const gop_allow = try gop_perms.value_ptr.object.getOrPut(allocator, "allow");
     if (!gop_allow.found_existing) {
         gop_allow.value_ptr.* = .{ .array = std.json.Array.init(allocator) };
     }
@@ -265,9 +256,9 @@ fn mergeHooksObj(
     root: *std.json.ObjectMap,
     tmpl_hooks: std.json.ObjectMap,
 ) !void {
-    const gop_hooks = try root.getOrPut("hooks");
+    const gop_hooks = try root.getOrPut(allocator, "hooks");
     if (!gop_hooks.found_existing) {
-        gop_hooks.value_ptr.* = .{ .object = std.json.ObjectMap.init(allocator) };
+        gop_hooks.value_ptr.* = .{ .object = .empty };
     }
     if (gop_hooks.value_ptr.* != .object) return;
 
@@ -277,7 +268,7 @@ fn mergeHooksObj(
         if (entry.value_ptr.* != .array) continue;
         const tmpl_hooks_arr = entry.value_ptr.array;
 
-        const gop_event = try gop_hooks.value_ptr.object.getOrPut(event_name);
+        const gop_event = try gop_hooks.value_ptr.object.getOrPut(allocator, event_name);
         if (!gop_event.found_existing) {
             gop_event.value_ptr.* = .{ .array = std.json.Array.init(allocator) };
         }
@@ -377,83 +368,4 @@ fn hookEntryExists(arr: *const std.json.Array, hook: std.json.Value) bool {
     }
 
     return false;
-}
-
-// ── JSON serialization ─────────────────────────────────────────────
-
-fn writeJsonValue(allocator: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), value: std.json.Value, indent: u32) !void {
-    switch (value) {
-        .null => try buf.appendSlice(allocator, "null"),
-        .bool => |b| try buf.appendSlice(allocator, if (b) "true" else "false"),
-        .integer => |i| {
-            var num_buf: [20]u8 = undefined;
-            const s = std.fmt.bufPrint(&num_buf, "{d}", .{i}) catch "0";
-            try buf.appendSlice(allocator, s);
-        },
-        .float => |f| {
-            var num_buf: [32]u8 = undefined;
-            const s = std.fmt.bufPrint(&num_buf, "{d}", .{f}) catch "0";
-            try buf.appendSlice(allocator, s);
-        },
-        .number_string => |s| try buf.appendSlice(allocator, s),
-        .string => |s| try writeJsonString(allocator, buf, s),
-        .array => |arr| {
-            if (arr.items.len == 0) {
-                try buf.appendSlice(allocator, "[]");
-                return;
-            }
-            try buf.appendSlice(allocator, "[\n");
-            for (arr.items, 0..) |item, idx| {
-                try writeIndent(allocator, buf, indent + 1);
-                try writeJsonValue(allocator, buf, item, indent + 1);
-                if (idx < arr.items.len - 1) try buf.append(allocator, ',');
-                try buf.append(allocator, '\n');
-            }
-            try writeIndent(allocator, buf, indent);
-            try buf.append(allocator, ']');
-        },
-        .object => |obj| {
-            if (obj.count() == 0) {
-                try buf.appendSlice(allocator, "{}");
-                return;
-            }
-            try buf.appendSlice(allocator, "{\n");
-            var it = obj.iterator();
-            var idx: usize = 0;
-            const count = obj.count();
-            while (it.next()) |entry| {
-                try writeIndent(allocator, buf, indent + 1);
-                try writeJsonString(allocator, buf, entry.key_ptr.*);
-                try buf.appendSlice(allocator, ": ");
-                try writeJsonValue(allocator, buf, entry.value_ptr.*, indent + 1);
-                if (idx < count - 1) try buf.append(allocator, ',');
-                try buf.append(allocator, '\n');
-                idx += 1;
-            }
-            try writeIndent(allocator, buf, indent);
-            try buf.append(allocator, '}');
-        },
-    }
-}
-
-fn writeJsonString(allocator: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), s: []const u8) !void {
-    try buf.append(allocator, '"');
-    for (s) |c| {
-        switch (c) {
-            '"' => try buf.appendSlice(allocator, "\\\""),
-            '\\' => try buf.appendSlice(allocator, "\\\\"),
-            '\n' => try buf.appendSlice(allocator, "\\n"),
-            '\r' => try buf.appendSlice(allocator, "\\r"),
-            '\t' => try buf.appendSlice(allocator, "\\t"),
-            else => try buf.append(allocator, c),
-        }
-    }
-    try buf.append(allocator, '"');
-}
-
-fn writeIndent(allocator: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), level: u32) !void {
-    var i: u32 = 0;
-    while (i < level) : (i += 1) {
-        try buf.appendSlice(allocator, "  ");
-    }
 }

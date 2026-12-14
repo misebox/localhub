@@ -1,4 +1,5 @@
 const std = @import("std");
+const Io = std.Io;
 
 pub const GitResult = struct {
     stdout: []const u8,
@@ -16,19 +17,16 @@ pub const GitResult = struct {
 };
 
 /// Run a git command and capture output.
-pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !GitResult {
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !GitResult {
     const argv = try allocator.alloc([]const u8, args.len + 1);
     defer allocator.free(argv);
     argv[0] = "git";
     @memcpy(argv[1..], args);
 
-    const result = try std.process.Child.run(.{
-        .allocator = allocator,
-        .argv = argv,
-    });
+    const result = try std.process.run(allocator, io, .{ .argv = argv });
 
     const exit_code: u8 = switch (result.term) {
-        .Exited => |code| code,
+        .exited => |code| code,
         else => 1,
     };
 
@@ -40,10 +38,10 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !GitResult {
 }
 
 /// Run git and return stdout, or error if command fails.
-pub fn runOrFail(allocator: std.mem.Allocator, args: []const []const u8) ![]const u8 {
-    var result = try run(allocator, args);
+pub fn runOrFail(allocator: std.mem.Allocator, io: Io, args: []const []const u8) ![]const u8 {
+    var result = try run(allocator, io, args);
     if (!result.success()) {
-        defer result.deinit(allocator);
+        result.deinit(allocator);
         return error.GitCommandFailed;
     }
     allocator.free(result.stderr);

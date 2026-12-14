@@ -1,7 +1,5 @@
 const std = @import("std");
-
-const out_file = std.fs.File.stdout;
-const err_file = std.fs.File.stderr;
+const cli = @import("../lib/cli.zig");
 
 // Embedded resources
 const hooks_template = @embedFile("../resources/hooks.json");
@@ -13,11 +11,9 @@ const prompts_template = @embedFile("../resources/claude-md-section.md");
 const check_deny_script = @embedFile("../resources/check-deny.sh");
 const log_permission_script = @embedFile("../resources/log-permission.sh");
 
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
-    _ = allocator;
-
+pub fn run(io: std.Io, args: []const [:0]const u8) !void {
     if (args.len == 0) {
-        try out_file().writeAll(
+        try cli.write(io,
             \\Usage: lh generate <target>
             \\
             \\Targets:
@@ -32,24 +28,17 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     const target: []const u8 = args[0];
 
     if (std.mem.eql(u8, target, "hooks")) {
-        try out_file().writeAll(hooks_template);
-        try out_file().writeAll("\n=== .localhub/hooks/check-deny.sh ===\n");
-        try out_file().writeAll(check_deny_script);
-        try out_file().writeAll("\n=== .localhub/hooks/log-permission.sh ===\n");
-        try out_file().writeAll(log_permission_script);
+        try cli.write(io, hooks_template ++
+            "\n=== .localhub/hooks/check-deny.sh ===\n" ++ check_deny_script ++
+            "\n=== .localhub/hooks/log-permission.sh ===\n" ++ log_permission_script);
     } else if (std.mem.eql(u8, target, "commands")) {
-        try out_file().writeAll("=== .claude/commands/lh-review.md ===\n");
-        try out_file().writeAll(review_cmd_template);
-        try out_file().writeAll("\n=== .claude/commands/lh-issue.md ===\n");
-        try out_file().writeAll(issue_cmd_template);
-        try out_file().writeAll("\n=== .claude/commands/lh-status.md ===\n");
-        try out_file().writeAll(status_cmd_template);
-        try out_file().writeAll("\n=== .claude/commands/lh-work.md ===\n");
-        try out_file().writeAll(work_cmd_template);
+        try cli.write(io, "=== .claude/commands/lh-review.md ===\n" ++ review_cmd_template ++
+            "\n=== .claude/commands/lh-issue.md ===\n" ++ issue_cmd_template ++
+            "\n=== .claude/commands/lh-status.md ===\n" ++ status_cmd_template ++
+            "\n=== .claude/commands/lh-work.md ===\n" ++ work_cmd_template);
     } else if (std.mem.eql(u8, target, "prompts")) {
-        try out_file().writeAll(prompts_template);
+        try cli.write(io, prompts_template);
     } else {
-        try err_file().writeAll("[lh] error: unknown generate target (hooks/commands/prompts)\n");
-        std.process.exit(1);
+        cli.fail(io, "unknown generate target (hooks/commands/prompts)", .{});
     }
 }

@@ -1,11 +1,10 @@
 const std = @import("std");
+const Io = std.Io;
+const cli = @import("../lib/cli.zig");
 
-const out_file = std.fs.File.stdout;
-const err_file = std.fs.File.stderr;
-
-pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) {
-        try out_file().writeAll(
+        try cli.write(io,
             \\Usage: lh safe-rm <path> [<path>...]
             \\
             \\Safely delete files/directories within the current project.
@@ -17,39 +16,35 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         return;
     }
 
-    const cwd_real = std.fs.cwd().realpathAlloc(allocator, ".") catch |err| {
-        try printErr("failed to resolve cwd: {s}\n", .{@errorName(err)});
-        std.process.exit(1);
-    };
+    const cwd_real = std.process.currentPathAlloc(io, allocator) catch |err|
+        cli.fail(io, "safe-rm: failed to resolve cwd: {s}", .{@errorName(err)});
     defer allocator.free(cwd_real);
 
     for (args) |arg| {
-        const path: []const u8 = arg;
-        processPath(allocator, cwd_real, path);
+        processPath(allocator, io, cwd_real, arg);
     }
 }
 
-fn processPath(allocator: std.mem.Allocator, cwd_real: []const u8, path: []const u8) void {
+fn processPath(allocator: std.mem.Allocator, io: Io, cwd_real: []const u8, path: []const u8) void {
     // /tmp paths are always allowed
     if (std.mem.startsWith(u8, path, "/tmp/") or std.mem.eql(u8, path, "/tmp")) {
-        doDelete(path);
+        doDelete(io, path);
         return;
     }
 
     // Resolve realpath to check if under cwd
-    const real = std.fs.cwd().realpathAlloc(allocator, path) catch |err| {
-        printErr("skip: {s} ({s})\n", .{ path, @errorName(err) }) catch {};
+    const real = Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch |err| {
+        printErr(io, "skip: {s} ({s})\n", .{ path, @errorName(err) });
         return;
     };
     defer allocator.free(real);
 
-    // Must be under cwd
     if (!isUnderDir(real, cwd_real)) {
-        printErr("deny: {s} (outside project directory)\n", .{path}) catch {};
+        printErr(io, "deny: {s} (outside project directory)\n", .{path});
         return;
     }
 
-    doDelete(path);
+    doDelete(io, path);
 }
 
 fn isUnderDir(path: []const u8, dir: []const u8) bool {
@@ -60,20 +55,14 @@ fn isUnderDir(path: []const u8, dir: []const u8) bool {
     return path[dir.len] == '/';
 }
 
-fn doDelete(path: []const u8) void {
-    // Try as directory tree first
-    std.fs.cwd().deleteTree(path) catch |err| {
-        printErr("error: {s} ({s})\n", .{ path, @errorName(err) }) catch {};
+fn doDelete(io: Io, path: []const u8) void {
+    Io.Dir.cwd().deleteTree(io, path) catch |err| {
+        printErr(io, "error: {s} ({s})\n", .{ path, @errorName(err) });
         return;
     };
-    out_file().writeAll("deleted: ") catch {};
-    out_file().writeAll(path) catch {};
-    out_file().writeAll("\n") catch {};
+    cli.print(io, "deleted: {s}\n", .{path}) catch {};
 }
 
-fn printErr(comptime fmt: []const u8, args: anytype) !void {
-    var buf: [512]u8 = undefined;
-    var w = err_file().writer(&buf);
-    try w.interface.print("[lh safe-rm] " ++ fmt, args);
-    try w.interface.flush();
+fn printErr(io: Io, comptime fmt: []const u8, args: anytype) void {
+    cli.printErr(io, "[lh safe-rm] " ++ fmt, args);
 }
