@@ -984,6 +984,8 @@ fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
     try w.writeAll(split.text);
     if (split.files.len > 0) {
         try w.print("\n(Files edited by Claude Code: {d}, recorded automatically; --full shows them)\n", .{split.files.len});
+    } else if (split.sections > 0) {
+        try w.print("\n(Edit records by Claude Code: {d}; --full shows them)\n", .{split.sections});
     }
     const reviews = try view.reviewsOf(arena, io, id);
     if (reviews.len > 0) {

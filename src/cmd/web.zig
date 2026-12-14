@@ -361,6 +361,8 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
             try w.writeAll("</code></li>\n");
         }
         try w.writeAll("</ul>\n</details>\n");
+    } else if (split.sections > 0) {
+        try w.print("<p class=\"muted\">Edit records by Claude Code: {d} (without file names)</p>\n", .{split.sections});
     }
 }
 

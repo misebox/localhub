@@ -111,17 +111,23 @@ test parseIssueBranch {
 pub const AutoSplit = struct {
     text: []const u8,
     files: []const []const u8,
+    /// Number of "### auto" sections. lh before 0.2 wrote them without file names.
+    sections: usize,
 };
 
 pub fn splitAuto(arena: std.mem.Allocator, content: []const u8) !AutoSplit {
     var text: std.ArrayList(u8) = .empty;
     var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
     var in_auto = false;
+    var sections: usize = 0;
     var it = std.mem.splitScalar(u8, content, '\n');
     var first = true;
     while (it.next()) |line| {
         const t = std.mem.trimEnd(u8, line, "\r");
-        if (std.mem.startsWith(u8, t, "#")) in_auto = std.mem.eql(u8, t, "### auto");
+        if (std.mem.startsWith(u8, t, "#")) {
+            in_auto = std.mem.eql(u8, t, "### auto");
+            if (in_auto) sections += 1;
+        }
         if (in_auto) {
             if (std.mem.startsWith(u8, t, "- ")) try seen.put(arena, t[2..], {});
             continue;
@@ -135,6 +141,7 @@ pub fn splitAuto(arena: std.mem.Allocator, content: []const u8) !AutoSplit {
     return .{
         .text = if (trimmed.len < text.items.len) text.items[0 .. trimmed.len + 1] else text.items,
         .files = seen.keys(),
+        .sections = sections,
     };
 }
 
@@ -145,6 +152,12 @@ test splitAuto {
     try std.testing.expectEqualStrings("# T\n\n## Description\n\nx\n\n### 2026-12-15\n\nnote\n", s.text);
     try std.testing.expectEqual(@as(usize, 2), s.files.len);
     try std.testing.expectEqualStrings("b.zig", s.files[1]);
+    try std.testing.expectEqual(@as(usize, 2), s.sections);
+
+    const old = try splitAuto(arena_state.allocator(), "# T\n\n### auto\n\n3 files edited\n");
+    try std.testing.expectEqualStrings("# T\n", old.text);
+    try std.testing.expectEqual(@as(usize, 0), old.files.len);
+    try std.testing.expectEqual(@as(usize, 1), old.sections);
 }
 
 /// Path of the issue whose frontmatter has "branch: <branch>", in open/,
