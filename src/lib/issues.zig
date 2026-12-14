@@ -61,6 +61,48 @@ pub fn setFrontmatterField(allocator: std.mem.Allocator, content: []const u8, fi
     return try std.mem.concat(allocator, u8, &.{ content[0..start], field, ": ", value, content[end..] });
 }
 
+/// Like setFrontmatterField, but adds "field: value" at the end of the
+/// frontmatter when the field is missing (issues from older versions).
+/// Returns null if there is no frontmatter. Caller owns the result.
+pub fn putFrontmatterField(allocator: std.mem.Allocator, content: []const u8, field: []const u8, value: []const u8) !?[]u8 {
+    if (try setFrontmatterField(allocator, content, field, value)) |updated| return updated;
+    if (!std.mem.startsWith(u8, content, "---")) return null;
+    const first_nl = std.mem.findScalar(u8, content, '\n') orelse return null;
+    const close = std.mem.findPos(u8, content, first_nl, "\n---") orelse return null;
+    return try std.mem.concat(allocator, u8, &.{ content[0 .. close + 1], field, ": ", value, "\n", content[close + 1 ..] });
+}
+
+test putFrontmatterField {
+    const a = std.testing.allocator;
+    const out = try putFrontmatterField(a, "---\nid: 001\n---\n\nbody\n", "depends", "003") orelse return error.TestUnexpectedResult;
+    defer a.free(out);
+    try std.testing.expectEqualStrings("---\nid: 001\ndepends: 003\n---\n\nbody\n", out);
+    try std.testing.expect(try putFrontmatterField(a, "no frontmatter\n", "x", "y") == null);
+}
+
+/// Path of the issue whose frontmatter has "branch: <branch>", in open/,
+/// blocked/ or closed/. Caller owns the result.
+pub fn findByBranch(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {
+    for ([_][]const u8{ open_dir, blocked_dir, closed_dir }) |dir_path| {
+        var dir = Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer dir.close(io);
+        var iter = dir.iterate();
+        while (try iter.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
+            const content = try dir.readFileAlloc(io, entry.name, allocator, .limited(16 << 20));
+            defer allocator.free(content);
+            const recorded = frontmatterField(content, "branch") orelse continue;
+            if (std.mem.eql(u8, recorded, branch)) {
+                return try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir_path, entry.name });
+            }
+        }
+    }
+    return null;
+}
+
 /// The whole "field: ..." line (without the newline and trailing \r) inside the frontmatter.
 fn findFrontmatterLine(content: []const u8, field: []const u8) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, content, '\n');

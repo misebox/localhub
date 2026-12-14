@@ -50,9 +50,9 @@ lh review start --issue 1          # open a review of the changes since the issu
 lh issue close 1                   # done
 ```
 
-`lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to an existing issue branch. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default.
+`lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to an existing issue branch. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.lh-worktrees/` (excluded from git) instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch the issue's branch.
 
-Issues can be written as Markdown files: the first line `# Title` is the title, the rest the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file.
+Issues can be written as Markdown files: the first line `# Title` is the title, optional `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
 
 ## Files lh writes
 
@@ -82,19 +82,24 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 lh init [name] [--dry-run]         Set up localhub in this repository
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
 lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
-lh issue create <title> [--body <text>] [--depends <ids>]   Create issue (no branch)
-lh issue create --file <path> [--depends <ids>]           Create issue from "# Title" + body
-lh issue import <file>...          Create one issue per Markdown file
-lh issue start <id> [--from <branch>]   Create the issue branch and switch to it
+lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>]   Create issue (no branch)
+lh issue create --file <path> [--depends <ids>] [--slug <slug>]           Create issue from "# Title" + body
+lh issue import [--dry-run] <file>...   Create one issue per Markdown file
+lh issue edit <id> [--title <t>] [--body <text>] [--slug <slug>]   Change an issue
+lh issue depends <id> <ids>        Replace its dependencies ("" for none)
+lh issue delete <id>               Delete an issue no other issue depends on
+lh issue start <id> [--from <branch>] [--worktree]   Create the issue branch and switch to it
+lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
 lh issue list [--all|--blocked]    List issues ("waits for #N" while a dependency is open)
 lh issue show <id>                 Show issue
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
 lh issue block <id> <reason>       Block issue
 lh issue unblock <id>              Unblock issue
-lh review start [--issue <id>]     Start review (saves the diff since the base branch)
+lh review start [--issue <id>] [--include-untracked]   Start review (saves the diff since the base branch)
 lh review add <id> <persp> <msg>   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
+lh review cancel <id>              Finish a review without a verdict
 lh review list/show/diff           View reviews
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns

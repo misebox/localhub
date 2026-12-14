@@ -2,6 +2,8 @@ const std = @import("std");
 const Io = std.Io;
 
 pub const localhub_dir = ".localhub";
+/// Where `lh issue start --worktree` puts worktrees, at the project root.
+pub const worktrees_dir = ".lh-worktrees";
 
 /// The directory lh was started in, before enterProjectRoot changed it. Set by main.
 pub var invocation_dir: []const u8 = ".";

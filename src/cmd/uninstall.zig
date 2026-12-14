@@ -90,7 +90,9 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
             (std.mem.eql(u8, pattern, "/" ++ lh ++ "/") and !purge) or
             (std.mem.eql(u8, pattern, "/" ++ update.claude_md_path) and !claude_md_gone) or
             (std.mem.eql(u8, pattern, "/" ++ update.settings_path) and !settings_gone) or
-            (std.mem.eql(u8, pattern, "/" ++ update.commands_dir ++ "/lh-*.md") and kept_command);
+            (std.mem.eql(u8, pattern, "/" ++ update.commands_dir ++ "/lh-*.md") and kept_command) or
+            // Worktrees are never removed by lh; keep them out of git while they exist.
+            (std.mem.eql(u8, pattern, update.worktrees_pattern) and files.exists(io, paths.worktrees_dir));
         if (!still_needed) try removable.append(arena, pattern);
     }
     const exclude = try Exclude.read(arena, io);

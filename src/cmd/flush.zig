@@ -14,7 +14,16 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const branch = git.runOrFail(allocator, io, &.{ "branch", "--show-current" }) catch return;
     defer allocator.free(branch);
 
-    const issue_id = parseIssueBranch(std.mem.trim(u8, branch, "\n\r ")) orelse return;
+    const branch_name = std.mem.trim(u8, branch, "\n\r ");
+    if (branch_name.len == 0) return;
+
+    // feature/issue-001-... names its issue; a branch attached with
+    // `lh issue link` is found through the issue's "branch:" field.
+    const issue_path = (if (parseIssueBranch(branch_name)) |issue_id|
+        issues.find(allocator, io, issue_id) catch return
+    else
+        issues.findByBranch(allocator, io, branch_name) catch return) orelse return;
+    defer allocator.free(issue_path);
 
     const content = Io.Dir.cwd().readFileAlloc(io, edited_files_path, allocator, .limited(1 << 20)) catch return;
     defer allocator.free(content);
@@ -24,9 +33,6 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 
     const msg = summarize(allocator, content, root) catch return orelse return;
     defer allocator.free(msg);
-
-    const issue_path = (issues.find(allocator, io, issue_id) catch return) orelse return;
-    defer allocator.free(issue_path);
 
     files.append(io, issue_path, msg) catch return;
 

@@ -58,28 +58,48 @@ After upgrading lh, run `lh update` to refresh those files.
 
 - `lh issue list` shows "(waits for #001)" until #001 is closed.
 - `lh issue start` refuses it until then.
-- Dependencies can only be given when the issue is created.
-
-To write issues in an editor, put each in a Markdown file: the first line
-`# Title` is the title, the rest is the body.
-
-    lh issue create --file docs/login.md --depends 1
-    lh issue import docs/issues/*.md     # one issue per file, in this order
-
-- import reads every file first. If one has no `# Title` line, it creates
-  none.
-- import takes no `--depends`.
+- `lh issue depends 2 1,3` replaces the dependencies later; `""` removes
+  them. A loop (#1 waits for #2, #2 waits for #1) is refused.
 
 The branch name is made from the ASCII letters and digits of the title.
 
 - "Add login page" gives `feature/issue-001-add-login-page`.
 - A title without any, such as one in Japanese, gives
-  `feature/issue-001-untitled`. Add a few English words for a readable name.
+  `feature/issue-001-untitled`. Give the name part yourself with
+  `--slug email-limit` (a-z, 0-9 and -).
 
-There is no command to edit or delete an issue.
+To write issues in an editor, put each in a Markdown file:
 
-- Add details with `lh issue comment`.
-- Close an issue you will not do.
+    # Limit email topics
+    depends: 3, 5
+    slug: email-topic-limit
+
+    The body, as long as you like.
+
+- The first line `# Title` is the title.
+- `depends:` and `slug:` lines right after it are optional.
+- The rest is the body.
+
+Then create them:
+
+    lh issue create --file docs/login.md
+    lh issue import --dry-run docs/issues/*.md   # ids, titles, dependencies, branches
+    lh issue import docs/issues/*.md             # one issue per file, in this order
+
+- import reads and checks every file first. If one is wrong, it creates
+  none.
+- A file may depend on issues created by files before it in the same
+  import; `--dry-run` shows the ids they will get.
+
+To fix or remove an issue:
+
+    lh issue edit 1 --title "Add login form" --body "New description"
+    lh issue edit 1 --slug login-form     # only before it is started
+    lh issue delete 1
+
+- edit keeps the comments below the description.
+- delete refuses while another issue depends on it. The id is not reused,
+  and a branch already made for it is kept.
 
 To see what is there:
 
@@ -100,6 +120,26 @@ branch (see `settings`) and switches to it.
 - Untracked files stay where they are and come along.
 - Running it again later switches back to the same branch.
 - Only open issues can be started.
+
+To keep your current checkout as it is, start the issue in a worktree:
+
+    lh issue start 1 --worktree
+    cd .lh-worktrees/issue-001-add-login-page
+
+- The worktree is made under `.lh-worktrees/` at the repository root,
+  which is kept out of git. lh prints the path; it cannot change your
+  shell's directory itself.
+- Uncommitted changes in the current checkout do not matter here.
+- Running it again prints the path of the existing worktree.
+- Remove a worktree with `git worktree remove <path>` when you are done.
+
+If the work already has a branch, made before lh or by hand, attach it
+instead of making a new one:
+
+    lh issue link 16 feature/changelog              # base: base_branch
+    lh issue link 16 feature/changelog --base develop
+
+After that, `lh issue start 16` switches to `feature/changelog`.
 
 While working:
 
@@ -131,8 +171,8 @@ On the issue branch:
 This saves the diff from where the branch left its base to the working tree.
 
 - It contains commits and uncommitted changes to tracked files.
-- New files are not in it. review start lists them; `git add` puts them in
-  the next review.
+- New files that git does not track yet are listed but not included. Add
+  `--include-untracked` to include them, or `git add` them first.
 - Without `--issue`, the diff is against `base_branch`.
 
 Then record findings, and a verdict:
@@ -146,6 +186,8 @@ Then record findings, and a verdict:
 - After request-changes the review stays open for more findings. Once the
   fixes are in, run `lh review start` again for a fresh diff.
 - A verdict does not close the issue.
+- `lh review cancel 1` finishes a review without a verdict, for example one
+  started with the wrong changes.
 
 To look at reviews:
 
@@ -159,8 +201,9 @@ and records the result.
 ## parallel: several agents at once
 
 Run each agent in its own git worktree inside the repository directory.
-lh finds `.localhub/` by looking upward from the current directory, so a
-worktree elsewhere gets "not a localhub project".
+`lh issue start <id> --worktree` makes one under `.lh-worktrees/`. lh finds
+`.localhub/` by looking upward from the current directory, so a worktree
+outside the repository gets "not a localhub project".
 
 - All worktrees share `.localhub/`. Issue numbers and reviews are common,
   and two agents never get the same id.
@@ -229,6 +272,9 @@ Everything is in `.localhub/` at the repository root:
 - It is excluded from git, so it stays on this machine, in this clone.
 - A new clone starts empty. To keep the data, back up the directory.
 
+Worktrees made by `lh issue start --worktree` are in `.lh-worktrees/` at
+the repository root, also excluded from git.
+
 ## remove: stop using lh
 
     lh uninstall --dry-run
@@ -238,3 +284,5 @@ Everything is in `.localhub/` at the repository root:
 - Hooks, slash commands and the `CLAUDE.local.md` section are removed.
 - Ones you edited are kept.
 - Your other Claude Code settings are kept.
+- Worktrees in `.lh-worktrees/` are kept; remove them with
+  `git worktree remove`.

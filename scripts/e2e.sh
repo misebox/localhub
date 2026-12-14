@@ -352,6 +352,85 @@ exists .localhub/issues/closed/004-from-a-worktree.md
 absent wt/agent/.localhub
 git worktree remove --force wt/agent
 
+# ── edit, depends, delete ─────────────────────────────────────────────
+ok "$lh" issue create "メール送信" --slug email-send
+has "Created issue #005"
+exists .localhub/issues/open/005-email-send.md
+ok "$lh" issue edit 5 --title "Send email" --body "Use SMTP"
+contains .localhub/issues/open/005-email-send.md "title: Send email"
+contains .localhub/issues/open/005-email-send.md "# Send email"
+contains .localhub/issues/open/005-email-send.md "Use SMTP"
+ok "$lh" issue edit 5 --slug send-email
+exists .localhub/issues/open/005-send-email.md
+ng "$lh" issue edit 5 --slug "Bad Slug"
+ok "$lh" issue create "Needs email"
+has "Created issue #006"
+ok "$lh" issue depends 6 5
+has "depends on 005"
+ng "$lh" issue depends 5 6
+has "already depends on"
+ng "$lh" issue depends 6 6
+ng "$lh" issue delete 5
+has "#006 depend on #005"
+ok "$lh" issue depends 6 ""
+ok "$lh" issue delete 5
+absent .localhub/issues/open/005-send-email.md
+ok "$lh" issue delete 6
+
+# ── import with depends:/slug: lines, and --dry-run ───────────────────
+mkdir -p "$work/imp"
+printf '# 一つ目\nslug: first-one\n\nBody 1\n' >"$work/imp/a.md"
+printf '# Second import\ndepends: 7\n\nBody 2\n' >"$work/imp/b.md"
+printf '# Too early\ndepends: 99\n' >"$work/imp/c.md"
+ok "$lh" issue import --dry-run "$work/imp/a.md" "$work/imp/b.md"
+has "#007  一つ目"
+has "branch: feature/issue-007-first-one"
+has "depends on: 007"
+absent .localhub/issues/open/007-first-one.md
+ng "$lh" issue import "$work/imp/a.md" "$work/imp/c.md"
+has "#099 not found"
+absent .localhub/issues/open/007-first-one.md
+ok "$lh" issue import "$work/imp/a.md" "$work/imp/b.md"
+contains .localhub/issues/open/008-second-import.md "depends: 007"
+
+# ── link a branch made before lh, and start it in a worktree ─────────
+git branch feature/changelog main
+ok "$lh" issue link 7 feature/changelog
+contains .localhub/issues/open/007-first-one.md "branch: feature/changelog"
+ng "$lh" issue link 8 feature/changelog
+has "already the branch"
+echo dirty >>a.txt
+ok "$lh" issue start 7 --worktree
+has "/.lh-worktrees/changelog"
+git checkout -q -- a.txt
+[ "$(git branch --show-current)" = "$here_branch" ] || fail "--worktree switched the main checkout"
+grep -qxF "/.lh-worktrees/" .git/info/exclude || fail ".lh-worktrees is not excluded"
+cd .lh-worktrees/changelog || exit 1
+[ "$(git branch --show-current)" = "feature/changelog" ] || fail "the worktree is not on the linked branch"
+ok "$lh" issue start 7 --worktree
+has "is checked out in"
+
+# The Stop hook finds the issue of a linked branch.
+echo "$PWD/x.txt" >../../.localhub/tmp/edited-files.txt
+ok "$lh" flush
+contains ../../.localhub/issues/open/007-first-one.md "- .lh-worktrees/changelog/x.txt"
+
+# ── review --include-untracked, cancel ────────────────────────────────
+echo brand-new >untracked.txt
+ok "$lh" review start --issue 7 --include-untracked
+has "Started review #003"
+has "Included untracked files:"
+ok "$lh" review diff 3
+has "+brand-new"
+ok "$lh" review cancel 3
+exists ../../.localhub/reviews/done/003/summary.md
+contains ../../.localhub/reviews/done/003/summary.md "verdict: cancelled"
+ng "$lh" review cancel 3
+cd ../.. || exit 1
+git worktree remove --force .lh-worktrees/changelog
+ok "$lh" issue close 7
+ok "$lh" issue close 8
+
 # ── check-deny ────────────────────────────────────────────────────────
 ok deny_json '"git -C . reset --hard"'
 has '"permissionDecision":"deny"'
@@ -369,7 +448,7 @@ printf 'not json' | "$lh" log-permission >"$out" 2>&1 || fail "log-permission mu
 # ── status ────────────────────────────────────────────────────────────
 ok "$lh" status
 has "Base branch: main"
-has "Issues: 1 open, 0 blocked, 3 closed"
+has "Issues: 1 open, 0 blocked, 5 closed"
 has "#002  open    Second"
 
 # ── uninstall ─────────────────────────────────────────────────────────

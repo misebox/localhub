@@ -19,9 +19,13 @@ pub const usage =
     \\Usage: lh review <subcommand> [args]
             \\
             \\Subcommands:
-            \\  start [--issue <id>]          Start a new review
+            \\  start [--issue <id>] [--include-untracked]
+            \\                                Start a new review: save the diff since the base
+            \\                                branch. --include-untracked adds new files that
+            \\                                git does not track yet
             \\  add <id> <perspective> <msg>  Add a finding (perspective: letters, digits, - or _)
-            \\  verdict <id> <approve|request-changes>  Set verdict
+            \\  verdict <id> <approve|request-changes>  Set verdict; approve finishes the review
+            \\  cancel <id>                   Finish an open review without a verdict
             \\  list                          List reviews
             \\  show <id>                     Show review details
             \\  diff <id>                     Show saved diff
@@ -40,6 +44,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try add(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "verdict")) {
         try verdict(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "cancel")) {
+        try cancel(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
         try listReviews(allocator, io);
     } else if (std.mem.eql(u8, sub, "show")) {
@@ -55,11 +61,14 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     const config_path = lh ++ "/config";
 
     var issue_id: ?[]const u8 = null;
+    var include_untracked = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--issue") and i + 1 < args.len) {
             issue_id = args[i + 1];
             i += 1;
+        } else if (std.mem.eql(u8, args[i], "--include-untracked")) {
+            include_untracked = true;
         } else {
             cli.fail(io, "unknown argument: {s}", .{args[i]});
         }
@@ -96,7 +105,15 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     const merge_base = std.mem.trim(u8, merge_base_out, " \r\n");
 
     // Committed and uncommitted changes to tracked files since the branch left base.
-    const diff_output = try git.runOrFail(allocator, io, &.{ "diff", merge_base });
+    const tracked_diff = try git.runOrFail(allocator, io, &.{ "diff", merge_base });
+    defer allocator.free(tracked_diff);
+    const untracked = git.runOrFail(allocator, io, &.{ "ls-files", "--others", "--exclude-standard", "--full-name", ":/" }) catch
+        try allocator.dupe(u8, "");
+    defer allocator.free(untracked);
+    const diff_output = if (include_untracked)
+        try withUntracked(allocator, io, tracked_diff, untracked)
+    else
+        try allocator.dupe(u8, tracked_diff);
     defer allocator.free(diff_output);
 
     const id = cfg.next_review_id;
@@ -131,15 +148,66 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     try cli.print(io, "Diff saved: {s} (changes since {s})\n", .{ diff_path, base });
     if (diff_output.len == 0) cli.warn(io, "the diff is empty", .{});
 
-    // New files are only in the diff once git tracks them.
-    if (git.runOrFail(allocator, io, &.{ "ls-files", "--others", "--exclude-standard", "--full-name", ":/" })) |untracked| {
-        defer allocator.free(untracked);
-        if (untracked.len > 0) {
-            try cli.write(io, "Not in the diff (untracked; `git add` them to include):\n");
-            var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, untracked, "\n"), '\n');
-            while (it.next()) |path| try cli.print(io, "  {s}\n", .{path});
+    if (untracked.len > 0) {
+        if (include_untracked) {
+            try cli.write(io, "Included untracked files:\n");
+        } else {
+            try cli.write(io, "Not in the diff (untracked; `git add` them, or pass --include-untracked):\n");
         }
-    } else |_| {}
+        var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, untracked, "\n"), '\n');
+        while (it.next()) |path| try cli.print(io, "  {s}\n", .{path});
+    }
+}
+
+/// `diff` followed by a "new file" diff for each path in `untracked` (one per
+/// line, relative to the top of the working tree). Caller owns the result.
+fn withUntracked(allocator: std.mem.Allocator, io: Io, diff: []const u8, untracked: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, diff);
+    if (untracked.len == 0) return out.toOwnedSlice(allocator);
+
+    const top_out = try git.runOrFail(allocator, io, &.{ "rev-parse", "--show-toplevel" });
+    defer allocator.free(top_out);
+    const top = std.mem.trim(u8, top_out, " \r\n");
+
+    var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, untracked, "\n"), '\n');
+    while (it.next()) |path| {
+        // Exit status 1 means "differs", which is always the case here.
+        var r = try git.run(allocator, io, &.{ "-C", top, "diff", "--no-index", "--binary", "--", "/dev/null", path });
+        defer r.deinit(allocator);
+        if (r.exit_code > 1) cli.fail(io, "git diff of {s} failed: {s}", .{ path, std.mem.trim(u8, r.stderr, " \r\n") });
+        try out.appendSlice(allocator, r.stdout);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn cancel(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len != 1) cli.fail(io, "usage: lh review cancel <id>", .{});
+    var id_buf: ids.Buf = undefined;
+    const id_str = ids.normalize(&id_buf, args[0]) catch cli.fail(io, "invalid review id: {s}", .{args[0]});
+
+    const lock_path = try std.fmt.allocPrint(allocator, "{s}/tmp/review-{s}.lock", .{ lh, id_str });
+    defer allocator.free(lock_path);
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+
+    const review_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ active_dir, id_str });
+    defer allocator.free(review_dir);
+    if (!files.exists(io, review_dir)) cli.fail(io, "active review #{s} not found", .{id_str});
+    const done_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ done_dir, id_str });
+    defer allocator.free(done_path);
+    if (files.exists(io, done_path)) cli.fail(io, "{s} already exists", .{done_path});
+
+    const summary_path = try std.fmt.allocPrint(allocator, "{s}/summary.md", .{review_dir});
+    defer allocator.free(summary_path);
+    const summary = try std.fmt.allocPrint(allocator, "---\ndate: {s}\nverdict: cancelled\n---\n\n# Review Summary #{s}\n\nCancelled without a verdict.\n", .{ &date.today(allocator, io), id_str });
+    defer allocator.free(summary);
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = summary_path, .data = summary });
+
+    try Io.Dir.cwd().createDirPath(io, done_dir);
+    try Io.Dir.rename(.cwd(), review_dir, .cwd(), done_path, io);
+    try cli.print(io, "Cancelled review #{s}\n", .{id_str});
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

@@ -3,38 +3,60 @@ const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
 const date = @import("../lib/date.zig");
+const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
+const update_cmd = @import("update.zig");
 
 const lh = paths.localhub_dir;
 const lock_path = lh ++ "/tmp/issue.lock";
+const worktrees_dir = paths.worktrees_dir;
 
 pub const usage =
     \\Usage: lh issue <subcommand> [args]
             \\
-            \\Subcommands:
-            \\  create <title> [--body <text>] [--depends <ids>]
-            \\  create --file <path> [--depends <ids>]
-            \\                                 Create an issue. No branch is made and the
-            \\                                 current branch stays. With --file, the first
-            \\                                 line "# Title" is the title and the rest the
-            \\                                 body. --depends 3,5: it waits for #003, #005
-            \\  import <file>...               Create one issue per Markdown file, as --file
-            \\  start <id> [--from <branch>]   Create the issue's branch from base_branch (or
-            \\                                 <branch>) and switch to it, or switch to it if
-            \\                                 it exists. Stops if tracked files have
-            \\                                 uncommitted changes or a dependency is open
-            \\  list [--all|--blocked]         List issues; "waits for #..." marks issues
-            \\                                 whose dependencies are not closed
-            \\  show <id>                      Show issue details
-            \\  close <id>                     Close an open or blocked issue
-            \\  comment <id> <msg>             Add a comment
-            \\  block <id> <reason>            Block an issue
-            \\  unblock <id>                   Unblock an issue
+            \\Plan:
+            \\  create <title> [--body <text>] [--depends <ids>] [--slug <slug>]
+            \\                       Create an issue. No branch is made. --depends 3,5:
+            \\                       it waits for #003 and #005. --slug: the branch name
+            \\                       part (default: made from the title)
+            \\  create --file <path> [--depends <ids>] [--slug <slug>]
+            \\                       Create an issue from a Markdown file (see below)
+            \\  import [--dry-run] <file>...
+            \\                       Create one issue per Markdown file. --dry-run lists
+            \\                       the ids, titles, dependencies and branches instead
+            \\  edit <id> [--title <t>] [--body <text>] [--slug <slug>]
+            \\                       Change an issue. --slug only before it is started
+            \\  depends <id> <ids>   Replace its dependencies ("" for none)
+            \\  delete <id>          Delete an issue no other issue depends on. Its id is
+            \\                       not reused and its branch is kept
+            \\
+            \\Work:
+            \\  start <id> [--from <branch>] [--worktree]
+            \\                       Create the issue's branch from base_branch (or
+            \\                       <branch>) and switch to it, or switch to it if it
+            \\                       exists. Stops if tracked files have uncommitted
+            \\                       changes or a dependency is open. --worktree: put the
+            \\                       branch in a worktree under .lh-worktrees/ instead
+            \\                       and print its path
+            \\  link <id> <branch> [--base <branch>]
+            \\                       Make an existing branch the issue's branch
+            \\  comment <id> <msg>   Add a comment
+            \\  block <id> <reason>  Set an issue aside
+            \\  unblock <id>         Make a blocked issue open again
+            \\  close <id>           Close an open or blocked issue
+            \\
+            \\Look:
+            \\  list [--all|--blocked]   Open issues ("waits for #N" while a dependency
+            \\                           is open); --all adds blocked and closed ones
+            \\  show <id>                The issue file
+            \\
+            \\Markdown files: the first line "# Title" is the title. Lines right after
+            \\it may set "depends: 3,5" and "slug: email-limit"; the rest is the body.
             \\
 ;
 
@@ -48,8 +70,16 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try create(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "import")) {
         try import(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "edit")) {
+        try edit(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "depends")) {
+        try setDepends(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "delete")) {
+        try delete(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "start")) {
         try start(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "link")) {
+        try link(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
         try list(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "show")) {
@@ -82,33 +112,43 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 const config_path = lh ++ "/config";
 const default_body = "(describe the issue here)";
 
-/// Title and body of an issue to create.
+/// An issue to create, as given on the command line or in a file.
 const Draft = struct {
     title: []const u8,
     body: []const u8,
+    /// Dependencies as written, such as "3,5". Null if not given.
+    depends: ?[]const u8 = null,
+    /// Branch name part. Null: made from the title.
+    slug: ?[]const u8 = null,
 };
 
+/// Ids that may be depended on without existing yet: the issues created
+/// earlier in the same import, [first, before).
+const Batch = struct {
+    first: u32 = 0,
+    before: u32 = 0,
+};
+
+// ── create / import ────────────────────────────────────────────────
+
 fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    const create_usage = "usage: lh issue create <title> [--body <text>] [--depends <ids>] | --file <path> [--depends <ids>]";
+    const create_usage = "usage: lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] | --file <path> [--depends <ids>] [--slug <slug>]";
     var title: ?[]const u8 = null;
     var body: ?[]const u8 = null;
     var file: ?[]const u8 = null;
     var depends_arg: ?[]const u8 = null;
+    var slug_arg: ?[]const u8 = null;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const a = args[i];
-        const is_body = std.mem.eql(u8, a, "--body") or std.mem.eql(u8, a, "-m");
-        const takes_value = is_body or std.mem.eql(u8, a, "--file") or std.mem.eql(u8, a, "--depends");
-        if (takes_value) {
-            if (i + 1 >= args.len) cli.fail(io, "{s} needs a value", .{a});
-            i += 1;
-            if (is_body) {
-                body = args[i];
-            } else if (std.mem.eql(u8, a, "--file")) {
-                file = args[i];
-            } else {
-                depends_arg = args[i];
-            }
+        if (optionValue(io, args, &i, &.{ "--body", "-m" })) |v| {
+            body = v;
+        } else if (optionValue(io, args, &i, &.{"--file"})) |v| {
+            file = v;
+        } else if (optionValue(io, args, &i, &.{"--depends"})) |v| {
+            depends_arg = v;
+        } else if (optionValue(io, args, &i, &.{"--slug"})) |v| {
+            slug_arg = v;
         } else if (a.len > 0 and a[0] == '-') {
             cli.fail(io, "unknown option: {s} ({s})", .{ a, create_usage });
         } else if (title == null) {
@@ -120,7 +160,7 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
 
     var file_content: ?[]u8 = null;
     defer if (file_content) |c| allocator.free(c);
-    const draft: Draft = if (file) |path| blk: {
+    var draft: Draft = if (file) |path| blk: {
         if (title != null or body != null) cli.fail(io, "--file gives the title and body; do not pass them too", .{});
         const c = try readDraftFile(allocator, io, path);
         file_content = c;
@@ -130,9 +170,15 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
         .title = title orelse cli.fail(io, "{s}", .{create_usage}),
         .body = body orelse default_body,
     };
-
-    const depends = try parseDepends(allocator, io, depends_arg orelse "");
-    defer allocator.free(depends);
+    if (depends_arg) |d| {
+        if (draft.depends != null) cli.fail(io, "the file sets depends: already; do not pass --depends too", .{});
+        draft.depends = d;
+    }
+    if (slug_arg) |s| {
+        if (draft.slug != null) cli.fail(io, "the file sets slug: already; do not pass --slug too", .{});
+        draft.slug = s;
+    }
+    try checkDraft(io, draft, file orelse "");
 
     var lk = try lock_mod.Lock.acquire(io, lock_path);
     defer lk.release();
@@ -141,27 +187,42 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
 
+    const depends = try parseDepends(allocator, io, draft.depends orelse "", .{}, null);
+    defer allocator.free(depends);
     try addIssue(allocator, io, &cfg, draft, depends);
 }
 
 fn import(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) cli.fail(io, "usage: lh issue import <file>...", .{});
+    var dry_run = false;
+    var paths_list: std.ArrayList([]const u8) = .empty;
+    defer paths_list.deinit(allocator);
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--dry-run")) {
+            dry_run = true;
+        } else if (a.len > 0 and a[0] == '-') {
+            cli.fail(io, "unknown option: {s} (usage: lh issue import [--dry-run] <file>...)", .{a});
+        } else {
+            try paths_list.append(allocator, a);
+        }
+    }
+    if (paths_list.items.len == 0) cli.fail(io, "usage: lh issue import [--dry-run] <file>...", .{});
+    const n = paths_list.items.len;
 
     // Read and check every file before creating anything.
-    const contents = try allocator.alloc([]u8, args.len);
+    const contents = try allocator.alloc([]u8, n);
     var read_count: usize = 0;
     defer {
         for (contents[0..read_count]) |c| allocator.free(c);
         allocator.free(contents);
     }
-    const drafts = try allocator.alloc(Draft, args.len);
+    const drafts = try allocator.alloc(Draft, n);
     defer allocator.free(drafts);
-    for (args, 0..) |path, k| {
-        if (path.len > 0 and path[0] == '-') cli.fail(io, "unknown option: {s} (usage: lh issue import <file>...)", .{path});
+    for (paths_list.items, 0..) |path, k| {
         contents[k] = try readDraftFile(allocator, io, path);
         read_count += 1;
         drafts[k] = parseDraft(contents[k]) orelse
             cli.fail(io, "{s}: the first line must be \"# Title\"; nothing was imported", .{path});
+        try checkDraft(io, drafts[k], path);
     }
 
     var lk = try lock_mod.Lock.acquire(io, lock_path);
@@ -171,7 +232,45 @@ fn import(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
 
-    for (drafts) |d| try addIssue(allocator, io, &cfg, d, "");
+    // A file may depend on existing issues and on files before it.
+    const first = cfg.next_issue_id;
+    const depends = try allocator.alloc([]u8, n);
+    var dep_count: usize = 0;
+    defer {
+        for (depends[0..dep_count]) |d| allocator.free(d);
+        allocator.free(depends);
+    }
+    for (drafts, 0..) |d, k| {
+        const own: u32 = first + @as(u32, @intCast(k));
+        depends[k] = try parseDepends(allocator, io, d.depends orelse "", .{ .first = first, .before = own }, own);
+        dep_count += 1;
+    }
+
+    if (dry_run) {
+        try cli.write(io, "Dry run: nothing is created.\n");
+        for (drafts, 0..) |d, k| {
+            var id_buf: ids.Buf = undefined;
+            const id_str = ids.format(&id_buf, first + @as(u32, @intCast(k)));
+            const slug = try slugFor(allocator, d);
+            defer allocator.free(slug);
+            try cli.print(io, "#{s}  {s}\n      branch: feature/issue-{s}-{s}\n", .{ id_str, std.mem.trim(u8, d.title, " \t"), id_str, slug });
+            if (depends[k].len > 0) try cli.print(io, "      depends on: {s}\n", .{depends[k]});
+        }
+        return;
+    }
+    for (drafts, 0..) |d, k| try addIssue(allocator, io, &cfg, d, depends[k]);
+}
+
+/// The value of an option at args[i.*] named one of `names`, advancing i past
+/// it. Null if args[i.*] is another argument.
+fn optionValue(io: Io, args: []const [:0]const u8, i: *usize, names: []const []const u8) ?[]const u8 {
+    for (names) |name| {
+        if (!std.mem.eql(u8, args[i.*], name)) continue;
+        if (i.* + 1 >= args.len) cli.fail(io, "{s} needs a value", .{name});
+        i.* += 1;
+        return args[i.*];
+    }
+    return null;
 }
 
 fn readDraftFile(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
@@ -181,51 +280,119 @@ fn readDraftFile(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
         cli.fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
 }
 
-/// Title from the first non-blank line "# Title", body from the rest. Null if
-/// that line is not a single "# " heading with a title.
+/// Title from the first non-blank line "# Title". Lines right after it may be
+/// "depends: ..." and "slug: ..."; the rest is the body. Null if the first
+/// line is not a single "# " heading with a title.
 fn parseDraft(content: []const u8) ?Draft {
-    var rest = content;
-    while (rest.len > 0) {
-        const end = std.mem.findScalar(u8, rest, '\n') orelse rest.len;
-        const line = std.mem.trim(u8, rest[0..end], " \t\r");
-        const next = if (end < rest.len) rest[end + 1 ..] else rest[end..];
-        if (line.len == 0) {
-            rest = next;
-            continue;
+    var lines = LineReader{ .rest = content };
+    const first = lines.nextNonBlank() orelse return null;
+    if (!std.mem.startsWith(u8, first, "# ")) return null;
+    const title = std.mem.trim(u8, first[2..], " \t");
+    if (title.len == 0 or hasControlChar(title)) return null;
+
+    var draft: Draft = .{ .title = title, .body = default_body };
+    while (true) {
+        const before = lines.rest;
+        const line = lines.nextNonBlank() orelse break;
+        if (metaValue(line, "depends")) |v| {
+            draft.depends = v;
+        } else if (metaValue(line, "slug")) |v| {
+            draft.slug = v;
+        } else {
+            lines.rest = before;
+            break;
         }
-        if (!std.mem.startsWith(u8, line, "# ")) return null;
-        const title = std.mem.trim(u8, line[2..], " \t");
-        if (title.len == 0 or hasControlChar(title)) return null;
-        const body = std.mem.trim(u8, next, " \t\r\n");
-        return .{ .title = title, .body = if (body.len == 0) default_body else body };
     }
-    return null;
+    const body = std.mem.trim(u8, lines.rest, " \t\r\n");
+    if (body.len > 0) draft.body = body;
+    return draft;
+}
+
+const LineReader = struct {
+    rest: []const u8,
+
+    /// The next line that is not blank, trimmed. Null at the end.
+    fn nextNonBlank(self: *LineReader) ?[]const u8 {
+        while (self.rest.len > 0) {
+            const end = std.mem.findScalar(u8, self.rest, '\n') orelse self.rest.len;
+            const line = std.mem.trim(u8, self.rest[0..end], " \t\r");
+            self.rest = if (end < self.rest.len) self.rest[end + 1 ..] else self.rest[end..];
+            if (line.len > 0) return line;
+        }
+        return null;
+    }
+};
+
+/// "depends: 3,5" -> "3,5" for key "depends".
+fn metaValue(line: []const u8, key: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, line, key) or line.len <= key.len or line[key.len] != ':') return null;
+    return std.mem.trim(u8, line[key.len + 1 ..], " \t");
 }
 
 test parseDraft {
     const d = parseDraft("\n# Add login\r\n\nForm and\nvalidation\n\n") orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("Add login", d.title);
     try std.testing.expectEqualStrings("Form and\nvalidation", d.body);
+    try std.testing.expect(d.depends == null and d.slug == null);
     const only = parseDraft("# Title only\n") orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings(default_body, only.body);
+    const meta = parseDraft("# メール\n\ndepends: 3, 5\nslug: email-limit\n\nBody\ndepends: not meta\n") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("3, 5", meta.depends orelse "");
+    try std.testing.expectEqualStrings("email-limit", meta.slug orelse "");
+    try std.testing.expectEqualStrings("Body\ndepends: not meta", meta.body);
     try std.testing.expect(parseDraft("Title\nbody") == null);
     try std.testing.expect(parseDraft("## Sub\n") == null);
     try std.testing.expect(parseDraft("#  \n") == null);
     try std.testing.expect(parseDraft("") == null);
 }
 
-/// "3,5" -> "003, 005". Every id must name an existing issue. Caller owns the result.
-fn parseDepends(allocator: std.mem.Allocator, io: Io, text: []const u8) ![]u8 {
+/// Fail on a title or slug that cannot be used. `source` names the file, if any.
+fn checkDraft(io: Io, d: Draft, source: []const u8) !void {
+    const sep: []const u8 = if (source.len > 0) ": " else "";
+    const title = std.mem.trim(u8, d.title, " \t");
+    if (title.len == 0 or hasControlChar(title)) cli.fail(io, "{s}{s}the title must be a single non-empty line", .{ source, sep });
+    if (d.slug) |s| if (!isValidSlug(s)) cli.fail(io, "{s}{s}invalid slug \"{s}\": use a-z, 0-9 and - (up to 60)", .{ source, sep, s });
+}
+
+fn isValidSlug(s: []const u8) bool {
+    if (s.len == 0 or s.len > 60 or s[0] == '-' or s[s.len - 1] == '-') return false;
+    for (s) |c| {
+        if (!(std.ascii.isLower(c) or std.ascii.isDigit(c) or c == '-')) return false;
+    }
+    return true;
+}
+
+test isValidSlug {
+    try std.testing.expect(isValidSlug("email-topic-limit"));
+    try std.testing.expect(!isValidSlug("Email"));
+    try std.testing.expect(!isValidSlug("-x"));
+    try std.testing.expect(!isValidSlug("a/b"));
+    try std.testing.expect(!isValidSlug(""));
+}
+
+fn slugFor(allocator: std.mem.Allocator, d: Draft) ![]u8 {
+    if (d.slug) |s| return allocator.dupe(u8, s);
+    return toSlug(allocator, d.title);
+}
+
+/// "3,5" -> "003, 005". Each id must name an existing issue or one in `batch`,
+/// and not `self_id`. Caller owns the result.
+fn parseDepends(allocator: std.mem.Allocator, io: Io, text: []const u8, batch: Batch, self_id: ?u32) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     var it = std.mem.splitScalar(u8, text, ',');
     while (it.next()) |raw| {
         const part = std.mem.trim(u8, raw, " \t#");
         if (part.len == 0) continue;
+        const num = std.fmt.parseInt(u32, part, 10) catch cli.fail(io, "invalid issue id in depends: {s}", .{part});
+        if (self_id) |s| if (num == s) cli.fail(io, "an issue cannot depend on itself (#{s})", .{part});
         var buf: ids.Buf = undefined;
-        const id = ids.normalize(&buf, part) catch cli.fail(io, "invalid issue id in --depends: {s}", .{part});
-        const path = try issues.find(allocator, io, id) orelse cli.fail(io, "--depends: issue #{s} not found", .{id});
-        allocator.free(path);
+        const id = ids.format(&buf, num);
+        const in_batch = num >= batch.first and num < batch.before;
+        if (!in_batch) {
+            const path = try issues.find(allocator, io, id) orelse cli.fail(io, "depends: issue #{s} not found", .{id});
+            allocator.free(path);
+        }
         if (out.items.len > 0) try out.appendSlice(allocator, ", ");
         try out.appendSlice(allocator, id);
     }
@@ -233,12 +400,9 @@ fn parseDepends(allocator: std.mem.Allocator, io: Io, text: []const u8) ![]u8 {
 }
 
 /// Write a new open issue with the next id and advance next_issue_id.
-/// The caller holds the issue lock. `depends` is "003, 005" or "".
-fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft_in: Draft, depends: []const u8) !void {
-    const title = std.mem.trim(u8, draft_in.title, " \t");
-    if (title.len == 0 or hasControlChar(title)) cli.fail(io, "the title must be a single non-empty line", .{});
-    const draft: Draft = .{ .title = title, .body = draft_in.body };
-
+/// The caller holds the issue and config locks. `depends` is "003, 005" or "".
+fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft: Draft, depends: []const u8) !void {
+    const title = std.mem.trim(u8, draft.title, " \t");
     const id = cfg.next_issue_id;
     var id_buf: ids.Buf = undefined;
     const id_str = ids.format(&id_buf, id);
@@ -248,12 +412,12 @@ fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft
         cli.fail(io, "{s} already uses #{s}; set a free id with `lh config set next_issue_id <n>`", .{ existing, id_str });
     }
 
-    const slug = try toSlug(allocator, draft.title);
+    const slug = try slugFor(allocator, draft);
     defer allocator.free(slug);
     const filename = try std.fmt.allocPrint(allocator, "{s}/{s}-{s}.md", .{ issues.open_dir, id_str, slug });
     defer allocator.free(filename);
 
-    // branch and base are filled in by `lh issue start`.
+    // branch and base are filled in by `lh issue start` or `lh issue link`.
     const issue_content = try std.fmt.allocPrint(allocator,
         \\---
         \\id: {s}
@@ -271,7 +435,7 @@ fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft
         \\
         \\{s}
         \\
-    , .{ id_str, draft.title, &date.today(allocator, io), depends, draft.title, draft.body });
+    , .{ id_str, title, &date.today(allocator, io), depends, title, draft.body });
     defer allocator.free(issue_content);
 
     try Io.Dir.cwd().createDirPath(io, issues.open_dir);
@@ -284,8 +448,215 @@ fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft
     cfg.next_issue_id = id + 1;
     try config_mod.write(io, config_path, cfg.*);
 
-    try cli.print(io, "Created issue #{s}: {s}\nFile: {s}\n", .{ id_str, draft.title, filename });
+    try cli.print(io, "Created issue #{s}: {s}\nFile: {s}\n", .{ id_str, title, filename });
     if (depends.len > 0) try cli.print(io, "Depends on: {s}\n", .{depends});
+}
+
+// ── edit / depends / delete ────────────────────────────────────────
+
+fn edit(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const edit_usage = "usage: lh issue edit <id> [--title <title>] [--body <text>] [--slug <slug>]";
+    if (args.len < 2 or args[0].len == 0 or args[0][0] == '-') cli.fail(io, "{s}", .{edit_usage});
+    var new_title: ?[]const u8 = null;
+    var new_body: ?[]const u8 = null;
+    var new_slug: ?[]const u8 = null;
+    var i: usize = 1;
+    while (i < args.len) : (i += 1) {
+        if (optionValue(io, args, &i, &.{"--title"})) |v| {
+            new_title = std.mem.trim(u8, v, " \t");
+        } else if (optionValue(io, args, &i, &.{ "--body", "-m" })) |v| {
+            new_body = v;
+        } else if (optionValue(io, args, &i, &.{"--slug"})) |v| {
+            new_slug = v;
+        } else {
+            cli.fail(io, "unexpected argument: {s} ({s})", .{ args[i], edit_usage });
+        }
+    }
+    if (new_title) |t| if (t.len == 0 or hasControlChar(t)) cli.fail(io, "the title must be a single non-empty line", .{});
+    if (new_slug) |s| if (!isValidSlug(s)) cli.fail(io, "invalid slug \"{s}\": use a-z, 0-9 and - (up to 60)", .{s});
+
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+
+    const path = try findIssue(allocator, io, args[0]);
+    defer allocator.free(path);
+    var content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+
+    if (new_title) |t| {
+        const old = issues.frontmatterField(content, "title") orelse "";
+        const old_heading = try std.fmt.allocPrint(allocator, "\n# {s}\n", .{old});
+        defer allocator.free(old_heading);
+        const new_heading = try std.fmt.allocPrint(allocator, "\n# {s}\n", .{t});
+        defer allocator.free(new_heading);
+        const titled = try issues.putFrontmatterField(allocator, content, "title", t) orelse
+            cli.fail(io, "{s} has no frontmatter", .{path});
+        allocator.free(content);
+        content = titled;
+        if (std.mem.find(u8, content, old_heading)) |at| {
+            const replaced = try std.mem.concat(allocator, u8, &.{ content[0..at], new_heading, content[at + old_heading.len ..] });
+            allocator.free(content);
+            content = replaced;
+        }
+    }
+    if (new_body) |b| {
+        const replaced = try replaceDescription(allocator, content, b) orelse
+            cli.fail(io, "{s} has no \"## Description\" section", .{path});
+        allocator.free(content);
+        content = replaced;
+    }
+    try files.writeAtomic(io, path, content);
+
+    if (new_slug) |s| {
+        const branch = issues.frontmatterField(content, "branch") orelse "";
+        if (branch.len > 0) cli.fail(io, "issue #{s} already has the branch {s}; the slug can only change before it is started", .{ args[0], branch });
+        const name = std.fs.path.basename(path);
+        const id_part = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len];
+        const dir = std.fs.path.dirname(path) orelse ".";
+        const new_path = try std.fmt.allocPrint(allocator, "{s}/{s}-{s}.md", .{ dir, id_part, s });
+        defer allocator.free(new_path);
+        if (!std.mem.eql(u8, new_path, path)) {
+            if (files.exists(io, new_path)) cli.fail(io, "{s} already exists", .{new_path});
+            try Io.Dir.rename(.cwd(), path, .cwd(), new_path, io);
+        }
+    }
+    try cli.print(io, "Updated issue #{s}\n", .{args[0]});
+}
+
+/// Copy of `content` with the text under "## Description" (up to the first
+/// "### " comment) replaced by `body`. Null if there is no such section.
+fn replaceDescription(allocator: std.mem.Allocator, content: []const u8, body: []const u8) !?[]u8 {
+    const marker = "\n## Description\n\n";
+    const at = std.mem.find(u8, content, marker) orelse return null;
+    const body_start = at + marker.len;
+    // Comments are appended as "\n### <date>\n\n...", after a blank line.
+    const body_end = if (std.mem.findPos(u8, content, body_start, "\n\n### ")) |p| p + 1 else content.len;
+    return try std.mem.concat(allocator, u8, &.{ content[0..body_start], std.mem.trim(u8, body, " \t\r\n"), "\n", content[body_end..] });
+}
+
+test replaceDescription {
+    const a = std.testing.allocator;
+    const doc = "---\nid: 001\n---\n\n# T\n\n## Description\n\nold\ntext\n\n### 2026-01-01\n\nnote\n";
+    const out = try replaceDescription(a, doc, "new") orelse return error.TestUnexpectedResult;
+    defer a.free(out);
+    try std.testing.expectEqualStrings("---\nid: 001\n---\n\n# T\n\n## Description\n\nnew\n\n### 2026-01-01\n\nnote\n", out);
+    const plain = try replaceDescription(a, "x\n## Description\n\nold\n", "new\n") orelse return error.TestUnexpectedResult;
+    defer a.free(plain);
+    try std.testing.expectEqualStrings("x\n## Description\n\nnew\n", plain);
+    try std.testing.expect(try replaceDescription(a, "no section\n", "x") == null);
+}
+
+fn setDepends(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len != 2) cli.fail(io, "usage: lh issue depends <id> <ids>   (\"\" for none)", .{});
+
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+
+    const path = try findIssue(allocator, io, args[0]);
+    defer allocator.free(path);
+    const self_id = std.fmt.parseInt(u32, args[0], 10) catch cli.fail(io, "invalid issue id: {s}", .{args[0]});
+    const depends = try parseDepends(allocator, io, args[1], .{}, self_id);
+    defer allocator.free(depends);
+
+    // Refuse a cycle: none of the new dependencies may depend on this issue.
+    var it = std.mem.splitSequence(u8, depends, ", ");
+    while (it.next()) |dep| {
+        if (dep.len == 0) continue;
+        var visited: std.StringHashMapUnmanaged(void) = .empty;
+        defer {
+            var keys = visited.keyIterator();
+            while (keys.next()) |k| allocator.free(k.*);
+            visited.deinit(allocator);
+        }
+        if (try reaches(allocator, io, dep, self_id, &visited)) {
+            cli.fail(io, "#{s} already depends on #{s}, directly or through other issues", .{ dep, args[0] });
+        }
+    }
+
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+    const updated = try issues.putFrontmatterField(allocator, content, "depends", depends) orelse
+        cli.fail(io, "{s} has no frontmatter", .{path});
+    defer allocator.free(updated);
+    try files.writeAtomic(io, path, updated);
+
+    if (depends.len == 0) {
+        try cli.print(io, "Issue #{s} depends on nothing\n", .{args[0]});
+    } else {
+        try cli.print(io, "Issue #{s} depends on {s}\n", .{ args[0], depends });
+    }
+}
+
+/// Whether issue `from` depends on issue `target`, directly or through others.
+fn reaches(allocator: std.mem.Allocator, io: Io, from: []const u8, target: u32, visited: *std.StringHashMapUnmanaged(void)) !bool {
+    const from_num = std.fmt.parseInt(u32, from, 10) catch return false;
+    if (from_num == target) return true;
+    if (visited.contains(from)) return false;
+    try visited.put(allocator, try allocator.dupe(u8, from), {});
+
+    const path = try issues.find(allocator, io, from) orelse return false;
+    defer allocator.free(path);
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+    var it = std.mem.splitScalar(u8, issues.frontmatterField(content, "depends") orelse "", ',');
+    while (it.next()) |raw| {
+        const dep = std.mem.trim(u8, raw, " \t");
+        if (dep.len > 0 and try reaches(allocator, io, dep, target, visited)) return true;
+    }
+    return false;
+}
+
+fn delete(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len != 1) cli.fail(io, "usage: lh issue delete <id>", .{});
+
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+
+    const path = try findIssue(allocator, io, args[0]);
+    defer allocator.free(path);
+    var id_buf: ids.Buf = undefined;
+    const id = ids.normalize(&id_buf, args[0]) catch unreachable; // findIssue checked it
+
+    const dependents = try dependentsOf(allocator, io, id);
+    defer allocator.free(dependents);
+    if (dependents.len > 0) {
+        cli.fail(io, "{s} depend on #{s}; change that first with `lh issue depends`", .{ dependents, id });
+    }
+
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+    const branch = issues.frontmatterField(content, "branch") orelse "";
+
+    try Io.Dir.cwd().deleteFile(io, path);
+    try cli.print(io, "Deleted issue #{s} ({s})\n", .{ id, path });
+    if (branch.len > 0) try cli.print(io, "Its branch {s} is kept.\n", .{branch});
+}
+
+/// "#004, #007" for the issues whose depends list `id`, or "". Caller owns the result.
+fn dependentsOf(allocator: std.mem.Allocator, io: Io, id: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for ([_][]const u8{ issues.open_dir, issues.blocked_dir, issues.closed_dir }) |dir_path| {
+        var dir = Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer dir.close(io);
+        var iter = dir.iterate();
+        while (try iter.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
+            const content = try dir.readFileAlloc(io, entry.name, allocator, .limited(16 << 20));
+            defer allocator.free(content);
+            var it = std.mem.splitScalar(u8, issues.frontmatterField(content, "depends") orelse "", ',');
+            while (it.next()) |raw| {
+                if (!std.mem.eql(u8, std.mem.trim(u8, raw, " \t"), id)) continue;
+                if (out.items.len > 0) try out.appendSlice(allocator, ", ");
+                try out.print(allocator, "#{s}", .{entry.name[0 .. std.mem.findScalar(u8, entry.name, '-') orelse entry.name.len]});
+                break;
+            }
+        }
+    }
+    return out.toOwnedSlice(allocator);
 }
 
 /// "#003, #005" for the dependencies of an issue that are not closed, or "".
@@ -308,15 +679,19 @@ pub fn waitingFor(allocator: std.mem.Allocator, io: Io, content: []const u8) ![]
     return out.toOwnedSlice(allocator);
 }
 
+// ── start / link ───────────────────────────────────────────────────
+
 fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    const start_usage = "usage: lh issue start <id> [--from <branch>]";
+    const start_usage = "usage: lh issue start <id> [--from <branch>] [--worktree]";
     if (args.len == 0 or args[0].len == 0 or args[0][0] == '-') cli.fail(io, "{s}", .{start_usage});
     var from: ?[]const u8 = null;
+    var worktree = false;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], "--from") and i + 1 < args.len) {
-            from = args[i + 1];
-            i += 1;
+        if (optionValue(io, args, &i, &.{"--from"})) |v| {
+            from = v;
+        } else if (std.mem.eql(u8, args[i], "--worktree")) {
+            worktree = true;
         } else {
             cli.fail(io, "unexpected argument: {s} ({s})", .{ args[i], start_usage });
         }
@@ -336,50 +711,153 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     defer allocator.free(waiting);
     if (waiting.len > 0) cli.fail(io, "issue #{s} waits for {s}; close those first", .{ args[0], waiting });
 
-    // 001-add-login.md -> feature/issue-001-add-login
+    // The branch recorded by start or link; otherwise 001-add-login.md -> feature/issue-001-add-login.
+    const recorded = issues.frontmatterField(content, "branch") orelse "";
     const name = std.fs.path.basename(path);
-    const branch = try std.fmt.allocPrint(allocator, "feature/issue-{s}", .{name[0 .. name.len - 3]});
+    const branch = if (recorded.len > 0)
+        try allocator.dupe(u8, recorded)
+    else
+        try std.fmt.allocPrint(allocator, "feature/issue-{s}", .{name[0 .. name.len - 3]});
     defer allocator.free(branch);
 
-    if (try git.hasTrackedChanges(allocator, io)) {
-        cli.fail(io, "commit or stash your changes first: lh issue start switches to {s}", .{branch});
+    const exists = try git.branchExists(allocator, io, branch);
+    if (exists and from != null) cli.fail(io, "{s} already exists; --from only applies when it is created", .{branch});
+
+    var cfg = try config_mod.read(allocator, io, config_path);
+    defer cfg.deinit(allocator);
+    const recorded_base = issues.frontmatterField(content, "base") orelse "";
+    const base = if (exists and recorded_base.len > 0) recorded_base else from orelse
+        try issues.defaultBase(allocator, io, cfg.base_branch) orelse
+        cli.fail(io, "no base branch: run `lh config set base_branch <branch>` or pass --from <branch>", .{});
+    if (!exists and (!try git.isValidBranchName(allocator, io, base) or !try git.branchExists(allocator, io, base))) {
+        cli.fail(io, "base branch {s} does not exist or has no commits", .{base});
     }
 
-    if (try git.branchExists(allocator, io, branch)) {
-        if (from != null) cli.fail(io, "{s} already exists; --from only applies when it is created", .{branch});
-        var r = try git.run(allocator, io, &.{ "switch", branch });
-        defer r.deinit(allocator);
-        if (!r.success()) cli.fail(io, "git switch {s} failed: {s}", .{ branch, std.mem.trim(u8, r.stderr, " \r\n") });
-        try cli.print(io, "Switched to {s}\n", .{branch});
+    if (worktree) {
+        try startInWorktree(allocator, io, branch, base, exists);
+    } else {
+        if (try git.hasTrackedChanges(allocator, io)) {
+            cli.fail(io, "commit or stash your changes first: lh issue start switches to {s} (or use --worktree)", .{branch});
+        }
+        if (exists) {
+            try gitOrFail(allocator, io, &.{ "switch", branch });
+            try cli.print(io, "Switched to {s}\n", .{branch});
+        } else {
+            try gitOrFail(allocator, io, &.{ "switch", "-c", branch, base });
+            try cli.print(io, "Created branch {s} from {s} and switched to it\n", .{ branch, base });
+        }
+    }
+
+    // Record the branch and where it came from; lh review start diffs against it.
+    try recordBranch(allocator, io, path, content, branch, base);
+}
+
+/// Put `branch` in a worktree under .lh-worktrees/ (or find the one it is in)
+/// and print its path. The current checkout is not touched.
+fn startInWorktree(allocator: std.mem.Allocator, io: Io, branch: []const u8, base: []const u8, exists: bool) !void {
+    if (try worktreeOf(allocator, io, branch)) |existing| {
+        defer allocator.free(existing);
+        try cli.print(io, "{s} is checked out in {s}\ncd {s}\n", .{ branch, existing, existing });
         return;
+    }
+
+    // feature/issue-001-add-login -> .lh-worktrees/issue-001-add-login
+    const short = if (std.mem.startsWith(u8, branch, "feature/")) branch["feature/".len..] else branch;
+    const dir_name = try allocator.dupe(u8, short);
+    defer allocator.free(dir_name);
+    std.mem.replaceScalar(u8, dir_name, '/', '-');
+    const root = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(root);
+    const wt_path = try std.fs.path.join(allocator, &.{ root, worktrees_dir, dir_name });
+    defer allocator.free(wt_path);
+    if (files.exists(io, wt_path)) cli.fail(io, "{s} already exists but is not a worktree of {s}", .{ wt_path, branch });
+
+    // Keep the worktrees out of `git status` and commits.
+    const exclude = try Exclude.read(allocator, io);
+    defer exclude.deinit(allocator);
+    try exclude.addMissing(allocator, io, &.{update_cmd.worktrees_pattern});
+
+    if (exists) {
+        try gitOrFail(allocator, io, &.{ "worktree", "add", wt_path, branch });
+        try cli.print(io, "Checked out {s} in {s}\ncd {s}\n", .{ branch, wt_path, wt_path });
+    } else {
+        try gitOrFail(allocator, io, &.{ "worktree", "add", "-b", branch, wt_path, base });
+        try cli.print(io, "Created branch {s} from {s} in {s}\ncd {s}\n", .{ branch, base, wt_path, wt_path });
+    }
+}
+
+/// Path of the worktree that has `branch` checked out, or null. Caller owns the result.
+fn worktreeOf(allocator: std.mem.Allocator, io: Io, branch: []const u8) !?[]u8 {
+    const out = git.runOrFail(allocator, io, &.{ "worktree", "list", "--porcelain" }) catch return null;
+    defer allocator.free(out);
+    const ref = try std.fmt.allocPrint(allocator, "branch refs/heads/{s}", .{branch});
+    defer allocator.free(ref);
+    var current: []const u8 = "";
+    var lines = std.mem.splitScalar(u8, out, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "worktree ")) current = line["worktree ".len..];
+        if (std.mem.eql(u8, line, ref)) return try allocator.dupe(u8, current);
+    }
+    return null;
+}
+
+fn link(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const link_usage = "usage: lh issue link <id> <branch> [--base <branch>]";
+    if (args.len < 2) cli.fail(io, "{s}", .{link_usage});
+    var base_arg: ?[]const u8 = null;
+    var i: usize = 2;
+    while (i < args.len) : (i += 1) {
+        if (optionValue(io, args, &i, &.{"--base"})) |v| {
+            base_arg = v;
+        } else {
+            cli.fail(io, "unexpected argument: {s} ({s})", .{ args[i], link_usage });
+        }
+    }
+    const branch = args[1];
+    if (!try git.isValidBranchName(allocator, io, branch) or !try git.branchExists(allocator, io, branch)) {
+        cli.fail(io, "branch {s} does not exist", .{branch});
+    }
+
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+
+    const path = try findIssue(allocator, io, args[0]);
+    defer allocator.free(path);
+    if (try issues.findByBranch(allocator, io, branch)) |other| {
+        defer allocator.free(other);
+        if (!std.mem.eql(u8, other, path)) cli.fail(io, "{s} is already the branch of {s}", .{ branch, other });
     }
 
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
-    const base = from orelse try issues.defaultBase(allocator, io, cfg.base_branch) orelse
-        cli.fail(io, "no base branch: run `lh config set base_branch <branch>` or pass --from <branch>", .{});
+    const base = base_arg orelse try issues.defaultBase(allocator, io, cfg.base_branch) orelse
+        cli.fail(io, "no base branch: pass --base <branch>", .{});
     if (!try git.isValidBranchName(allocator, io, base) or !try git.branchExists(allocator, io, base)) {
-        cli.fail(io, "base branch {s} does not exist or has no commits", .{base});
+        cli.fail(io, "base branch {s} does not exist", .{base});
     }
 
-    var r = try git.run(allocator, io, &.{ "switch", "-c", branch, base });
-    defer r.deinit(allocator);
-    if (!r.success()) cli.fail(io, "git switch -c {s} failed: {s}", .{ branch, std.mem.trim(u8, r.stderr, " \r\n") });
-
-    // Record where the branch came from; lh review start diffs against it.
-    var updated: []const u8 = content;
-    var owned: [2]?[]u8 = .{ null, null };
-    defer for (owned) |o| if (o) |x| allocator.free(x);
-    for ([_][2][]const u8{ .{ "branch", branch }, .{ "base", base } }, 0..) |fv, k| {
-        if (try issues.setFrontmatterField(allocator, updated, fv[0], fv[1])) |next| {
-            owned[k] = next;
-            updated = next;
-        }
-    }
-    if (updated.ptr != content.ptr) try files.writeAtomic(io, path, updated);
-
-    try cli.print(io, "Created branch {s} from {s} and switched to it\n", .{ branch, base });
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+    try recordBranch(allocator, io, path, content, branch, base);
+    try cli.print(io, "Issue #{s} now uses the branch {s} (base {s})\n", .{ args[0], branch, base });
 }
+
+/// Write "branch:" and "base:" into the issue's frontmatter.
+fn recordBranch(allocator: std.mem.Allocator, io: Io, path: []const u8, content: []const u8, branch: []const u8, base: []const u8) !void {
+    const with_branch = try issues.putFrontmatterField(allocator, content, "branch", branch) orelse return;
+    defer allocator.free(with_branch);
+    const with_base = try issues.putFrontmatterField(allocator, with_branch, "base", base) orelse return;
+    defer allocator.free(with_base);
+    if (!std.mem.eql(u8, with_base, content)) try files.writeAtomic(io, path, with_base);
+}
+
+fn gitOrFail(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !void {
+    var r = try git.run(allocator, io, args);
+    defer r.deinit(allocator);
+    if (!r.success()) cli.fail(io, "git {s} failed: {s}", .{ args[0], std.mem.trim(u8, r.stderr, " \r\n") });
+}
+
+// ── list / show / move / comment ───────────────────────────────────
 
 fn list(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     var show_all = false;
@@ -462,13 +940,21 @@ fn lessThanById(_: void, a: []const u8, b: []const u8) bool {
 fn show(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) cli.fail(io, "usage: lh issue show <id>", .{});
 
-    const path = try issues.find(allocator, io, args[0]) orelse cli.fail(io, "issue #{s} not found", .{args[0]});
+    const path = try findIssue(allocator, io, args[0]);
     defer allocator.free(path);
 
     const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(content);
 
     try cli.write(io, content);
+}
+
+/// Path of the issue `id_text` in open/, blocked/ or closed/; fails if there is none.
+fn findIssue(allocator: std.mem.Allocator, io: Io, id_text: []const u8) ![]u8 {
+    return issues.find(allocator, io, id_text) catch |err| switch (err) {
+        error.InvalidId => cli.fail(io, "invalid issue id: {s}", .{id_text}),
+        else => return err,
+    } orelse cli.fail(io, "issue #{s} not found", .{id_text});
 }
 
 /// Move an issue between open/, blocked/ and closed/, set its status to the
@@ -504,7 +990,7 @@ fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const
 fn comment(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len < 2) cli.fail(io, "usage: lh issue comment <id> <message>", .{});
 
-    const path = try issues.find(allocator, io, args[0]) orelse cli.fail(io, "issue #{s} not found", .{args[0]});
+    const path = try findIssue(allocator, io, args[0]);
     defer allocator.free(path);
 
     try appendComment(allocator, io, path, args[1]);
@@ -517,8 +1003,7 @@ fn appendComment(allocator: std.mem.Allocator, io: Io, path: []const u8, text: [
     try files.append(io, path, entry);
 }
 
-// --- helpers ---
-
+// ── helpers ────────────────────────────────────────────────────────
 
 fn hasControlChar(text: []const u8) bool {
     for (text) |c| {
