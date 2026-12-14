@@ -7,7 +7,6 @@ const Io = std.Io;
 const date = @import("date.zig");
 const files = @import("files.zig");
 const html = @import("html.zig");
-const ids = @import("ids.zig");
 const paths = @import("paths.zig");
 
 pub const dir = paths.localhub_dir ++ "/issues/log";
@@ -192,8 +191,7 @@ fn plain(w: *Io.Writer, s: []const u8, as_html: bool) !void {
 fn reviewRef(w: *Io.Writer, id: []const u8, as_html: bool) !void {
     const n = std.fmt.parseInt(u32, id, 10) catch return plain(w, id, as_html);
     if (as_html) {
-        var buf: ids.Buf = undefined;
-        try w.print("<a class=\"ref\" href=\"review-{s}.html\">review#{d}</a>", .{ ids.format(&buf, n), n });
+        try w.print("<a class=\"ref\" href=\"/reviews/{d}\">review#{d}</a>", .{ n, n });
     } else {
         try w.print("review#{d}", .{n});
     }

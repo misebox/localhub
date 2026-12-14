@@ -406,7 +406,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8, ctx: refs.C
     }
     try w.writeAll("</h1>\n");
     if (r.issue) |i| {
-        try w.print("<p>Issue <a href=\"issue-{s}.html\">#{s}", .{ i, i });
+        try w.print("<p>Issue <a href=\"/issues/{d}\">#{s}", .{ std.fmt.parseInt(u32, i, 10) catch 0, i });
         if (issue_title) |t| {
             try w.writeAll(" ");
             try escaped(w, t);

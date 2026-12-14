@@ -36,13 +36,10 @@ pub const Section = enum { home, issues, reviews };
 
 /// Everything up to the page's own content: head, styles and the top bar
 /// with "LocalHub", the repository name and links to the other pages.
-/// `root` leads from the page to the top of the site: "" for most pages,
-/// "../../" for one two directories down.
-pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, current: ?Section, root: []const u8) !void {
+pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, current: ?Section) !void {
     try w.writeAll("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
     try escaped(w, title);
-    try w.writeAll(" · LocalHub</title>\n<style>" ++ css ++ "</style>\n</head>\n<body>\n<div class=\"topbar\"><div class=\"inner\">\n");
-    try w.print("<a class=\"brand\" href=\"{s}index.html\">LocalHub</a>", .{root});
+    try w.writeAll(" · LocalHub</title>\n<style>" ++ css ++ "</style>\n</head>\n<body>\n<div class=\"topbar\"><div class=\"inner\">\n<a class=\"brand\" href=\"/\">LocalHub</a>");
     if (repository.len > 0) {
         try w.writeAll("<span class=\"repo\">");
         try escaped(w, repository);
@@ -50,11 +47,11 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
     }
     try w.writeAll("\n<nav>");
     for ([_]struct { Section, []const u8, []const u8 }{
-        .{ .home, "index.html", "Overview" },
-        .{ .issues, "issues.html", "Issues" },
-        .{ .reviews, "reviews.html", "Reviews" },
+        .{ .home, "/", "Overview" },
+        .{ .issues, "/issues", "Issues" },
+        .{ .reviews, "/reviews", "Reviews" },
     }) |item| {
-        try w.print("<a href=\"{s}{s}\"{s}>{s}</a>", .{ root, item[1], if (item[0] == current) " class=\"current\"" else "", item[2] });
+        try w.print("<a href=\"{s}\"{s}>{s}</a>", .{ item[1], if (item[0] == current) " class=\"current\"" else "", item[2] });
     }
     try w.writeAll("</nav>\n</div></div>\n<main>\n");
 }
@@ -69,7 +66,7 @@ const rusterd_url = "https://cdn.jsdelivr.net/npm/rusterd@latest/rusterd.js";
 /// block it cannot draw keeps its source and gets the reason below it. It
 /// also asks the server every 2 seconds whether .localhub/ changed, and
 /// reloads the page when it did.
-pub fn pageEnd(w: *Io.Writer, root: []const u8) !void {
+pub fn pageEnd(w: *Io.Writer) !void {
     try w.writeAll(
         \\</main>
         \\<script type="module">
@@ -130,11 +127,7 @@ pub fn pageEnd(w: *Io.Writer, root: []const u8) !void {
         \\  let last = null;
         \\  async function poll() {
         \\    try {
-        \\      const res = await fetch("
-    );
-    try w.writeAll(root);
-    try w.writeAll(
-        \\_state", { cache: "no-store" });
+        \\      const res = await fetch("/_state", { cache: "no-store" });
         \\      if (res.ok) {
         \\        const now = await res.text();
         \\        if (last !== null && now !== last) location.reload();
@@ -348,7 +341,7 @@ fn reference(w: *Io.Writer, before: []const u8, text: []const u8, r: refs.Ref, c
     } else {
         const kind = r.kind orelse return false;
         try escaped(w, before);
-        try w.print("<a class=\"ref\" href=\"{s}-{s}.html", .{ @tagName(kind), r.id });
+        try w.print("<a class=\"ref\" href=\"/{s}s/{d}", .{ @tagName(kind), std.fmt.parseInt(u32, r.id, 10) catch 0 });
     }
     try w.writeAll("\">");
     try escaped(w, text);
@@ -366,13 +359,13 @@ fn link(s: []const u8) ?struct { text: []const u8, url: []const u8, len: usize }
     return .{ .text = s[1..close], .url = url, .len = end + 1 };
 }
 
-/// http and https URLs, and links relative to the site such as
-/// "blob/main/src/x.zig#L3" or "issue-002.html". These carry no host or
-/// token, so they keep working when lh serve's address changes. Paths
-/// from the server's root ("/x") and other schemes are refused.
+/// http and https URLs, and paths on the site such as "/issues/2" or
+/// "/blob/main/src/x.zig#L3". These carry no host, so they keep working
+/// when lh serve's address changes. Other schemes, and "//host" which
+/// leaves the site, are refused.
 fn safeUrl(url: []const u8) bool {
     if (std.mem.startsWith(u8, url, "https://") or std.mem.startsWith(u8, url, "http://")) return true;
-    if (url.len == 0 or url[0] == '/' or url[0] == '\\') return false;
+    if (url.len == 0 or url[0] == '\\' or std.mem.startsWith(u8, url, "//") or std.mem.startsWith(u8, url, "/\\")) return false;
     for (url) |c| switch (c) {
         ':' => return false,
         '/', '?', '#' => return true,
@@ -383,12 +376,12 @@ fn safeUrl(url: []const u8) bool {
 
 test safeUrl {
     try std.testing.expect(safeUrl("https://example.com"));
-    try std.testing.expect(safeUrl("blob/main/src/a.zig#L3-L5"));
-    try std.testing.expect(safeUrl("issue-002.html"));
-    try std.testing.expect(safeUrl("blob/x/a:b.txt"));
+    try std.testing.expect(safeUrl("/blob/main/src/a.zig#L3-L5"));
+    try std.testing.expect(safeUrl("/issues/2"));
+    try std.testing.expect(safeUrl("/blob/x/a:b.txt"));
     try std.testing.expect(!safeUrl("javascript:x"));
-    try std.testing.expect(!safeUrl("/abc/index.html"));
     try std.testing.expect(!safeUrl("//evil.example"));
+    try std.testing.expect(!safeUrl("/\\evil.example"));
     try std.testing.expect(!safeUrl(""));
 }
 
@@ -400,7 +393,7 @@ test markdown {
         \\
         \\Line one
         \\line <two> with `a<b` and **bold**
-        \\- item [site](https://example.com) [a.zig:3](blob/main/a.zig#L3)
+        \\- item [site](https://example.com) [a.zig:3](/blob/main/a.zig#L3)
         \\- [bad](javascript:x)
         \\1. first, see issue#2 and review#3@src/a.zig:4-6, not myissue#2 or `issue#2`
         \\
@@ -416,11 +409,11 @@ test markdown {
         \\<p>Line one<br>
         \\line &lt;two&gt; with <code>a&lt;b</code> and <strong>bold</strong></p>
         \\<ul>
-        \\<li>item <a href="https://example.com">site</a> <a href="blob/main/a.zig#L3">a.zig:3</a></li>
+        \\<li>item <a href="https://example.com">site</a> <a href="/blob/main/a.zig#L3">a.zig:3</a></li>
         \\<li>[bad](javascript:x)</li>
         \\</ul>
         \\<ol>
-        \\<li>first, see <a class="ref" href="issue-002.html">issue#2</a> and <a class="ref" href="blob/feature/x/src/a.zig#L4-L6">review#3@src/a.zig:4-6</a>, not myissue#2 or <code>issue#2</code></li>
+        \\<li>first, see <a class="ref" href="/issues/2">issue#2</a> and <a class="ref" href="/blob/feature/x/src/a.zig#L4-L6">review#3@src/a.zig:4-6</a>, not myissue#2 or <code>issue#2</code></li>
         \\</ol>
         \\<pre><code>&lt;raw&gt;
         \\</code></pre>

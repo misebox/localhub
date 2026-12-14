@@ -7,8 +7,8 @@
 //!                                review the text is in
 //!
 //! Parts left out come from where the reference is written. In lh serve a
-//! file reference links to "blob/<branch>/<path>#L10-L20", relative to the
-//! site, so the link holds no host or token.
+//! file reference links to "/blob/<branch>/<path>#L10-L20", a path on the
+//! site without the host.
 
 const std = @import("std");
 const Io = std.Io;
@@ -125,9 +125,9 @@ fn lines(s: []const u8) ?[2]u32 {
     return .{ first, last };
 }
 
-/// "blob/<branch>/<path>#L10-L20", percent-encoded.
+/// "/blob/<branch>/<path>#L10-L20", percent-encoded.
 pub fn writeBlobHref(w: *Io.Writer, branch: []const u8, path: []const u8, first: u32, last: u32) !void {
-    try w.writeAll("blob/");
+    try w.writeAll("/blob/");
     try writeEncoded(w, branch);
     try w.writeAll("/");
     try writeEncoded(w, path);
@@ -213,7 +213,7 @@ test writeBlobHref {
     var buf: [128]u8 = undefined;
     var w: Io.Writer = .fixed(&buf);
     try writeBlobHref(&w, "feature/x", "docs/a b&c.md", 3, 5);
-    try std.testing.expectEqualStrings("blob/feature/x/docs/a%20b%26c.md#L3-L5", w.buffered());
+    try std.testing.expectEqualStrings("/blob/feature/x/docs/a%20b%26c.md#L3-L5", w.buffered());
 }
 
 test decode {

@@ -1,9 +1,12 @@
 //! `lh serve`: show the issues and reviews in the browser, always current.
 //!
-//! Listens on 127.0.0.1 only. Every URL starts with a random token kept in
-//! .localhub/tmp/serve, so other programs and web pages cannot read the
-//! pages without it. One request is handled at a time, and each connection
-//! is closed after its response.
+//! Listens on 127.0.0.1 only, and answers only requests whose Host is
+//! 127.0.0.1 or localhost with its port, which keeps out web pages that
+//! point their own host name at 127.0.0.1. Pages need a cookie holding a
+//! random token, kept in .localhub/tmp/serve, so other users of the machine
+//! cannot read them; "/auth/<token>" sets it. `--no-auth` drops the token.
+//! One request is handled at a time, and each connection is closed after
+//! its response.
 
 const std = @import("std");
 const Io = std.Io;
@@ -13,23 +16,29 @@ const html = @import("../lib/html.zig");
 const web = @import("web.zig");
 
 pub const usage =
-    \\Usage: lh serve [--port <n>] [--no-open]
+    \\Usage: lh serve [--port <n>] [--no-open] [--no-auth]
     \\
     \\Show the issues and reviews in the browser. Pages are built from .localhub/
     \\on every request and reload by themselves when it changes. Stop with Ctrl-C.
     \\
-    \\Only this machine can connect (127.0.0.1), and every URL carries a random
-    \\token. While it runs, `--web` on status, issue list/show and review
+    \\Pages: /, /issues, /issues/<n>, /reviews, /reviews/<n>,
+    \\/blob/<branch>/<path> (a file on a branch).
+    \\
+    \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
+    \\with a random token; pages need it, so other users of the machine cannot
+    \\read them. While it runs, `--web` on status, issue list/show and review
     \\list/show opens their page here.
     \\
     \\  --port <n>  Port to listen on (default: the last one used, else a free one)
     \\  --no-open   Do not open the browser
+    \\  --no-auth   Ask for no token: any user of this machine can read the pages
     \\
 ;
 
 pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     var port_arg: ?u16 = null;
     var no_open = false;
+    var auth = true;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--port")) {
@@ -38,8 +47,10 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
             port_arg = std.fmt.parseInt(u16, args[i], 10) catch cli.fail(io, "invalid port: {s}", .{args[i]});
         } else if (std.mem.eql(u8, args[i], "--no-open")) {
             no_open = true;
+        } else if (std.mem.eql(u8, args[i], "--no-auth")) {
+            auth = false;
         } else {
-            cli.fail(io, "unknown argument: {s} (usage: lh serve [--port <n>] [--no-open])", .{args[i]});
+            cli.fail(io, "unknown argument: {s} (usage: lh serve [--port <n>] [--no-open] [--no-auth])", .{args[i]});
         }
     }
 
@@ -49,21 +60,22 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
 
     const previous = try web.readState(arena, io);
     if (previous) |p| {
-        if (web.isServing(arena, io, p)) {
-            cli.fail(io, "lh serve is already running: http://127.0.0.1:{d}/{s}/", .{ p.port, p.token });
+        if (web.isServing(io, p)) {
+            cli.fail(io, "lh serve is already running: {s}", .{try p.url(arena, "/")});
         }
     }
     const token = if (previous) |p| p.token else try newToken(arena, io);
 
     var server = try listen(io, port_arg, if (previous) |p| p.port else null);
     defer server.deinit(io);
-    const port = server.socket.address.getPort();
+    const state: web.State = .{ .port = server.socket.address.getPort(), .token = token, .auth = auth };
 
     try Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(web.state_path) orelse ".");
-    try files.writeAtomic(io, web.state_path, try std.fmt.allocPrint(arena, "{d} {s}\n", .{ port, token }));
+    try files.writeAtomic(io, web.state_path, try std.fmt.allocPrint(arena, "{d} {s} {s}\n", .{ state.port, token, if (auth) "auth" else "open" }));
 
-    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/{s}/", .{ port, token });
+    const url = try state.url(arena, "/");
     try cli.print(io, "Serving {s}  (Ctrl-C to stop)\n", .{url});
+    if (!auth) cli.warn(io, "--no-auth: every user of this machine can read these pages", .{});
     if (!no_open and !html.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
 
     while (true) {
@@ -72,7 +84,7 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
             else => continue,
         };
         defer conn.close(io);
-        handle(gpa, io, conn, token) catch {};
+        handle(gpa, io, conn, state) catch {};
     }
 }
 
@@ -97,7 +109,7 @@ fn newToken(arena: std.mem.Allocator, io: Io) ![]const u8 {
     return std.fmt.allocPrint(arena, "{x}", .{&bytes});
 }
 
-fn handle(gpa: std.mem.Allocator, io: Io, conn: Io.net.Stream, token: []const u8) !void {
+fn handle(gpa: std.mem.Allocator, io: Io, conn: Io.net.Stream, state: web.State) !void {
     var rbuf: [16 * 1024]u8 = undefined;
     var wbuf: [16 * 1024]u8 = undefined;
     var reader = conn.reader(io, &rbuf);
@@ -105,70 +117,172 @@ fn handle(gpa: std.mem.Allocator, io: Io, conn: Io.net.Stream, token: []const u8
     var server = std.http.Server.init(&reader.interface, &writer.interface);
     var request = try server.receiveHead();
 
+    var host: []const u8 = "";
+    var cookie: []const u8 = "";
+    var headers = request.iterateHeaders();
+    while (headers.next()) |h| {
+        if (std.ascii.eqlIgnoreCase(h.name, "host")) host = h.value;
+        if (std.ascii.eqlIgnoreCase(h.name, "cookie")) cookie = h.value;
+    }
+
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const reply = try respond(arena, io, request.head.method, request.head.target, token);
-    try request.respond(reply.body, .{
-        .status = reply.status,
-        .keep_alive = false,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = reply.content_type },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-            // Links in issues go to other sites; do not give them the token.
-            .{ .name = "referrer-policy", .value = "no-referrer" },
-        },
+    const reply = try respond(arena, io, .{ .method = request.head.method, .target = request.head.target, .host = host, .cookie = cookie }, state);
+    var extra: std.ArrayList(std.http.Header) = .empty;
+    try extra.appendSlice(arena, &.{
+        .{ .name = "content-type", .value = reply.content_type },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "x-content-type-options", .value = "nosniff" },
+        // Links in issues go to other sites; tell them nothing.
+        .{ .name = "referrer-policy", .value = "no-referrer" },
     });
+    if (reply.location) |l| try extra.append(arena, .{ .name = "location", .value = l });
+    if (reply.set_cookie) |c| try extra.append(arena, .{ .name = "set-cookie", .value = c });
+    try request.respond(reply.body, .{ .status = reply.status, .keep_alive = false, .extra_headers = extra.items });
 }
+
+const Request = struct {
+    method: std.http.Method,
+    /// "/issues/3?x"
+    target: []const u8,
+    host: []const u8,
+    cookie: []const u8,
+};
 
 const Reply = struct {
     status: std.http.Status,
     content_type: []const u8 = "text/html; charset=utf-8",
     body: []const u8,
+    location: ?[]const u8 = null,
+    set_cookie: ?[]const u8 = null,
 };
 
-/// The response for `target` ("/<token>/issue-001.html?x").
-fn respond(arena: std.mem.Allocator, io: Io, method: std.http.Method, target: []const u8, token: []const u8) !Reply {
-    const plain = "text/plain; charset=utf-8";
-    if (method != .GET and method != .HEAD) return .{ .status = .method_not_allowed, .content_type = plain, .body = "Method not allowed\n" };
+const plain = "text/plain; charset=utf-8";
 
-    const path = target[0 .. std.mem.findScalar(u8, target, '?') orelse target.len];
-    const name = pageOf(path, token) orelse return .{ .status = .not_found, .content_type = plain, .body = "Not found\n" };
+fn respond(arena: std.mem.Allocator, io: Io, req: Request, state: web.State) !Reply {
+    if (req.method != .GET and req.method != .HEAD) return .{ .status = .method_not_allowed, .content_type = plain, .body = "Method not allowed\n" };
+    if (!hostAllowed(req.host, state.port)) return .{ .status = .forbidden, .content_type = plain, .body = "Forbidden: open lh serve at 127.0.0.1 or localhost\n" };
 
-    if (std.mem.eql(u8, name, "_state")) {
+    const q = std.mem.findScalar(u8, req.target, '?');
+    const path = req.target[0 .. q orelse req.target.len];
+    const query = if (q) |i| req.target[i + 1 ..] else "";
+
+    // "/auth/<token>?next=/issues/3": set the cookie and go to the page.
+    if (std.mem.startsWith(u8, path, "/auth/")) {
+        if (state.auth and !sameBytes(path["/auth/".len..], state.token)) return notFound();
+        const next = queryValue(query, "next") orelse "/";
+        if (!localPath(next)) return notFound();
+        var name_buf: [16]u8 = undefined;
+        return .{
+            .status = .see_other,
+            .content_type = plain,
+            .body = "",
+            .location = next,
+            .set_cookie = if (state.auth) try std.fmt.allocPrint(arena, "{s}={s}; Path=/; HttpOnly; SameSite=Strict", .{ state.cookieName(&name_buf), state.token }) else null,
+        };
+    }
+    if (state.auth and !hasToken(req.cookie, state)) {
+        return .{ .status = .unauthorized, .body = "<!DOCTYPE html><meta charset=\"utf-8\"><title>LocalHub</title><p>Open the URL that <code>lh serve</code> printed, or run <code>lh status --web</code>.</p>\n" };
+    }
+    if (std.mem.eql(u8, path, "/_state")) {
         return .{ .status = .ok, .content_type = plain, .body = try web.fingerprint(arena, io) };
     }
-    const body = web.render(arena, io, name) catch |err|
+    const body = web.render(arena, io, path) catch |err|
         return .{ .status = .internal_server_error, .content_type = plain, .body = try std.fmt.allocPrint(arena, "lh could not build this page: {s}\n", .{@errorName(err)}) };
-    return if (body) |b|
-        .{ .status = .ok, .body = b }
-    else
-        .{ .status = .not_found, .body = "<!DOCTYPE html><meta charset=\"utf-8\"><title>Not found</title><p>Not found. <a href=\"index.html\">LocalHub overview</a></p>\n" };
+    return if (body) |b| .{ .status = .ok, .body = b } else notFound();
 }
 
-/// "/<token>/issues.html" -> "issues.html"; "/<token>/" -> "". Null if the
-/// token is missing or wrong. Only file pages ("blob/...") are below the top.
-fn pageOf(path: []const u8, token: []const u8) ?[]const u8 {
-    if (path.len < token.len + 2 or path[0] != '/') return null;
-    // Compare every byte, so the time taken does not tell how much matched.
+fn notFound() Reply {
+    return .{ .status = .not_found, .body = "<!DOCTYPE html><meta charset=\"utf-8\"><title>Not found</title><p>Not found. <a href=\"/\">LocalHub overview</a></p>\n" };
+}
+
+/// "127.0.0.1:<port>" or "localhost:<port>".
+fn hostAllowed(host: []const u8, port: u16) bool {
+    const colon = std.mem.findScalarLast(u8, host, ':') orelse return false;
+    const name = host[0..colon];
+    if (!std.mem.eql(u8, name, "127.0.0.1") and !std.ascii.eqlIgnoreCase(name, "localhost")) return false;
+    return (std.fmt.parseInt(u16, host[colon + 1 ..], 10) catch return false) == port;
+}
+
+/// Whether the Cookie header holds lh_<port>=<token>.
+fn hasToken(cookie: []const u8, state: web.State) bool {
+    var name_buf: [16]u8 = undefined;
+    const name = state.cookieName(&name_buf);
+    var it = std.mem.splitScalar(u8, cookie, ';');
+    while (it.next()) |raw| {
+        const pair = std.mem.trim(u8, raw, " ");
+        if (pair.len > name.len and std.mem.startsWith(u8, pair, name) and pair[name.len] == '=') {
+            if (sameBytes(pair[name.len + 1 ..], state.token)) return true;
+        }
+    }
+    return false;
+}
+
+/// Compare every byte, so the time taken does not tell how much matched.
+fn sameBytes(a: []const u8, b: []const u8) bool {
+    if (a.len != b.len) return false;
     var diff: u8 = 0;
-    for (path[1 .. 1 + token.len], token) |a, b| diff |= a ^ b;
-    if (diff != 0) return null;
-    if (path[1 + token.len] != '/') return null;
-    const name = path[token.len + 2 ..];
-    if (std.mem.findScalar(u8, name, '/') != null and !std.mem.startsWith(u8, name, "blob/")) return null;
-    return name;
+    for (a, b) |x, y| diff |= x ^ y;
+    return diff == 0;
 }
 
-test pageOf {
-    try std.testing.expectEqualStrings("issues.html", pageOf("/abc/issues.html", "abc") orelse "x");
-    try std.testing.expectEqualStrings("", pageOf("/abc/", "abc") orelse "x");
-    try std.testing.expect(pageOf("/abd/issues.html", "abc") == null);
-    try std.testing.expect(pageOf("/abc", "abc") == null);
-    try std.testing.expect(pageOf("/abc/../x", "abc") == null);
-    try std.testing.expect(pageOf("/issues.html", "abc") == null);
-    try std.testing.expectEqualStrings("blob/main/a.zig", pageOf("/abc/blob/main/a.zig", "abc") orelse "x");
-    try std.testing.expect(pageOf("/abc/x/a.zig", "abc") == null);
+/// The value of `key` in "a=1&next=/x", as written.
+fn queryValue(query: []const u8, key: []const u8) ?[]const u8 {
+    var it = std.mem.splitScalar(u8, query, '&');
+    while (it.next()) |pair| {
+        if (pair.len > key.len and std.mem.startsWith(u8, pair, key) and pair[key.len] == '=') return pair[key.len + 1 ..];
+    }
+    return null;
+}
+
+/// A path on this site to redirect to: not "//host", nothing to break the header.
+fn localPath(p: []const u8) bool {
+    if (p.len == 0 or p[0] != '/' or std.mem.startsWith(u8, p, "//")) return false;
+    for (p) |c| {
+        if (c == '\\' or c <= ' ' or c == 0x7f) return false;
+    }
+    return true;
+}
+
+test respond {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+    const state: web.State = .{ .port = 4000, .token = "abc", .auth = true };
+    const host = "127.0.0.1:4000";
+
+    const login = try respond(arena, io, .{ .method = .GET, .target = "/auth/abc?next=/issues/3", .host = host, .cookie = "" }, state);
+    try std.testing.expectEqual(std.http.Status.see_other, login.status);
+    try std.testing.expectEqualStrings("/issues/3", login.location orelse "");
+    try std.testing.expectEqualStrings("lh_4000=abc; Path=/; HttpOnly; SameSite=Strict", login.set_cookie orelse "");
+
+    const bad = try respond(arena, io, .{ .method = .GET, .target = "/auth/abd", .host = host, .cookie = "" }, state);
+    try std.testing.expectEqual(std.http.Status.not_found, bad.status);
+    const away = try respond(arena, io, .{ .method = .GET, .target = "/auth/abc?next=//evil.example", .host = host, .cookie = "" }, state);
+    try std.testing.expectEqual(std.http.Status.not_found, away.status);
+    const no_cookie = try respond(arena, io, .{ .method = .GET, .target = "/_state", .host = host, .cookie = "x=1" }, state);
+    try std.testing.expectEqual(std.http.Status.unauthorized, no_cookie.status);
+    const other_port = try respond(arena, io, .{ .method = .GET, .target = "/_state", .host = host, .cookie = "lh_4001=abc" }, state);
+    try std.testing.expectEqual(std.http.Status.unauthorized, other_port.status);
+    const rebound = try respond(arena, io, .{ .method = .GET, .target = "/_state", .host = "evil.example:4000", .cookie = "lh_4000=abc" }, state);
+    try std.testing.expectEqual(std.http.Status.forbidden, rebound.status);
+    const post = try respond(arena, io, .{ .method = .POST, .target = "/", .host = host, .cookie = "" }, state);
+    try std.testing.expectEqual(std.http.Status.method_not_allowed, post.status);
+
+    // Without auth no token is asked for, and /auth/ still leads to the page.
+    const open: web.State = .{ .port = 4000, .token = "abc", .auth = false };
+    const any = try respond(arena, io, .{ .method = .GET, .target = "/auth/old?next=/issues", .host = "localhost:4000", .cookie = "" }, open);
+    try std.testing.expectEqual(std.http.Status.see_other, any.status);
+    try std.testing.expect(any.set_cookie == null);
+}
+
+test hostAllowed {
+    try std.testing.expect(hostAllowed("127.0.0.1:4000", 4000));
+    try std.testing.expect(hostAllowed("LocalHost:4000", 4000));
+    try std.testing.expect(!hostAllowed("127.0.0.1:4001", 4000));
+    try std.testing.expect(!hostAllowed("127.0.0.1", 4000));
+    try std.testing.expect(!hostAllowed("evil.example:4000", 4000));
 }

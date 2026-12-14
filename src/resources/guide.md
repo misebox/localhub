@@ -117,16 +117,21 @@ To read issues and reviews in a browser, run in a terminal of its own:
 - It opens the overview. Pages are built from `.localhub/` when they are
   requested, and an open page reloads by itself within 2 seconds when an
   issue or review changes.
-- Only this machine can connect (127.0.0.1), and every URL carries a
-  random token. Nothing is sent anywhere.
+- The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`
+  and `/blob/<branch>/<path>` for a file.
+- Only this machine can connect (127.0.0.1). The URL lh serve prints
+  passes a random token once and the browser keeps it in a cookie;
+  without it the pages show nothing, so other users of the machine cannot
+  read them. `lh serve --no-auth` asks for no token, for a machine only
+  you use. Nothing is sent anywhere.
 - ```` ```mermaid ```` and ```` ```erd ```` blocks are drawn as diagrams, with
   mermaid and rusterd loaded from jsDelivr only on pages that have such
   a block. Without a connection the block shows its source.
 - While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
   `lh review list` and `lh review show` opens that page. `--no-open`
   prints the URL instead, for example over SSH.
-- The URL stays the same after a restart while the port is free, so open
-  pages keep working. `--port <n>` chooses the port.
+- After a restart the port and token stay the same while the port is
+  free, so open pages keep working. `--port <n>` chooses the port.
 
 ## work: work on an issue
 

@@ -301,7 +301,7 @@ ng "$lh" review show 1 --web --no-open
 has "lh serve is not running"
 ng "$lh" status --no-open
 start_serve() {
-    "$lh" serve --no-open >"$work/serve.log" 2>&1 &
+    "$lh" serve --no-open "$@" >"$work/serve.log" 2>&1 &
     serve_pid=$!
     for _ in $(seq 50); do
         "$lh" status --web --no-open >/dev/null 2>&1 && return 0
@@ -314,47 +314,75 @@ ok "$lh" status --web --no-open
 has "http://127.0.0.1:"
 ng "$lh" serve --no-open
 has "already running"
-# Fetch a page of the running server into $out.
+# Fetch a path of the running server into $out: get <path> [<cookie> [<host>]].
+# The cookie is the server's token unless given ("" for none).
 get() {
     local port token
-    read -r port token <.localhub/tmp/serve
+    read -r port token _ <.localhub/tmp/serve
+    local cookie="${2-lh_$port=$token}"
     exec 3<>"/dev/tcp/127.0.0.1/$port" || fail "cannot connect to lh serve"
-    printf 'GET /%s/%s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' "${2:-$token}" "$1" >&3
+    printf 'GET %s HTTP/1.1\r\nHost: %s\r\nCookie: %s\r\nConnection: close\r\n\r\n' "$1" "${3:-127.0.0.1:$port}" "$cookie" >&3
     cat <&3 >"$out"
     exec 3<&-
     passed=$((passed + 1))
 }
-get review-001.html
+read -r port token _ <.localhub/tmp/serve
+get /reviews/1
 has "HTTP/1.1 200"
 has "referrer-policy: no-referrer"
 has "&lt;b&gt;check&lt;/b&gt; this"
 has '<details id="f0" class="file" open>'
-has '<a class="brand" href="index.html">LocalHub</a>'
-has 'fetch("_state"'
-get reviews.html
-has 'href="review-001.html"'
-get issue-001.html
+has '<a class="brand" href="/">LocalHub</a>'
+has 'fetch("/_state"'
+get /reviews
+has 'href="/reviews/1"'
+get /issues/001
 has "Add login page"
-get issues.html
-has 'href="issue-001.html"'
-get ""
+get /issues/
+has 'href="/issues/1"'
+get /
 has "<h1>Overview</h1>"
-get issue-999.html
+get /issues/999
 has "HTTP/1.1 404"
-get index.html wrong-token
+# Without the token's cookie, nothing is shown.
+get / ""
+has "HTTP/1.1 401"
+lacks "Overview"
+get / "lh_$port=wrong"
+has "HTTP/1.1 401"
+# A page whose host name points at 127.0.0.1 is refused.
+get / "lh_$port=$token" "evil.example:$port"
+has "HTTP/1.1 403"
+# /auth/<token> sets the cookie and goes on to the page.
+get "/auth/$token?next=/issues/1" ""
+has "HTTP/1.1 303"
+has "location: /issues/1"
+has "set-cookie: lh_$port=$token; Path=/; HttpOnly; SameSite=Strict"
+get "/auth/wrong?next=/issues/1" ""
+has "HTTP/1.1 404"
+get "/auth/$token?next=//evil.example" ""
 has "HTTP/1.1 404"
 # The state changes when an issue does, so open pages reload.
-get _state
+get /_state
 before=$(tail -n 1 "$out")
 ok "$lh" issue comment 1 "seen in the browser"
-get _state
+get /_state
 [ "$(tail -n 1 "$out")" != "$before" ] || fail "_state did not change after an issue changed"
-get issue-001.html
+get /issues/1
 has "seen in the browser"
 ok "$lh" issue show 1 --web --no-open
-has "/issue-001.html"
+has "/auth/$token?next=/issues/1"
 ok "$lh" review list --web --no-open
-has "/reviews.html"
+has "?next=/reviews"
+stop_serve
+# --no-auth asks for no token.
+start_serve --no-auth
+grep -q "every user of this machine" "$work/serve.log" || fail "--no-auth did not warn"
+get /issues/1 ""
+has "HTTP/1.1 200"
+ok "$lh" issue show 1 --web --no-open
+has "http://127.0.0.1:$port/issues/1"
+lacks "auth"
 stop_serve
 ng "$lh" status --web --no-open
 git status --porcelain >"$out"
@@ -403,11 +431,11 @@ ok "$lh" issue show 1 --full
 has "### auto"
 lacks "Reviews:"
 start_serve
-get issue-001.html
-has 'href="review-001.html"'
+get /issues/1
+has 'href="/reviews/1"'
 has "Files edited by Claude Code"
-get review-001.html
-has 'href="issue-001.html"'
+get /reviews/1
+has 'href="/issues/1"'
 stop_serve
 git stash -q
 
@@ -587,22 +615,21 @@ has "comment 1:"
 contains ../../.localhub/reviews/done/005/info "issue: 007"
 cd ../.. || exit 1
 start_serve
-get issue-007.html
+get /issues/7
 has "<h2>Activity</h2>"
-has '<a class="ref" href="review-003.html">review#3</a>'
+has '<a class="ref" href="/reviews/3">review#3</a>'
 # issue#8 has no branch: its file reference uses the base branch.
-has 'href="blob/main/a.txt">issue#8@a.txt</a>'
-has 'href="blob/feature/changelog/a.txt#L1">@a.txt:1</a>'
-get blob/feature/changelog/a.txt
+has 'href="/blob/main/a.txt">issue#8@a.txt</a>'
+has 'href="/blob/feature/changelog/a.txt#L1">@a.txt:1</a>'
+get /blob/feature/changelog/a.txt
 has "HTTP/1.1 200"
 has '<tr id="L1">'
 has '"@feature/changelog:a.txt"'
-has 'href="../../../index.html"'
-get blob/feature/nope/a.txt
+get /blob/feature/nope/a.txt
 has "HTTP/1.1 404"
-get blob/feature/changelog/../a.txt
+get /blob/feature/changelog/../a.txt
 has "HTTP/1.1 404"
-get blob/a.txt
+get /blob/a.txt
 has "HTTP/1.1 404"
 stop_serve
 git worktree remove --force .lh-worktrees/changelog

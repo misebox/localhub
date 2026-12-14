@@ -108,7 +108,7 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
-lh serve [--port <n>] [--no-open]  Issues and reviews in the browser, always current (127.0.0.1 only)
+lh serve [--port <n>] [--no-open] [--no-auth]   Issues and reviews in the browser, always current: /, /issues/3, /reviews/2, /blob/<branch>/<path> (127.0.0.1 only; a token cookie unless --no-auth)
 
 --web (on status, issue list/show, review list/show) opens that page in the running `lh serve`;
 --no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,

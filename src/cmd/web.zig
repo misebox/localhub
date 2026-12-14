@@ -17,8 +17,8 @@ const issue_cmd = @import("issue.zig");
 const view = @import("review_view.zig");
 
 const lh = paths.localhub_dir;
-/// "<port> <token>\n" of the last `lh serve`. The token is kept, so open
-/// pages keep working after a restart on the same port.
+/// "<port> <token> <auth|open>\n" of the last `lh serve`. The token is
+/// kept, so the browser's cookie stays good after a restart on the same port.
 pub const state_path = lh ++ "/tmp/serve";
 const active_dir = lh ++ "/reviews/active";
 const done_dir = lh ++ "/reviews/done";
@@ -55,25 +55,45 @@ pub fn takeOptions(allocator: std.mem.Allocator, io: Io, args: []const [:0]const
     return .{ .options = options, .rest = try rest.toOwnedSlice(allocator) };
 }
 
-pub const State = struct { port: u16, token: []const u8 };
+pub const State = struct {
+    port: u16,
+    token: []const u8,
+    /// False with `lh serve --no-auth`: no token is asked for.
+    auth: bool,
 
-/// The last `lh serve`'s port and token, or null.
+    /// The cookie that carries the token. Browsers share cookies between
+    /// the ports of a host, so its name holds the port.
+    pub fn cookieName(self: State, buf: []u8) []const u8 {
+        return std.fmt.bufPrint(buf, "lh_{d}", .{self.port}) catch unreachable; // "lh_65535" fits
+    }
+
+    /// The URL that opens `path` ("/issues/3"): through /auth/<token>,
+    /// which sets the cookie, unless the server asks for no token.
+    pub fn url(self: State, arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+        if (!self.auth) return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}{s}", .{ self.port, path });
+        if (std.mem.eql(u8, path, "/")) return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/auth/{s}", .{ self.port, self.token });
+        return std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/auth/{s}?next={s}", .{ self.port, self.token, path });
+    }
+};
+
+/// The last `lh serve`'s port, token and mode, or null.
 pub fn readState(arena: std.mem.Allocator, io: Io) !?State {
     const text = try files.readOptional(io, arena, state_path, 256) orelse return null;
     var it = std.mem.tokenizeAny(u8, text, " \n");
     const port = std.fmt.parseInt(u16, it.next() orelse return null, 10) catch return null;
     const token = it.next() orelse return null;
     if (token.len == 0) return null;
-    return .{ .port = port, .token = token };
+    return .{ .port = port, .token = token, .auth = !std.mem.eql(u8, it.next() orelse "auth", "open") };
 }
 
-pub fn pageName(arena: std.mem.Allocator, target: Target) ![]const u8 {
+/// "/", "/issues", "/issues/3", "/reviews", "/reviews/2".
+pub fn pagePath(arena: std.mem.Allocator, target: Target) ![]const u8 {
     return switch (target) {
-        .home => "index.html",
-        .issues => "issues.html",
-        .reviews => "reviews.html",
-        .issue => |id| try std.fmt.allocPrint(arena, "issue-{s}.html", .{id}),
-        .review => |id| try std.fmt.allocPrint(arena, "review-{s}.html", .{id}),
+        .home => "/",
+        .issues => "/issues",
+        .reviews => "/reviews",
+        .issue => |id| try std.fmt.allocPrint(arena, "/issues/{d}", .{idNumber(id)}),
+        .review => |id| try std.fmt.allocPrint(arena, "/reviews/{d}", .{idNumber(id)}),
     };
 }
 
@@ -85,37 +105,38 @@ pub fn open(gpa: std.mem.Allocator, io: Io, target: Target, no_open: bool) !void
 
     const state = try readState(arena, io) orelse
         cli.fail(io, "lh serve is not running; start it in another terminal with `lh serve`", .{});
-    if (!isServing(arena, io, state)) {
+    if (!isServing(io, state)) {
         cli.fail(io, "lh serve is not running; start it in another terminal with `lh serve`", .{});
     }
-    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/{s}/{s}", .{ state.port, state.token, try pageName(arena, target) });
+    const url = try state.url(arena, try pagePath(arena, target));
     try cli.print(io, "{s}\n", .{url});
     if (no_open) return;
     if (!html.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
 }
 
-/// Whether this project's `lh serve` answers on the state's port.
-pub fn isServing(arena: std.mem.Allocator, io: Io, state: State) bool {
+/// Whether this project's `lh serve` answers on the state's port. Only
+/// this project's server accepts its token.
+pub fn isServing(io: Io, state: State) bool {
     const address: Io.net.IpAddress = .{ .ip4 = .loopback(state.port) };
     const stream = address.connect(io, .{ .mode = .stream }) catch return false;
     defer stream.close(io);
-    var wbuf: [256]u8 = undefined;
+    var wbuf: [512]u8 = undefined;
     var sw = stream.writer(io, &wbuf);
-    sw.interface.print("GET /{s}/_state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", .{state.token}) catch return false;
+    var name_buf: [16]u8 = undefined;
+    sw.interface.print("GET /_state HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nCookie: {s}={s}\r\nConnection: close\r\n\r\n", .{ state.port, state.cookieName(&name_buf), state.token }) catch return false;
     sw.interface.flush() catch return false;
     var rbuf: [256]u8 = undefined;
     var sr = stream.reader(io, &rbuf);
     const line = sr.interface.takeDelimiterExclusive('\n') catch return false;
-    _ = arena;
     return std.mem.startsWith(u8, line, "HTTP/1.1 200") or std.mem.startsWith(u8, line, "HTTP/1.0 200");
 }
 
-/// The page at `name` ("index.html", "issue-001.html", ...), or null if
-/// there is none. Built from .localhub/ now.
-pub fn render(arena: std.mem.Allocator, io: Io, name: []const u8) !?[]const u8 {
+/// The page at `path` ("/", "/issues/3", "/blob/main/a.zig", ...), or null
+/// if there is none. Built from .localhub/ now.
+pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8) !?[]const u8 {
     // Freed with the arena.
     const cfg = try config_mod.read(arena, io, config_mod.path);
-    if (std.mem.startsWith(u8, name, "blob/")) return renderBlob(arena, io, cfg.repository_name, name);
+    if (std.mem.startsWith(u8, path, "/blob/")) return renderBlob(arena, io, cfg.repository_name, path["/blob/".len..]);
     const site: Site = .{
         .io = io,
         .repository = cfg.repository_name,
@@ -125,29 +146,31 @@ pub fn render(arena: std.mem.Allocator, io: Io, name: []const u8) !?[]const u8 {
         .reviews = try loadReviews(arena, io),
     };
 
-    if (name.len == 0 or std.mem.eql(u8, name, "index.html")) return try page(arena, io, "Overview", site, .home, writeHome);
-    if (std.mem.eql(u8, name, "issues.html")) return try page(arena, io, "Issues", site, .issues, writeIssueList);
-    if (std.mem.eql(u8, name, "reviews.html")) return try page(arena, io, "Reviews", site, .reviews, writeReviewList);
-    if (idIn(name, "issue-")) |id| {
+    // "/issues/" is "/issues".
+    const p = if (path.len > 1) std.mem.trimEnd(u8, path, "/") else path;
+    if (std.mem.eql(u8, p, "/")) return try page(arena, io, "Overview", site, .home, writeHome);
+    if (std.mem.eql(u8, p, "/issues")) return try page(arena, io, "Issues", site, .issues, writeIssueList);
+    if (std.mem.eql(u8, p, "/reviews")) return try page(arena, io, "Reviews", site, .reviews, writeReviewList);
+    if (idIn(p, "/issues/")) |n| {
         for (site.issues) |i| {
-            if (std.mem.eql(u8, i.id, id)) return try one(arena, site, .issues, i, writeIssuePage);
+            if (idNumber(i.id) == n) return try one(arena, site, .issues, i, writeIssuePage);
         }
     }
-    if (idIn(name, "review-")) |id| {
+    if (idIn(p, "/reviews/")) |n| {
         for (site.reviews) |r| {
-            if (std.mem.eql(u8, r.id, id)) return try one(arena, site, .reviews, r, writeReviewPage);
+            if (idNumber(r.id) == n) return try one(arena, site, .reviews, r, writeReviewPage);
         }
     }
     return null;
 }
 
-/// "issue-001.html" -> "001" for prefix "issue-".
-fn idIn(name: []const u8, prefix: []const u8) ?[]const u8 {
-    if (!std.mem.startsWith(u8, name, prefix) or !std.mem.endsWith(u8, name, ".html")) return null;
-    const id = name[prefix.len .. name.len - ".html".len];
+/// "/issues/3" -> 3 for prefix "/issues/".
+fn idIn(path: []const u8, prefix: []const u8) ?u32 {
+    if (!std.mem.startsWith(u8, path, prefix)) return null;
+    const id = path[prefix.len..];
     if (id.len == 0) return null;
     for (id) |c| if (!std.ascii.isDigit(c)) return null;
-    return id;
+    return std.fmt.parseInt(u32, id, 10) catch null;
 }
 
 /// A value that changes when an issue, review or the config changes: the
@@ -308,9 +331,9 @@ fn idNumber(id: []const u8) u32 {
 fn page(arena: std.mem.Allocator, io: Io, title: []const u8, site: Site, section: html.Section, body: fn (*Io.Writer, std.mem.Allocator, Io, Site) anyerror!void) ![]const u8 {
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
-    try html.pageStart(w, title, site.repository, section, "");
+    try html.pageStart(w, title, site.repository, section);
     try body(w, arena, io, site);
-    try html.pageEnd(w, "");
+    try html.pageEnd(w);
     return aw.written();
 }
 
@@ -318,9 +341,9 @@ fn one(arena: std.mem.Allocator, site: Site, section: html.Section, item: anytyp
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     const title = try std.fmt.allocPrint(arena, "{s} #{s}", .{ if (section == .issues) "Issue" else "Review", item.id });
-    try html.pageStart(w, title, site.repository, section, "");
+    try html.pageStart(w, title, site.repository, section);
     try body(w, arena, site, item);
-    try html.pageEnd(w, "");
+    try html.pageEnd(w);
     return aw.written();
 }
 
@@ -340,14 +363,14 @@ fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void 
         for (site.issues) |i| {
             if (std.mem.eql(u8, i.status, status)) n += 1;
         }
-        try w.print("<a class=\"stat\" href=\"issues.html#{s}\"><b>{d}</b>{s} issues</a>\n", .{ status, n, status });
+        try w.print("<a class=\"stat\" href=\"/issues#{s}\"><b>{d}</b>{s} issues</a>\n", .{ status, n, status });
     }
     var active: usize = 0;
     for (site.reviews) |r| {
         if (!r.done) active += 1;
     }
-    try w.print("<a class=\"stat\" href=\"reviews.html\"><b>{d}</b>active reviews</a>\n", .{active});
-    try w.print("<a class=\"stat\" href=\"reviews.html\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
+    try w.print("<a class=\"stat\" href=\"/reviews\"><b>{d}</b>active reviews</a>\n", .{active});
+    try w.print("<a class=\"stat\" href=\"/reviews\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
     try w.writeAll("</div>\n");
 
     try w.writeAll("<h2>Open and blocked issues</h2>\n");
@@ -385,7 +408,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
             if (std.mem.eql(u8, i.status, s)) break true;
         } else false;
         if (!shown) continue;
-        try w.print("<tr><td><a href=\"issue-{s}.html\">#{s}</a></td><td><a href=\"issue-{s}.html\">", .{ i.id, i.id, i.id });
+        try w.print("<tr><td><a href=\"/issues/{d}\">#{s}</a></td><td><a href=\"/issues/{d}\">", .{ idNumber(i.id), i.id, idNumber(i.id) });
         try html.escaped(w, i.title);
         try w.writeAll("</a>");
         if (i.waiting.len > 0) {
@@ -427,9 +450,7 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
             if (id.len == 0) continue;
             if (!first) try w.writeAll(", ");
             first = false;
-            try w.writeAll("<a href=\"issue-");
-            try html.escaped(w, id);
-            try w.writeAll(".html\">#");
+            try w.print("<a href=\"/issues/{d}\">#", .{idNumber(id)});
             try html.escaped(w, id);
             try w.writeAll("</a>");
         }
@@ -539,10 +560,10 @@ fn reviewTable(w: *Io.Writer, all: []const view.Review, active_only: bool) !void
 }
 
 fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
-    try w.print("<tr><td><a href=\"review-{s}.html\">#{s}</a></td>", .{ r.id, r.id });
+    try w.print("<tr><td><a href=\"/reviews/{d}\">#{s}</a></td>", .{ idNumber(r.id), r.id });
     if (with_issue) {
         try w.writeAll("<td>");
-        if (r.issue) |id| try w.print("<a href=\"issue-{s}.html\">#{s}</a>", .{ id, id });
+        if (r.issue) |id| try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
         try w.writeAll("</td>");
     }
     try w.writeAll("<td>");
@@ -559,11 +580,11 @@ fn writeReviewPage(w: *Io.Writer, _: std.mem.Allocator, site: Site, r: view.Revi
 
 // ── files ──────────────────────────────────────────────────────────
 
-/// "blob/<branch>/<path>": the file as committed on the branch (or at a
+/// "/blob/<branch>/<path>", given without "/blob/": the file as committed on the branch (or at a
 /// commit), with numbered lines. A branch name may hold "/", so the longest
 /// leading part that names a commit is the branch. Null if there is no such file.
-fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, name: []const u8) !?[]const u8 {
-    const decoded = try refs.decode(arena, name["blob/".len..]) orelse return null;
+fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded: []const u8) !?[]const u8 {
+    const decoded = try refs.decode(arena, encoded) orelse return null;
     var segments = std.mem.splitScalar(u8, decoded, '/');
     while (segments.next()) |s| {
         if (s.len == 0 or std.mem.eql(u8, s, ".") or std.mem.eql(u8, s, "..")) return null;
@@ -586,14 +607,9 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, name: []
     if (!r.success()) return null;
     const content = r.stdout;
 
-    // From this page, "../" per directory leads back to the top of the site.
-    const depth = std.mem.count(u8, name, "/");
-    const root = try arena.alloc(u8, depth * 3);
-    for (0..depth) |k| @memcpy(root[k * 3 ..][0..3], "../");
-
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
-    try html.pageStart(w, path, repository, null, root);
+    try html.pageStart(w, path, repository, null);
     try w.writeAll("<h1>");
     try html.escaped(w, path);
     try w.writeAll("</h1>\n<div class=\"blobbar\"><span>on <code>");
@@ -620,7 +636,7 @@ fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, name: []
     try w.writeAll(":");
     try jsString(w, path);
     try w.writeAll(blob_script);
-    try html.pageEnd(w, root);
+    try html.pageEnd(w);
     return aw.written();
 }
 
