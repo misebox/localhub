@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # Run the e2e tests in a throwaway Docker container, including the lh safe-rm
 # tests that pass /tmp and system paths (scripts/e2e-isolated.sh).
-# Usage: scripts/docker-test.sh
+# Usage: scripts/docker-test.sh [all|e2e|isolated]   (default: all)
 #
 # The binary and scripts are copied into the image; the container mounts
 # nothing from this machine, has no network, runs as a non-root user without
 # extra privileges, and is removed afterwards, so a bug cannot touch your files.
 
 set -euo pipefail
+
+e2e='/opt/lh-test/scripts/e2e.sh /opt/lh-test/bin/lh'
+isolated='/opt/lh-test/scripts/e2e-isolated.sh /opt/lh-test/bin/lh'
+case "${1:-all}" in
+    all) tests="$e2e && $isolated" ;;
+    e2e) tests=$e2e ;;
+    isolated) tests=$isolated ;;
+    *) echo "usage: $0 [all|e2e|isolated]" >&2; exit 1 ;;
+esac
 
 cd "$(dirname "$0")/.."
 
@@ -41,4 +50,4 @@ docker run --rm \
     --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
     -e E2E_DIR=/home/tester/e2e \
     "$image" \
-    bash -c '/opt/lh-test/scripts/e2e.sh /opt/lh-test/bin/lh && /opt/lh-test/scripts/e2e-isolated.sh /opt/lh-test/bin/lh'
+    bash -c "$tests"

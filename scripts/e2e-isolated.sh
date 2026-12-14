@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # lh safe-rm tests that pass /tmp and system paths to safe-rm. A bug here
-# could delete real files, so this runs only inside the throwaway container
-# started by scripts/docker-test.sh, never on your machine.
-# Usage (inside the container): scripts/e2e-isolated.sh <path-to-lh>
+# could delete real files, so the tests themselves only run inside the
+# throwaway container of scripts/docker-test.sh.
+# Usage: scripts/e2e-isolated.sh
+#   On your machine, this builds lh for Linux and reruns itself in that
+#   container. Inside the container, it is given the lh to test.
 
 set -uo pipefail
 
 if [ "${LH_TEST_CONTAINER:-}" != "1" ] || [ ! -f /.dockerenv ]; then
-    echo "refusing to run outside the test container; use scripts/docker-test.sh" >&2
-    exit 1
+    echo "Not in the test container: running these tests in Docker (scripts/docker-test.sh isolated)"
+    exec "$(dirname "$0")/docker-test.sh" isolated
 fi
 
 lh=$1
