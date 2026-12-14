@@ -106,4 +106,5 @@ test {
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");
+    _ = @import("cmd/update.zig");
 }

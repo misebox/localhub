@@ -10,6 +10,8 @@
 │                           Markdown with YAML frontmatter
 ├── reviews/{active,done}/  per-review dirs with perspective files
 ├── memory/patterns.jsonl   learned patterns (JSONL)
+├── hooks/                  hook scripts registered in .claude/settings.local.json
+├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
 ├── tmp/                    lock files
 └── cache/
 ```
@@ -31,11 +33,16 @@ src/
 │   ├── flush.zig
 │   └── safe_rm.zig
 ├── lib/                shared utilities
+│   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write
+│   ├── date.zig        local date from /etc/localtime
 │   ├── exclude.zig     .git/info/exclude entries
+│   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
+│   ├── ids.zig         zero-padded issue/review ids
+│   ├── issues.zig      issue file lookup
 │   ├── lock.zig        flock wrapper
-│   └── paths.zig       .localhub/ path resolution
+│   └── paths.zig       project root lookup
 └── resources/          embedded templates (@embedFile)
     ├── hooks.json
     ├── check-deny.sh
@@ -53,4 +60,6 @@ src/
 - `flock` for atomic operations: ID generation, file moves, concurrent review writes
 - Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
-- Project-scoped: one `.localhub/` per project, no global state
+- Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first
+- Existing data is never overwritten: issue files and review directories are created exclusively, and config and patterns.jsonl are replaced atomically
+- `lh update` plans every change before writing, so `--dry-run` prints the same plan

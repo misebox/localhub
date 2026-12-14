@@ -1,7 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
-const exclude = @import("../lib/exclude.zig");
+const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
 
@@ -20,6 +20,10 @@ const commands_dir = ".claude/commands";
 const hook_scripts_dir = paths.localhub_dir ++ "/hooks";
 const claude_md_path = "CLAUDE.local.md";
 const prompts_marker = "## localhub";
+const new_suffix = ".lh-new";
+
+/// Hashes of the files as lh last wrote them, to tell user edits from old versions.
+const installed_record_path = paths.localhub_dir ++ "/installed-files";
 
 /// Directories under .localhub/ that every command expects.
 pub const data_dirs = [_][]const u8{
@@ -33,12 +37,30 @@ pub const data_dirs = [_][]const u8{
     paths.localhub_dir ++ "/cache",
 };
 
+/// Files lh owns. A copy the user edited is kept; the new version goes next to it.
+const ManagedFile = struct {
+    path: []const u8,
+    content: []const u8,
+    mode: std.posix.mode_t,
+};
+
+const managed_files = [_]ManagedFile{
+    .{ .path = commands_dir ++ "/lh-review.md", .content = review_cmd_template, .mode = 0o644 },
+    .{ .path = commands_dir ++ "/lh-issue.md", .content = issue_cmd_template, .mode = 0o644 },
+    .{ .path = commands_dir ++ "/lh-status.md", .content = status_cmd_template, .mode = 0o644 },
+    .{ .path = commands_dir ++ "/lh-work.md", .content = work_cmd_template, .mode = 0o644 },
+    .{ .path = hook_scripts_dir ++ "/check-deny.sh", .content = check_deny_script, .mode = 0o755 },
+    .{ .path = hook_scripts_dir ++ "/log-permission.sh", .content = log_permission_script, .mode = 0o755 },
+};
+
 /// Everything update writes stays out of commits.
 const excluded_patterns = [_][]const u8{
     "/" ++ paths.localhub_dir ++ "/",
     "/" ++ claude_md_path,
     "/" ++ settings_path,
+    "/" ++ settings_path ++ new_suffix,
     "/" ++ commands_dir ++ "/lh-*.md",
+    "/" ++ commands_dir ++ "/lh-*.md" ++ new_suffix,
 };
 
 /// Hook commands registered by older versions, which kept scripts in .claude/hooks/.
@@ -54,42 +76,200 @@ const legacy_files = [_][]const u8{
     ".claude/hooks/permission.log",
 };
 
+const Action = enum {
+    create,
+    update,
+    unchanged,
+    /// The user's copy is kept; the new version is written with new_suffix.
+    keep,
+    merge,
+    append,
+};
+
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    _ = args;
-    const cwd = Io.Dir.cwd();
+    var dry_run = false;
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--dry-run")) {
+            dry_run = true;
+        } else {
+            cli.fail(io, "unknown argument: {s} (usage: lh update [--dry-run])", .{a});
+        }
+    }
+    if (dry_run) try cli.write(io, "Dry run: nothing is written.\n");
 
-    // Ensure all dirs exist (safe for new and old projects)
+    // Data directories
+    var missing_dirs: usize = 0;
     for (data_dirs) |dir| {
-        try cwd.createDirPath(io, dir);
+        if (files.exists(io, dir)) continue;
+        missing_dirs += 1;
+        if (!dry_run) try Io.Dir.cwd().createDirPath(io, dir);
     }
+    if (missing_dirs > 0) try report(io, .create, paths.localhub_dir ++ "/", "data directories");
 
-    // Install hooks (merge into existing settings)
-    switch (try installHooks(allocator, io)) {
-        .installed => try cli.write(io, "  Hooks: installed\n"),
-        .merged => try cli.write(io, "  Hooks: updated\n"),
-        .manual => try cli.write(io, "  Hooks: could not parse " ++ settings_path ++ ", wrote " ++ settings_path ++ ".lh-new\n"),
+    // Managed files
+    const installed = try files.readOptional(io, allocator, installed_record_path, 1 << 20) orelse try allocator.dupe(u8, "");
+    defer allocator.free(installed);
+
+    var record: std.ArrayList(u8) = .empty;
+    defer record.deinit(allocator);
+
+    for (managed_files) |m| {
+        const action = try planManaged(allocator, io, m, installed);
+        try report(io, action, m.path, if (action == .keep) "edited; new version saved as " ++ new_suffix else "");
+        if (!dry_run) try applyManaged(allocator, io, m, action);
+
+        // Record what lh wrote; for a kept file, keep the previous record.
+        const hash = if (action == .keep) recordedHash(installed, m.path) else &hashHex(m.content);
+        if (hash) |h| try record.print(allocator, "{s} {s}\n", .{ h, m.path });
     }
+    if (!dry_run) try files.writeAtomic(io, installed_record_path, record.items);
 
-    // Install slash commands (overwrite)
-    try installCommands(io);
-    try cli.write(io, "  Commands: installed (lh-review, lh-issue, lh-status, lh-work)\n");
+    // settings.local.json
+    const settings = try planSettings(allocator, io);
+    defer allocator.free(settings.content);
+    try report(io, settings.action, settings_path, switch (settings.action) {
+        .keep => "could not parse; lh hooks saved as " ++ settings_path ++ new_suffix,
+        .merge => "lh hooks and Bash(lh:*) merged; other settings kept",
+        else => "",
+    });
+    if (!dry_run) switch (settings.action) {
+        .create, .merge => {
+            try Io.Dir.cwd().createDirPath(io, ".claude");
+            try files.writeAtomic(io, settings_path, settings.content);
+        },
+        .keep => try Io.Dir.cwd().writeFile(io, .{ .sub_path = settings_path ++ new_suffix, .data = settings.content }),
+        else => {},
+    };
 
-    // Install hook scripts
-    try installHookScripts(io);
-    try cli.write(io, "  Hook scripts: installed in " ++ hook_scripts_dir ++ "/ (check-deny.sh, log-permission.sh)\n");
+    // CLAUDE.local.md
+    const prompts_action = try planPrompts(allocator, io);
+    try report(io, prompts_action, claude_md_path, if (prompts_action == .append) "localhub section" else "");
+    if (!dry_run) try applyPrompts(allocator, io, prompts_action);
 
-    // Install CLAUDE.local.md section (append if missing)
-    if (try installPrompts(allocator, io)) {
-        try cli.write(io, "  " ++ claude_md_path ++ ": section added\n");
-    } else {
-        try cli.write(io, "  " ++ claude_md_path ++ ": already present\n");
-    }
-
-    try exclude.add(allocator, io, &excluded_patterns);
-    try cli.write(io, "  Git: all of the above added to .git/info/exclude\n");
+    // .git/info/exclude
+    const exclude = try Exclude.read(allocator, io);
+    defer exclude.deinit(allocator);
+    const missing_patterns = exclude.countMissing(&excluded_patterns);
+    try report(io, if (missing_patterns > 0) .append else .unchanged, exclude.path, if (missing_patterns > 0) "paths above, so they are never committed" else "");
+    if (!dry_run) try exclude.addMissing(allocator, io, &excluded_patterns);
 
     try reportLegacy(allocator, io);
 }
+
+fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {
+    if (note.len == 0) {
+        try cli.print(io, "  {s: <10} {s}\n", .{ @tagName(action), path });
+    } else {
+        try cli.print(io, "  {s: <10} {s} ({s})\n", .{ @tagName(action), path, note });
+    }
+}
+
+// ── Managed files ──────────────────────────────────────────────────
+
+fn planManaged(allocator: std.mem.Allocator, io: Io, m: ManagedFile, installed: []const u8) !Action {
+    const existing = try files.readOptional(io, allocator, m.path, 1 << 20) orelse return .create;
+    defer allocator.free(existing);
+
+    if (std.mem.eql(u8, existing, m.content)) return .unchanged;
+    const recorded = recordedHash(installed, m.path) orelse return .keep;
+    return if (std.mem.eql(u8, &hashHex(existing), recorded)) .update else .keep;
+}
+
+fn applyManaged(allocator: std.mem.Allocator, io: Io, m: ManagedFile, action: Action) !void {
+    switch (action) {
+        .create, .update => try writeWithMode(io, m.path, m.content, m.mode),
+        .keep => {
+            const path = try std.mem.concat(allocator, u8, &.{ m.path, new_suffix });
+            defer allocator.free(path);
+            try writeWithMode(io, path, m.content, m.mode);
+        },
+        else => {},
+    }
+}
+
+fn writeWithMode(io: Io, path: []const u8, content: []const u8, mode: std.posix.mode_t) !void {
+    if (std.fs.path.dirname(path)) |dir| try Io.Dir.cwd().createDirPath(io, dir);
+    var af = try Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true, .permissions = .fromMode(mode) });
+    defer af.deinit(io);
+    try af.file.writeStreamingAll(io, content);
+    try af.replace(io);
+}
+
+fn hashHex(content: []const u8) [64]u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(content, &digest, .{});
+    return std.fmt.bytesToHex(digest, .lower);
+}
+
+/// Hash recorded for path in the "<hash> <path>" lines of the record.
+fn recordedHash(record: []const u8, path: []const u8) ?[]const u8 {
+    var lines = std.mem.splitScalar(u8, record, '\n');
+    while (lines.next()) |line| {
+        const space = std.mem.findScalar(u8, line, ' ') orelse continue;
+        if (std.mem.eql(u8, line[space + 1 ..], path)) return line[0..space];
+    }
+    return null;
+}
+
+// ── settings.local.json ────────────────────────────────────────────
+
+const SettingsPlan = struct {
+    action: Action,
+    /// What to write: the merged settings, or the template for create and keep.
+    content: []u8,
+};
+
+fn planSettings(allocator: std.mem.Allocator, io: Io) !SettingsPlan {
+    const existing = try files.readOptional(io, allocator, settings_path, 1 << 20) orelse
+        return .{ .action = .create, .content = try allocator.dupe(u8, hooks_template) };
+    defer allocator.free(existing);
+
+    var parsed = std.json.parseFromSlice(std.json.Value, allocator, existing, .{}) catch
+        return .{ .action = .keep, .content = try allocator.dupe(u8, hooks_template) };
+    defer parsed.deinit();
+    if (parsed.value != .object) return .{ .action = .keep, .content = try allocator.dupe(u8, hooks_template) };
+
+    var tmpl_parsed = try std.json.parseFromSlice(std.json.Value, allocator, hooks_template, .{});
+    defer tmpl_parsed.deinit();
+
+    if (!try mergeSettingsJson(parsed.arena.allocator(), &parsed.value, tmpl_parsed.value)) {
+        return .{ .action = .unchanged, .content = try allocator.dupe(u8, "") };
+    }
+
+    const output = try std.json.Stringify.valueAlloc(allocator, parsed.value, .{ .whitespace = .indent_2 });
+    defer allocator.free(output);
+    return .{ .action = .merge, .content = try std.mem.concat(allocator, u8, &.{ output, "\n" }) };
+}
+
+// ── CLAUDE.local.md ────────────────────────────────────────────────
+
+fn planPrompts(allocator: std.mem.Allocator, io: Io) !Action {
+    const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse return .create;
+    defer allocator.free(existing);
+    return if (std.mem.find(u8, existing, prompts_marker) != null) .unchanged else .append;
+}
+
+fn applyPrompts(allocator: std.mem.Allocator, io: Io, action: Action) !void {
+    switch (action) {
+        .create => try Io.Dir.cwd().writeFile(io, .{
+            .sub_path = claude_md_path,
+            .data = prompts_template,
+            .flags = .{ .exclusive = true },
+        }),
+        .append => {
+            const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse
+                return error.FileNotFound;
+            defer allocator.free(existing);
+            const separator = if (existing.len > 0 and existing[existing.len - 1] != '\n') "\n\n" else "\n";
+            const content = try std.mem.concat(allocator, u8, &.{ separator, prompts_template });
+            defer allocator.free(content);
+            try files.append(io, claude_md_path, content);
+        },
+        else => {},
+    }
+}
+
+// ── Leftovers from older versions ──────────────────────────────────
 
 /// List leftovers from older versions; the user decides whether to delete them.
 fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
@@ -98,9 +278,7 @@ fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
 
     for (legacy_files) |path| {
         if (!files.exists(io, path)) continue;
-        try found.appendSlice(allocator, "    ");
-        try found.appendSlice(allocator, path);
-        try found.append(allocator, '\n');
+        try found.print(allocator, "    {s}\n", .{path});
     }
 
     if (try files.readOptional(io, allocator, "CLAUDE.md", 1 << 20)) |content| {
@@ -122,98 +300,18 @@ fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
     try cli.write(io, found.items);
 }
 
-// ── Hooks installation (with JSON merge) ───────────────────────────
-
-const HooksResult = enum { installed, merged, manual };
-
-fn installHooks(allocator: std.mem.Allocator, io: Io) !HooksResult {
-    const cwd = Io.Dir.cwd();
-    try cwd.createDirPath(io, ".claude");
-
-    const existing = try files.readOptional(io, allocator, settings_path, 1 << 20) orelse {
-        try cwd.writeFile(io, .{ .sub_path = settings_path, .data = hooks_template });
-        return .installed;
-    };
-    defer allocator.free(existing);
-
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, existing, .{}) catch {
-        try cwd.writeFile(io, .{ .sub_path = settings_path ++ ".lh-new", .data = hooks_template });
-        return .manual;
-    };
-    defer parsed.deinit();
-
-    var tmpl_parsed = try std.json.parseFromSlice(std.json.Value, allocator, hooks_template, .{});
-    defer tmpl_parsed.deinit();
-
-    try mergeSettingsJson(parsed.arena.allocator(), &parsed.value, tmpl_parsed.value);
-
-    const output = try std.json.Stringify.valueAlloc(allocator, parsed.value, .{ .whitespace = .indent_2 });
-    defer allocator.free(output);
-
-    const content = try std.mem.concat(allocator, u8, &.{ output, "\n" });
-    defer allocator.free(content);
-    try cwd.writeFile(io, .{ .sub_path = settings_path, .data = content });
-    return .merged;
-}
-
-// ── Commands installation ──────────────────────────────────────────
-
-fn installCommands(io: Io) !void {
-    const cwd = Io.Dir.cwd();
-    try cwd.createDirPath(io, commands_dir);
-    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-review.md", .data = review_cmd_template });
-    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-issue.md", .data = issue_cmd_template });
-    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-status.md", .data = status_cmd_template });
-    try cwd.writeFile(io, .{ .sub_path = commands_dir ++ "/lh-work.md", .data = work_cmd_template });
-}
-
-// ── Hook scripts installation ──────────────────────────────────────
-
-fn installHookScripts(io: Io) !void {
-    const cwd = Io.Dir.cwd();
-    try cwd.createDirPath(io, hook_scripts_dir);
-
-    const scripts = .{
-        .{ hook_scripts_dir ++ "/check-deny.sh", check_deny_script },
-        .{ hook_scripts_dir ++ "/log-permission.sh", log_permission_script },
-    };
-
-    inline for (scripts) |entry| {
-        const file = try cwd.createFile(io, entry[0], .{});
-        defer file.close(io);
-        try file.writeStreamingAll(io, entry[1]);
-        try file.setPermissions(io, .fromMode(0o755));
-    }
-}
-
-// ── Prompts installation ───────────────────────────────────────────
-
-fn installPrompts(allocator: std.mem.Allocator, io: Io) !bool {
-    const existing = try files.readOptional(io, allocator, claude_md_path, 1 << 20) orelse {
-        try Io.Dir.cwd().writeFile(io, .{ .sub_path = claude_md_path, .data = prompts_template });
-        return true;
-    };
-    defer allocator.free(existing);
-
-    if (std.mem.find(u8, existing, prompts_marker) != null) return false;
-
-    const separator = if (existing.len > 0 and existing[existing.len - 1] != '\n') "\n\n" else "\n";
-    const content = try std.mem.concat(allocator, u8, &.{ separator, prompts_template });
-    defer allocator.free(content);
-    try files.append(io, claude_md_path, content);
-    return true;
-}
-
 // ── JSON merge helpers ─────────────────────────────────────────────
 
-fn mergeSettingsJson(allocator: std.mem.Allocator, existing: *std.json.Value, template: std.json.Value) !void {
-    if (existing.* != .object or template != .object) return;
+/// Merge the template's permissions and hooks into existing. Returns whether anything changed.
+fn mergeSettingsJson(allocator: std.mem.Allocator, existing: *std.json.Value, template: std.json.Value) !bool {
+    if (existing.* != .object or template != .object) return false;
+    var changed = false;
 
     if (template.object.get("permissions")) |tmpl_perms| {
         if (tmpl_perms == .object) {
             if (tmpl_perms.object.get("allow")) |tmpl_allow| {
                 if (tmpl_allow == .array) {
-                    try mergePermAllow(allocator, &existing.object, tmpl_allow.array);
+                    changed = try mergePermAllow(allocator, &existing.object, tmpl_allow.array) or changed;
                 }
             }
         }
@@ -221,47 +319,52 @@ fn mergeSettingsJson(allocator: std.mem.Allocator, existing: *std.json.Value, te
 
     if (template.object.get("hooks")) |tmpl_hooks| {
         if (tmpl_hooks == .object) {
-            try mergeHooksObj(allocator, &existing.object, tmpl_hooks.object);
+            changed = try mergeHooksObj(allocator, &existing.object, tmpl_hooks.object) or changed;
         }
     }
+    return changed;
 }
 
 fn mergePermAllow(
     allocator: std.mem.Allocator,
     root: *std.json.ObjectMap,
     tmpl_arr: std.json.Array,
-) !void {
+) !bool {
     const gop_perms = try root.getOrPut(allocator, "permissions");
     if (!gop_perms.found_existing) {
         gop_perms.value_ptr.* = .{ .object = .empty };
     }
-    if (gop_perms.value_ptr.* != .object) return;
+    if (gop_perms.value_ptr.* != .object) return false;
 
     const gop_allow = try gop_perms.value_ptr.object.getOrPut(allocator, "allow");
     if (!gop_allow.found_existing) {
         gop_allow.value_ptr.* = .{ .array = std.json.Array.init(allocator) };
     }
-    if (gop_allow.value_ptr.* != .array) return;
+    if (gop_allow.value_ptr.* != .array) return false;
 
+    var changed = false;
     for (tmpl_arr.items) |item| {
         if (item != .string) continue;
         if (!arrayContainsString(&gop_allow.value_ptr.array, item.string)) {
             try gop_allow.value_ptr.array.append(item);
+            changed = true;
         }
     }
+    return changed;
 }
 
 fn mergeHooksObj(
     allocator: std.mem.Allocator,
     root: *std.json.ObjectMap,
     tmpl_hooks: std.json.ObjectMap,
-) !void {
+) !bool {
     const gop_hooks = try root.getOrPut(allocator, "hooks");
     if (!gop_hooks.found_existing) {
         gop_hooks.value_ptr.* = .{ .object = .empty };
     }
-    if (gop_hooks.value_ptr.* != .object) return;
+    if (gop_hooks.value_ptr.* != .object) return false;
 
+    var changed = false;
     var iter = tmpl_hooks.iterator();
     while (iter.next()) |entry| {
         const event_name = entry.key_ptr.*;
@@ -275,32 +378,38 @@ fn mergeHooksObj(
         if (gop_event.value_ptr.* != .array) continue;
 
         // Remove old-format entries (no "hooks" array = invalid in new Claude Code)
-        removeOldFormatEntries(&gop_event.value_ptr.array);
-        removeLegacyHooks(&gop_event.value_ptr.array);
+        changed = removeOldFormatEntries(&gop_event.value_ptr.array) or changed;
+        changed = removeLegacyHooks(&gop_event.value_ptr.array) or changed;
 
         for (tmpl_hooks_arr.items) |hook_entry| {
             if (!hookEntryExists(&gop_event.value_ptr.array, hook_entry)) {
                 try gop_event.value_ptr.array.append(hook_entry);
+                changed = true;
             }
         }
     }
+    return changed;
 }
 
-fn removeOldFormatEntries(arr: *std.json.Array) void {
+fn removeOldFormatEntries(arr: *std.json.Array) bool {
     // Remove entries that have "command" at top level but no "hooks" array
     // (old format that Claude Code no longer accepts)
+    var removed = false;
     var i: usize = 0;
     while (i < arr.items.len) {
         const item = arr.items[i];
         if (item == .object and item.object.get("hooks") == null and item.object.get("command") != null) {
             _ = arr.orderedRemove(i);
+            removed = true;
         } else {
             i += 1;
         }
     }
+    return removed;
 }
 
-fn removeLegacyHooks(arr: *std.json.Array) void {
+fn removeLegacyHooks(arr: *std.json.Array) bool {
+    var removed = false;
     var i: usize = 0;
     while (i < arr.items.len) {
         const group = arr.items[i];
@@ -311,6 +420,7 @@ fn removeLegacyHooks(arr: *std.json.Array) void {
                 while (j < hooks.array.items.len) {
                     if (isLegacyHook(hooks.array.items[j])) {
                         _ = hooks.array.orderedRemove(j);
+                        removed = true;
                     } else {
                         j += 1;
                     }
@@ -323,6 +433,7 @@ fn removeLegacyHooks(arr: *std.json.Array) void {
         }
         i += 1;
     }
+    return removed;
 }
 
 fn isLegacyHook(hook: std.json.Value) bool {
@@ -368,4 +479,10 @@ fn hookEntryExists(arr: *const std.json.Array, hook: std.json.Value) bool {
     }
 
     return false;
+}
+
+test recordedHash {
+    const record = "aaa .claude/commands/lh-review.md\nbbb .localhub/hooks/check-deny.sh\n";
+    try std.testing.expectEqualStrings("bbb", recordedHash(record, ".localhub/hooks/check-deny.sh") orelse return error.TestUnexpectedResult);
+    try std.testing.expect(recordedHash(record, "other") == null);
 }

@@ -3,31 +3,51 @@ const Io = std.Io;
 const git = @import("git.zig");
 const files = @import("files.zig");
 
-/// Add patterns to the repository's info/exclude, skipping ones already present.
-/// Unlike .gitignore, info/exclude is never committed.
-pub fn add(allocator: std.mem.Allocator, io: Io, patterns: []const []const u8) !void {
-    const out = try git.runOrFail(allocator, io, &.{ "rev-parse", "--git-path", "info/exclude" });
-    defer allocator.free(out);
-    const path = std.mem.trim(u8, out, " \r\n");
+/// The repository's info/exclude file. Unlike .gitignore, it is never committed.
+pub const Exclude = struct {
+    path: []u8,
+    content: []u8,
 
-    if (std.fs.path.dirname(path)) |dir| try Io.Dir.cwd().createDirPath(io, dir);
-
-    const existing = try files.readOptional(io, allocator, path, 1 << 20) orelse try allocator.dupe(u8, "");
-    defer allocator.free(existing);
-
-    var missing: std.ArrayList(u8) = .empty;
-    defer missing.deinit(allocator);
-    if (existing.len > 0 and existing[existing.len - 1] != '\n') try missing.append(allocator, '\n');
-    const prefix_len = missing.items.len;
-    for (patterns) |pattern| {
-        if (hasLine(existing, pattern)) continue;
-        try missing.appendSlice(allocator, pattern);
-        try missing.append(allocator, '\n');
+    pub fn read(allocator: std.mem.Allocator, io: Io) !Exclude {
+        const out = try git.runOrFail(allocator, io, &.{ "rev-parse", "--git-path", "info/exclude" });
+        defer allocator.free(out);
+        const path = try allocator.dupe(u8, std.mem.trim(u8, out, " \r\n"));
+        errdefer allocator.free(path);
+        const content = try files.readOptional(io, allocator, path, 1 << 20) orelse try allocator.dupe(u8, "");
+        return .{ .path = path, .content = content };
     }
-    if (missing.items.len == prefix_len) return;
 
-    try files.appendOrCreate(io, path, missing.items);
-}
+    pub fn deinit(self: Exclude, allocator: std.mem.Allocator) void {
+        allocator.free(self.path);
+        allocator.free(self.content);
+    }
+
+    /// Number of patterns not yet present.
+    pub fn countMissing(self: Exclude, patterns: []const []const u8) usize {
+        var n: usize = 0;
+        for (patterns) |p| {
+            if (!hasLine(self.content, p)) n += 1;
+        }
+        return n;
+    }
+
+    /// Append the patterns that are not yet present.
+    pub fn addMissing(self: Exclude, allocator: std.mem.Allocator, io: Io, patterns: []const []const u8) !void {
+        if (self.countMissing(patterns) == 0) return;
+
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(allocator);
+        if (self.content.len > 0 and self.content[self.content.len - 1] != '\n') try text.append(allocator, '\n');
+        for (patterns) |p| {
+            if (hasLine(self.content, p)) continue;
+            try text.appendSlice(allocator, p);
+            try text.append(allocator, '\n');
+        }
+
+        if (std.fs.path.dirname(self.path)) |dir| try Io.Dir.cwd().createDirPath(io, dir);
+        try files.appendOrCreate(io, self.path, text.items);
+    }
+};
 
 fn hasLine(text: []const u8, line: []const u8) bool {
     var it = std.mem.splitScalar(u8, text, '\n');
