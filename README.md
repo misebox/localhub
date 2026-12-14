@@ -6,12 +6,14 @@ Built with Zig 0.17. Zero runtime dependencies.
 
 ## Install
 
-Requires Zig 0.17.1 (pinned in `mise.toml`).
+Requires Zig 0.17.1. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
 
 ```sh
-zig build
-# binary at zig-out/bin/lh
+scripts/install.sh                 # installs ~/.local/bin/lh
+scripts/install.sh --prefix /usr/local
 ```
+
+The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh init`. To update, run the script again. To uninstall, delete the binary.
 
 ## Release
 
