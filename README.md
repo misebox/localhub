@@ -97,10 +97,11 @@ lh issue comment <id> <msg>        Add comment
 lh issue block <id> <reason>       Block issue
 lh issue unblock <id>              Unblock issue
 lh review start [--issue <id>] [--include-untracked]   Start review (saves the diff since the base branch)
-lh review add <id> <persp> <msg>   Add finding (concurrent-safe)
+lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict
-lh review list/show/diff           View reviews
+lh review show <id> [--web]        Findings next to their diff lines; --web: HTML page in the browser
+lh review list/diff                List reviews / show the saved diff
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns

@@ -275,6 +275,26 @@ has "+more"
 ng "$lh" review add 1 ../../x "escape"
 ng "$lh" review add 1 summary "reserved"
 ok "$lh" review add 1 security "looks fine"
+ok "$lh" review add 1 security "<b>check</b> this" --at login.txt:2
+ok "$lh" review add 1 style "elsewhere" --at other.txt:1
+has "other.txt is not in the diff"
+ng "$lh" review add 1 style "bad line" --at login.txt:0
+ng "$lh" review add 1 style "outside" --at ../x.txt:1
+ok "$lh" review show 1
+has "== General =="
+has ">> [security] looks fine"
+has "    2 + more"
+has ">> [security] <b>check</b> this"
+has "== Not in the diff =="
+has ">> [style] other.txt:1  elsewhere"
+ok "$lh" review show 1 --web --no-open
+has "review.html"
+contains .localhub/reviews/active/001/review.html "&lt;b&gt;check&lt;/b&gt; this"
+contains .localhub/reviews/active/001/review.html '<details id="f0" class="file" open>'
+ng "$lh" review show 1 --no-open
+ok "$lh" review diff 1
+has "+more"
+lacks "$(printf '\033')"
 ng "$lh" review verdict 1 maybe
 ok "$lh" review verdict 1 approve
 exists .localhub/reviews/done/001/security.md

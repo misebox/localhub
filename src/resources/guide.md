@@ -177,11 +177,16 @@ This saves the diff from where the branch left its base to the working tree.
 
 Then record findings, and a verdict:
 
-    lh review add 1 security "Password is logged in debug mode"
+    lh review add 1 security "Password is logged in debug mode" --at src/auth.zig:42
+    lh review add 1 style "Split this file" --at src/auth.zig
+    lh review add 1 tests "No test for the error path"
     lh review verdict 1 request-changes     # or approve
 
 - The perspective (`security` above) is any name made of letters, digits,
   `-` and `_`. `summary` is reserved.
+- `--at <file>:<line>` ties a finding to a line; the line number is the one
+  in the changed file. `--at <file>` ties it to the whole file. Without
+  `--at`, the finding is about the change as a whole.
 - approve finishes the review.
 - After request-changes the review stays open for more findings. Once the
   fixes are in, run `lh review start` again for a fresh diff.
@@ -191,9 +196,16 @@ Then record findings, and a verdict:
 
 To look at reviews:
 
-    lh review show 1     # findings
-    lh review diff 1     # the saved diff
+    lh review show 1         # each finding below the diff lines it is about
+    lh review show 1 --web   # the whole diff with the findings, in the browser
+    lh review diff 1         # the saved diff
     lh review list
+
+- `--web` writes `review.html` in the review's directory and opens it.
+  `--no-open` only writes it, for example over SSH.
+- In the page, files with findings are open and the others folded.
+- `lh review diff` is colored in a terminal. Piped, it is a plain patch,
+  so `lh review diff 1 | delta` works too.
 
 `/lh-review` in Claude Code reviews the changes from several perspectives
 and records the result.

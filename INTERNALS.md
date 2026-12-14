@@ -26,6 +26,7 @@ src/
 │   ├── uninstall.zig
 │   ├── issue.zig
 │   ├── review.zig
+│   ├── review_view.zig findings placed on diff lines; terminal and HTML output
 │   ├── memory.zig
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
@@ -39,6 +40,7 @@ src/
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write
 │   ├── date.zig        local date from /etc/localtime
+│   ├── diff.zig        unified diff parser (files, hunks, line numbers)
 │   ├── exclude.zig     .git/info/exclude entries
 │   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
@@ -68,4 +70,5 @@ src/
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - Issue frontmatter has `depends`, `branch` and `base`. `branch` and `base` stay empty until `lh issue start` or `lh issue link`; start uses a recorded `branch` before the `feature/issue-<file name>` default, and the Stop hook finds the issue of a branch by that field when the name is not `feature/issue-N-...`; `lh review start` diffs the working tree against the merge base of `base` (or base_branch) and HEAD
+- A perspective file holds one finding per `### <path>:<line>`, `### <path>` or `### (general)` heading; text before the first heading (written by older lh) is read as general findings, one per paragraph. `lh review show --web` writes `review.html` into the review directory
 - `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (issue create, review start, config set)

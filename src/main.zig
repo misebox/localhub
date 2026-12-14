@@ -220,6 +220,8 @@ test {
     _ = @import("lib/ids.zig");
     _ = @import("cmd/issue.zig");
     _ = @import("cmd/review.zig");
+    _ = @import("cmd/review_view.zig");
+    _ = @import("lib/diff.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");

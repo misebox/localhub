@@ -9,6 +9,9 @@ const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
+const diff_mod = @import("../lib/diff.zig");
+const view = @import("review_view.zig");
+const builtin = @import("builtin");
 
 const lh = paths.localhub_dir;
 const active_dir = lh ++ "/reviews/active";
@@ -23,12 +26,16 @@ pub const usage =
             \\                                Start a new review: save the diff since the base
             \\                                branch. --include-untracked adds new files that
             \\                                git does not track yet
-            \\  add <id> <perspective> <msg>  Add a finding (perspective: letters, digits, - or _)
+            \\  add <id> <perspective> <msg> [--at <path>[:<line>]]
+            \\                                Add a finding (perspective: letters, digits, - or _).
+            \\                                --at: the file, and line in its new version, it is about
             \\  verdict <id> <approve|request-changes>  Set verdict; approve finishes the review
             \\  cancel <id>                   Finish an open review without a verdict
             \\  list                          List reviews
-            \\  show <id>                     Show review details
-            \\  diff <id>                     Show saved diff
+            \\  show <id> [--web [--no-open]] Findings next to the diff lines they are about.
+            \\                                --web: as an HTML page (whole diff) in the browser;
+            \\                                --no-open: only write the page
+            \\  diff <id>                     Show saved diff (colored in a terminal)
             \\
 ;
 
@@ -211,16 +218,42 @@ fn cancel(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len < 3) cli.fail(io, "usage: lh review add <id> <perspective> <finding>", .{});
+    const add_usage = "usage: lh review add <id> <perspective> <finding> [--at <path>[:<line>]]";
+    var positional: [3][]const u8 = undefined;
+    var n_pos: usize = 0;
+    var at: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        if (std.mem.eql(u8, args[i], "--at")) {
+            if (i + 1 >= args.len) cli.fail(io, "--at needs <path>[:<line>]", .{});
+            i += 1;
+            at = args[i];
+        } else if (n_pos < positional.len) {
+            positional[n_pos] = args[i];
+            n_pos += 1;
+        } else {
+            cli.fail(io, "unexpected argument: {s} ({s})", .{ args[i], add_usage });
+        }
+    }
+    if (n_pos < 3) cli.fail(io, "{s}", .{add_usage});
 
-    const perspective: []const u8 = args[1];
-    const finding: []const u8 = args[2];
+    const perspective: []const u8 = positional[1];
+    const finding: []const u8 = std.mem.trim(u8, positional[2], " \t\r\n");
     if (!isSafeName(perspective)) {
         cli.fail(io, "perspective must use only letters, digits, - or _: {s}", .{perspective});
     }
+    if (finding.len == 0) cli.fail(io, "the finding is empty", .{});
+    const loc = if (at) |text| blk: {
+        const l = view.parseLocation(std.mem.trim(u8, text, " ")) orelse
+            cli.fail(io, "--at must be <path> or <path>:<line> (line from 1): {s}", .{text});
+        break :blk .{ .path = try repoPath(allocator, io, l.path), .line = l.line };
+    } else null;
+    defer if (loc) |l| allocator.free(l.path);
+    const heading = try view.findingHeading(allocator, if (loc) |l| l.path else null, if (loc) |l| l.line else 0);
+    defer allocator.free(heading);
 
     var id_buf: ids.Buf = undefined;
-    const id_str = ids.normalize(&id_buf, args[0]) catch cli.fail(io, "invalid review id: {s}", .{args[0]});
+    const id_str = ids.normalize(&id_buf, positional[0]) catch cli.fail(io, "invalid review id: {s}", .{positional[0]});
 
     const lock_path = try std.fmt.allocPrint(allocator, "{s}/tmp/review-{s}.lock", .{ lh, id_str });
     defer allocator.free(lock_path);
@@ -241,11 +274,45 @@ fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
         try Io.Dir.cwd().writeFile(io, .{ .sub_path = file_path, .data = header, .flags = .{ .exclusive = true } });
     }
 
-    const text = try std.fmt.allocPrint(allocator, "{s}\n\n", .{finding});
+    const text = try std.fmt.allocPrint(allocator, "{s}\n\n{s}\n\n", .{ heading, finding });
     defer allocator.free(text);
     try files.append(io, file_path, text);
 
     try cli.print(io, "Added finding to review #{s} ({s})\n", .{ id_str, perspective });
+    if (loc) |l| try warnIfNotInDiff(allocator, io, review_dir, l.path, l.line);
+}
+
+/// `path` relative to the top of the working tree, as the diff names files.
+/// Accepts a path relative to where lh was started, or an absolute one.
+/// Caller owns the result.
+fn repoPath(allocator: std.mem.Allocator, io: Io, path: []const u8) ![]u8 {
+    const top_out = try git.runOrFail(allocator, io, &.{ "rev-parse", "--show-toplevel" });
+    defer allocator.free(top_out);
+    const top = std.mem.trim(u8, top_out, " \r\n");
+    const full = try paths.fromInvocation(allocator, path);
+    defer allocator.free(full);
+    const rel = try std.fs.path.relativeAllocPosix(allocator, paths.invocation_dir, top, full);
+    if (rel.len == 0 or std.mem.eql(u8, rel, "..") or std.mem.startsWith(u8, rel, "../")) {
+        allocator.free(rel);
+        cli.fail(io, "--at: {s} is outside the repository", .{path});
+    }
+    return rel;
+}
+
+fn warnIfNotInDiff(allocator: std.mem.Allocator, io: Io, review_dir: []const u8, path: []const u8, line: u32) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const diff_path = try std.fmt.allocPrint(arena, "{s}/diff.patch", .{review_dir});
+    const patch = try files.readOptional(io, arena, diff_path, 64 << 20) orelse return;
+    const parsed = try diff_mod.parse(arena, patch);
+    const fi = view.fileIndex(parsed, path) orelse {
+        cli.warn(io, "{s} is not in the diff; the finding is listed under \"Not in the diff\"", .{path});
+        return;
+    };
+    if (line > 0 and parsed[fi].findNewLine(line) == null) {
+        cli.warn(io, "line {d} of {s} is not in the diff; the finding is shown above the file's changes", .{ line, path });
+    }
 }
 
 fn verdict(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -298,33 +365,59 @@ fn listReviews(allocator: std.mem.Allocator, io: Io) !void {
 }
 
 fn showReview(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) cli.fail(io, "usage: lh review show <id>", .{});
+    const show_usage = "usage: lh review show <id> [--web [--no-open]]";
+    var id_arg: ?[]const u8 = null;
+    var web = false;
+    var no_open = false;
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--web")) {
+            web = true;
+        } else if (std.mem.eql(u8, a, "--no-open")) {
+            no_open = true;
+        } else if (id_arg == null and !(a.len > 0 and a[0] == '-')) {
+            id_arg = a;
+        } else {
+            cli.fail(io, "unexpected argument: {s} ({s})", .{ a, show_usage });
+        }
+    }
+    const id_text = id_arg orelse cli.fail(io, "{s}", .{show_usage});
+    if (no_open and !web) cli.fail(io, "--no-open applies to --web", .{});
 
-    const review_dir = try findReviewDir(allocator, io, args[0]);
+    const review_dir = try findReviewDir(allocator, io, id_text);
     defer allocator.free(review_dir);
 
-    var dir = try Io.Dir.cwd().openDir(io, review_dir, .{ .iterate = true });
-    defer dir.close(io);
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const review = try view.load(arena, io, review_dir, std.fs.path.basename(review_dir), std.mem.startsWith(u8, review_dir, done_dir));
 
-    var names: std.ArrayList([]const u8) = .empty;
-    defer {
-        for (names.items) |n| allocator.free(n);
-        names.deinit(allocator);
+    if (!web) {
+        var buf: [8192]u8 = undefined;
+        var fw = cli.stdoutWriter(io, &buf);
+        try view.writeText(&fw.interface, review, try Io.File.stdout().isTty(io));
+        return fw.interface.flush();
     }
-    var iter = dir.iterate();
-    while (try iter.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
-        try names.append(allocator, try allocator.dupe(u8, entry.name));
-    }
-    std.mem.sort([]const u8, names.items, {}, lessThanSummaryLast);
 
-    if (names.items.len == 0) try cli.write(io, "No findings yet.\n");
-    for (names.items) |name| {
-        const content = try dir.readFileAlloc(io, name, allocator, .limited(16 << 20));
-        defer allocator.free(content);
-        try cli.write(io, content);
-        try cli.write(io, "\n");
-    }
+    var aw: Io.Writer.Allocating = .init(arena);
+    try view.writeHtml(&aw.writer, review);
+    const html_path = try std.fmt.allocPrint(arena, "{s}/review.html", .{review_dir});
+    try files.writeAtomic(io, html_path, aw.written());
+
+    const root = try std.process.currentPathAlloc(io, arena);
+    const abs = try std.fs.path.join(arena, &.{ root, html_path });
+    try cli.print(io, "Wrote {s}\n", .{abs});
+    if (no_open) return;
+    if (!openInBrowser(arena, io, abs)) cli.warn(io, "could not open a browser; open the file above", .{});
+}
+
+/// Open `path` with the desktop's default handler. False if that failed.
+fn openInBrowser(allocator: std.mem.Allocator, io: Io, path: []const u8) bool {
+    const opener = if (builtin.os.tag == .macos) "open" else "xdg-open";
+    const result = std.process.run(allocator, io, .{ .argv = &.{ opener, path } }) catch return false;
+    return switch (result.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
 }
 
 fn showDiff(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -340,7 +433,45 @@ fn showDiff(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !v
         cli.fail(io, "{s} not found", .{diff_path});
     defer allocator.free(content);
 
-    try cli.write(io, content);
+    // Piped output stays a plain patch, for `git apply` or a pager such as delta.
+    if (!try Io.File.stdout().isTty(io)) return cli.write(io, content);
+    var buf: [8192]u8 = undefined;
+    var fw = cli.stdoutWriter(io, &buf);
+    try writeColoredDiff(&fw.interface, content);
+    try fw.interface.flush();
+}
+
+/// The patch with git's colors: headers bold, hunks cyan, additions green,
+/// deletions red.
+fn writeColoredDiff(w: *Io.Writer, patch: []const u8) !void {
+    var in_header = false;
+    var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, patch, "\n"), '\n');
+    while (it.next()) |line| {
+        if (std.mem.startsWith(u8, line, "diff --git ")) in_header = true;
+        if (std.mem.startsWith(u8, line, "@@")) in_header = false;
+        const color: []const u8 = if (in_header)
+            "\x1b[1m"
+        else if (std.mem.startsWith(u8, line, "@@"))
+            "\x1b[36m"
+        else if (std.mem.startsWith(u8, line, "+"))
+            "\x1b[32m"
+        else if (std.mem.startsWith(u8, line, "-"))
+            "\x1b[31m"
+        else
+            "";
+        if (color.len == 0) {
+            try w.print("{s}\n", .{line});
+        } else {
+            try w.print("{s}{s}\x1b[0m\n", .{ color, line });
+        }
+    }
+}
+
+test writeColoredDiff {
+    var buf: [256]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try writeColoredDiff(&w, "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n c\n");
+    try std.testing.expectEqualStrings("\x1b[1mdiff --git a/x b/x\x1b[0m\n\x1b[1m--- a/x\x1b[0m\n\x1b[1m+++ b/x\x1b[0m\n\x1b[36m@@ -1 +1 @@\x1b[0m\n\x1b[31m-a\x1b[0m\n\x1b[32m+b\x1b[0m\n c\n", w.buffered());
 }
 
 // --- helpers ---
@@ -385,13 +516,6 @@ fn lessThanNumeric(_: void, a: []const u8, b: []const u8) bool {
     const na = std.fmt.parseInt(u32, a, 10) catch 0;
     const nb = std.fmt.parseInt(u32, b, 10) catch 0;
     return na < nb;
-}
-
-fn lessThanSummaryLast(_: void, a: []const u8, b: []const u8) bool {
-    const a_summary = std.mem.eql(u8, a, "summary.md");
-    const b_summary = std.mem.eql(u8, b, "summary.md");
-    if (a_summary != b_summary) return b_summary;
-    return std.mem.lessThan(u8, a, b);
 }
 
 /// Letters, digits, '-' and '_' only, so the name is safe as a file name.
