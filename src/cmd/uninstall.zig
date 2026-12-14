@@ -287,11 +287,7 @@ fn uninstallPrompts(arena: Allocator, io: Io, dry_run: bool, installed: []const 
         return false;
     };
 
-    // lh's while it matches the current template or what lh last wrote.
-    const hash = update.sectionHash(content[section.start..section.end]);
-    const recorded = update.recordedHash(installed, update.prompts_record_key) orelse "";
-    const written_by_lh = std.mem.eql(u8, &hash, &update.sectionHash(update.prompts_template)) or
-        std.mem.eql(u8, &hash, recorded);
+    const written_by_lh = update.sectionWrittenByLh(content[section.start..section.end], installed);
     if (!written_by_lh) {
         try report(io, .keep, path, update.prompts_marker ++ " section was edited; remove it by hand");
         return false;

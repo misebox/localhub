@@ -4,6 +4,9 @@ const cli = @import("../lib/cli.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
+const config_mod = @import("../lib/config.zig");
+const lock_mod = @import("../lib/lock.zig");
+const version = @import("build_options").version;
 
 // Embedded resources
 pub const hooks_template = @embedFile("../resources/hooks.json");
@@ -111,6 +114,8 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     }
     if (missing_dirs > 0) try report(io, .create, paths.localhub_dir ++ "/", "data directories");
 
+    try updateVersion(allocator, io, dry_run);
+
     // Managed files
     const installed = try files.readOptional(io, allocator, installed_record_path, 1 << 20) orelse try allocator.dupe(u8, "");
     defer allocator.free(installed);
@@ -173,6 +178,28 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     if (!dry_run) try exclude.addMissing(allocator, io, &excluded_patterns);
 
     try reportLegacy(allocator, io);
+}
+
+/// Record in .localhub/config the lh version that wrote the files. Before
+/// `lh init` has written the config (init --dry-run), there is nothing to do.
+fn updateVersion(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
+    if (!files.exists(io, config_mod.path)) return;
+    var cfg = try config_mod.read(allocator, io, config_mod.path);
+    defer cfg.deinit(allocator);
+    if (std.mem.eql(u8, cfg.version, version)) return;
+
+    var note_buf: [64]u8 = undefined;
+    const old = if (cfg.version.len > 0) cfg.version else "none";
+    const note = std.fmt.bufPrint(&note_buf, "version {s} -> {s}", .{ old, version }) catch "version";
+    try report(io, .update, config_mod.path, note);
+    if (dry_run) return;
+
+    var lk = try lock_mod.Lock.acquire(io, config_mod.lock_path);
+    defer lk.release();
+    var latest = try config_mod.read(allocator, io, config_mod.path);
+    defer latest.deinit(allocator);
+    try config_mod.replace(allocator, &latest.version, version);
+    try config_mod.write(io, config_mod.path, latest);
 }
 
 fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {
@@ -283,13 +310,10 @@ fn planPrompts(allocator: std.mem.Allocator, io: Io, installed: []const u8) !Pro
     };
 
     const current = existing[section.start..section.end];
-    const current_hash = sectionHash(current);
-    if (std.mem.eql(u8, &current_hash, &sectionHash(prompts_template))) {
+    if (std.mem.eql(u8, &sectionHash(current), &sectionHash(prompts_template))) {
         return .{ .action = .unchanged, .content = try allocator.dupe(u8, "") };
     }
-    const recorded = recordedHash(installed, prompts_record_key) orelse
-        return .{ .action = .keep, .content = try allocator.dupe(u8, prompts_template) };
-    if (!std.mem.eql(u8, &current_hash, recorded)) {
+    if (!sectionWrittenByLh(current, installed)) {
         return .{ .action = .keep, .content = try allocator.dupe(u8, prompts_template) };
     }
 
@@ -302,6 +326,37 @@ fn planPrompts(allocator: std.mem.Allocator, io: Io, installed: []const u8) !Pro
         gap,
         after,
     }) };
+}
+
+/// sectionHash of the sections lh 0.1.1 and earlier wrote. Those versions
+/// recorded no hash for the section, so one that matches is still lh's own.
+const legacy_section_hashes = [_]*const [64]u8{
+    "6e30ce7ca438c2cad4bfbbe6df813f526703cc663e4214a39462fe3f7197269d",
+    "9c7fd7d33647ed6bdc7dc10a6b86d3bd814d68eab7955f3119fc824c3a0b95b6",
+};
+
+/// Whether the user has left the section as lh wrote it: it matches the
+/// current template, the hash lh recorded, or (with no record) a section an
+/// older lh wrote.
+pub fn sectionWrittenByLh(section: []const u8, installed: []const u8) bool {
+    const hash = sectionHash(section);
+    if (std.mem.eql(u8, &hash, &sectionHash(prompts_template))) return true;
+    if (recordedHash(installed, prompts_record_key)) |recorded| return std.mem.eql(u8, &hash, recorded);
+    for (legacy_section_hashes) |legacy| {
+        if (std.mem.eql(u8, &hash, legacy)) return true;
+    }
+    return false;
+}
+
+test sectionWrittenByLh {
+    const mine = "## localhub ワークフロー\n\nmy own words\n";
+    try std.testing.expect(sectionWrittenByLh(prompts_template, ""));
+    try std.testing.expect(!sectionWrittenByLh(mine, ""));
+    const record = try std.fmt.allocPrint(std.testing.allocator, "{s} {s}\n", .{ &sectionHash(mine), prompts_record_key });
+    defer std.testing.allocator.free(record);
+    try std.testing.expect(sectionWrittenByLh(mine, record));
+    // With a record, only the recorded hash counts, not the older sections.
+    try std.testing.expect(!sectionWrittenByLh("## localhub\nold\n", record));
 }
 
 /// Hash of a section, ignoring surrounding blank lines.

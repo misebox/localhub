@@ -146,6 +146,18 @@ has "Dry run"
 lacks "create"
 ok "$lh" update
 has "unchanged  .claude/commands/lh-work.md"
+lacks ".localhub/config"
+
+# update records the version of lh that ran it.
+cp .localhub/config "$work/config"
+grep -v '^version = ' "$work/config" >.localhub/config
+echo "version = 0.0.1" >>.localhub/config
+ok "$lh" update --dry-run
+has "update     .localhub/config (version 0.0.1 -> "
+contains .localhub/config "version = 0.0.1"
+ok "$lh" update
+ok "$lh" config get version
+lacks "0.0.1"
 
 # An edited command is kept; the new version goes next to it.
 echo "my note" >>.claude/commands/lh-work.md
