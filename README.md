@@ -45,7 +45,7 @@ lh issue close 1                   # done
 
 ## Files lh writes
 
-`lh init` and `lh update` write only these files. All of them are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed. Run `lh update --dry-run` to see what would change without writing anything.
+`lh init` and `lh update` write only these files. All of them are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed. `lh init --help` lists every file and check; `lh init --dry-run` and `lh update --dry-run` show what would change without writing anything.
 
 | Path | What happens |
 |---|---|
@@ -68,7 +68,7 @@ lh issue close 1                   # done
 ## Usage
 
 ```
-lh init [name]                     Initialize .localhub/
+lh init [name] [--dry-run]         Set up localhub in this repository
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
 lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
 lh issue create <title> [--from <branch>]   Create branch + issue

@@ -82,6 +82,13 @@ absent .localhub
 exists a.txt
 ng "$lh" init --force
 has "unknown option"
+ok "$lh" init --dry-run
+has "Dry run"
+has "base_branch = main"
+has "create     .claude/settings.local.json"
+absent .localhub
+absent CLAUDE.local.md
+absent .claude
 ng "$lh" init a b
 absent .localhub
 

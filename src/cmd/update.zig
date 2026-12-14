@@ -97,7 +97,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         }
     }
     if (dry_run) try cli.write(io, "Dry run: nothing is written.\n");
+    try apply(allocator, io, dry_run);
+}
 
+/// Print one line per file and, unless dry_run, write the changes.
+pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     // Data directories
     var missing_dirs: usize = 0;
     for (data_dirs) |dir| {

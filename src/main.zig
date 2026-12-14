@@ -41,7 +41,7 @@ const usage =
     \\Usage: lh <command> [args]
     \\
     \\Commands:
-    \\  init       Initialize .localhub/ in current project
+    \\  init       Set up localhub in this repository (see `lh init --help` for every file)
     \\  update     Refresh hooks, commands, and CLAUDE.local.md
     \\  uninstall  Remove what init/update set up ([--dry-run] [--purge] to delete .localhub/ too)
     \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
@@ -63,14 +63,7 @@ const usage =
 
 fn commandUsage(cmd: Command) []const u8 {
     return switch (cmd) {
-        .init =>
-        \\Usage: lh init [name]
-        \\
-        \\Set up .localhub/, hooks, slash commands and CLAUDE.local.md at the
-        \\repository root. The current branch becomes base_branch. [name] defaults
-        \\to the directory name.
-        \\
-        ,
+        .init => init_cmd.usage,
         .update =>
         \\Usage: lh update [--dry-run]
         \\
