@@ -45,7 +45,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     } else if (std.mem.eql(u8, sub, "forget")) {
         try forget(allocator, io, rest);
     } else {
-        cli.fail(io, "unknown memory subcommand: {s}", .{sub});
+        cli.fail(io, "unknown memory subcommand: {s} (run `lh memory --help`)", .{sub});
     }
 }
 

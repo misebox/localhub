@@ -54,7 +54,7 @@ const usage =
     \\  help       Show this help, or `lh help <command>` for one command
     \\  version    Show version
     \\
-    \\`lh <command> --help` (or -h) shows a command's help and runs nothing.
+    \\Command help: lh <command> --help  (or -h, or lh help <command>)
     \\
 ;
 
@@ -136,7 +136,7 @@ pub fn main(init: std.process.Init) !void {
     const cmd = std.meta.stringToEnum(Command, args[1]) orelse
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
 
-    // --help anywhere shows help and runs nothing, so `lh init --help` cannot init.
+    // --help anywhere shows the command's help instead of running it, so `lh init --help` cannot init.
     for (args[2..]) |arg| {
         if (isHelpFlag(arg)) return cli.write(io, commandUsage(cmd));
     }

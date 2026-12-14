@@ -47,7 +47,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     } else if (std.mem.eql(u8, sub, "diff")) {
         try showDiff(allocator, io, rest);
     } else {
-        cli.fail(io, "unknown review subcommand: {s}", .{sub});
+        cli.fail(io, "unknown review subcommand: {s} (run `lh review --help`)", .{sub});
     }
 }
 

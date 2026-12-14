@@ -55,7 +55,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         if (rest.len == 0) cli.fail(io, "usage: lh issue unblock <id>", .{});
         try move(allocator, io, rest[0], issues.blocked_dir, issues.open_dir, "Unblocked");
     } else {
-        cli.fail(io, "unknown issue subcommand: {s}", .{sub});
+        cli.fail(io, "unknown issue subcommand: {s} (run `lh issue --help`)", .{sub});
     }
 }
 

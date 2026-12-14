@@ -38,6 +38,6 @@ pub fn run(io: std.Io, args: []const [:0]const u8) !void {
     } else if (std.mem.eql(u8, target, "prompts")) {
         try cli.write(io, prompts_template);
     } else {
-        cli.fail(io, "unknown generate target (hooks/commands/prompts)", .{});
+        cli.fail(io, "unknown generate target (run `lh generate --help`)", .{});
     }
 }
