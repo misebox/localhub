@@ -12,6 +12,8 @@ const paths = @import("../lib/paths.zig");
 pub const log_path = paths.localhub_dir ++ "/hooks/permission.log";
 const max_log_bytes = 256 * 1024;
 const max_command_len = 200;
+/// The program name in Bash(<name>:*); a longer first word is cut.
+const max_prefix_len = 40;
 
 /// Errors are ignored so the hook never gets in Claude Code's way.
 pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -57,7 +59,8 @@ fn formatEntry(arena: Allocator, line: *std.ArrayList(u8), tool: []const u8, com
         return;
     };
     const trimmed = std.mem.trim(u8, cmd, " \t\r\n");
-    const first = trimmed[0 .. std.mem.findAny(u8, trimmed, " \t\r\n") orelse trimmed.len];
+    const word_end = std.mem.findAny(u8, trimmed, " \t\r\n") orelse trimmed.len;
+    const first = trimmed[0..@min(word_end, max_prefix_len)];
     try line.print(arena, "{s}({s}:*) | ", .{ tool, first });
 
     // One line, cut short: a long command may carry tokens or other secrets.
@@ -93,5 +96,5 @@ test formatEntry {
     const long: [max_command_len + 10]u8 = @splat('x');
     try formatEntry(arena, &line, "Bash", &long);
     try std.testing.expect(std.mem.endsWith(u8, line.items, " ..."));
-    try std.testing.expect(line.items.len < max_command_len + 30);
+    try std.testing.expect(line.items.len <= max_command_len + max_prefix_len + "Bash(:*) |  ...".len);
 }
