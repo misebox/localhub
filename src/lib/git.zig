@@ -47,3 +47,35 @@ pub fn runOrFail(allocator: std.mem.Allocator, io: Io, args: []const []const u8)
     allocator.free(result.stderr);
     return result.stdout;
 }
+
+/// Whether `name` is a valid branch name (also rejects names starting with '-').
+pub fn isValidBranchName(allocator: std.mem.Allocator, io: Io, name: []const u8) !bool {
+    var result = try run(allocator, io, &.{ "check-ref-format", "--branch", name });
+    defer result.deinit(allocator);
+    return result.success();
+}
+
+/// Whether the branch `name` exists and points to a commit.
+pub fn branchExists(allocator: std.mem.Allocator, io: Io, name: []const u8) !bool {
+    const ref = try std.fmt.allocPrint(allocator, "refs/heads/{s}", .{name});
+    defer allocator.free(ref);
+    var result = try run(allocator, io, &.{ "rev-parse", "--verify", "--quiet", ref });
+    defer result.deinit(allocator);
+    return result.success();
+}
+
+/// Whether tracked files have staged or unstaged changes.
+pub fn hasTrackedChanges(allocator: std.mem.Allocator, io: Io) !bool {
+    const out = try runOrFail(allocator, io, &.{ "status", "--porcelain", "--untracked-files=no" });
+    defer allocator.free(out);
+    return out.len > 0;
+}
+
+/// Name of the checked-out branch, or null on a detached HEAD. Caller owns the result.
+pub fn currentBranch(allocator: std.mem.Allocator, io: Io) !?[]u8 {
+    const out = try runOrFail(allocator, io, &.{ "branch", "--show-current" });
+    defer allocator.free(out);
+    const name = std.mem.trim(u8, out, " \r\n");
+    if (name.len == 0) return null;
+    return try allocator.dupe(u8, name);
+}

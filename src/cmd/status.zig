@@ -19,6 +19,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const w = &fw.interface;
 
     try w.print("Repository: {s}\n", .{cfg.repository_name});
+    if (cfg.base_branch.len > 0) try w.print("Base branch: {s}\n", .{cfg.base_branch});
 
     // Current branch
     if (git.runOrFail(allocator, io, &.{ "branch", "--show-current" })) |branch| {

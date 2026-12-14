@@ -19,7 +19,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\Usage: lh issue <subcommand> [args]
             \\
             \\Subcommands:
-            \\  create <title> [--body <text>]  Create a new issue and switch to its branch
+            \\  create <title> [--body <text>] [--from <branch>]
+            \\                                 Create an issue and a branch for it from
+            \\                                 base_branch (or <branch>) and switch to it
             \\  list [--all|--blocked]         List issues
             \\  show <id>                      Show issue details
             \\  close <id>                     Close an issue
@@ -59,16 +61,20 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 }
 
 fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) cli.fail(io, "usage: lh issue create <title> [--body <text>]", .{});
+    if (args.len == 0) cli.fail(io, "usage: lh issue create <title> [--body <text>] [--from <branch>]", .{});
 
     const title = std.mem.trim(u8, args[0], " \t");
     if (title.len == 0 or hasControlChar(title)) cli.fail(io, "the title must be a single non-empty line", .{});
 
     var body: []const u8 = "(describe the issue here)";
+    var from: ?[]const u8 = null;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         if ((std.mem.eql(u8, args[i], "--body") or std.mem.eql(u8, args[i], "-m")) and i + 1 < args.len) {
             body = args[i + 1];
+            i += 1;
+        } else if (std.mem.eql(u8, args[i], "--from") and i + 1 < args.len) {
+            from = args[i + 1];
             i += 1;
         } else {
             cli.fail(io, "unknown argument: {s}", .{args[i]});
@@ -101,8 +107,17 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     const branch_name = try std.fmt.allocPrint(allocator, "feature/issue-{s}-{s}", .{ id_str, slug });
     defer allocator.free(branch_name);
 
+    const base = from orelse try issues.defaultBase(allocator, io, cfg.base_branch) orelse
+        cli.fail(io, "no base branch: set base_branch in {s} or pass --from <branch>", .{config_path});
+    if (!try git.isValidBranchName(allocator, io, base) or !try git.branchExists(allocator, io, base)) {
+        cli.fail(io, "base branch {s} does not exist or has no commits", .{base});
+    }
+    if (try git.hasTrackedChanges(allocator, io)) {
+        cli.fail(io, "commit or stash your changes first: lh issue create switches to a new branch from {s}", .{base});
+    }
+
     // Create the branch first, so a failure leaves nothing behind.
-    var git_result = try git.run(allocator, io, &.{ "switch", "-c", branch_name });
+    var git_result = try git.run(allocator, io, &.{ "switch", "-c", branch_name, base });
     defer git_result.deinit(allocator);
     if (!git_result.success()) {
         cli.fail(io, "git switch -c {s} failed: {s}", .{ branch_name, std.mem.trim(u8, git_result.stderr, " \r\n") });
@@ -115,6 +130,7 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
         \\status: open
         \\created: {s}
         \\branch: {s}
+        \\base: {s}
         \\---
         \\
         \\# {s}
@@ -123,7 +139,7 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
         \\
         \\{s}
         \\
-    , .{ id_str, title, &date.today(allocator, io), branch_name, title, body });
+    , .{ id_str, title, &date.today(allocator, io), branch_name, base, title, body });
     defer allocator.free(issue_content);
 
     try Io.Dir.cwd().writeFile(io, .{
@@ -135,7 +151,7 @@ fn create(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     cfg.next_issue_id = id + 1;
     try config_mod.write(io, config_path, cfg);
 
-    try cli.print(io, "Created issue #{s}: {s}\nBranch: {s}\nFile:   {s}\n", .{ id_str, title, branch_name, filename });
+    try cli.print(io, "Created issue #{s}: {s}\nBranch: {s} (from {s})\nFile:   {s}\n", .{ id_str, title, branch_name, base, filename });
 }
 
 fn list(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -196,7 +212,7 @@ fn listDir(allocator: std.mem.Allocator, io: Io, w: *Io.Writer, dir_path: []cons
 
         const content = try dir.readFileAlloc(io, file_name, allocator, .limited(1 << 20));
         defer allocator.free(content);
-        const title = frontmatterField(content, "title") orelse name[dash_pos + 1 ..];
+        const title = issues.frontmatterField(content, "title") orelse name[dash_pos + 1 ..];
 
         try w.print("#{s}  {s: <8}{s}\n", .{ id_part, status, title });
     }
@@ -220,7 +236,8 @@ fn show(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void 
     try cli.write(io, content);
 }
 
-/// Move an issue between open/, blocked/ and closed/, optionally appending a dated note.
+/// Move an issue between open/, blocked/ and closed/, set its status to the
+/// destination directory name, and optionally append a dated note.
 fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const u8, to: []const u8, note: ?[]const u8) !void {
     var lk = try lock_mod.Lock.acquire(io, lock_path);
     defer lk.release();
@@ -236,6 +253,13 @@ fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const
 
     if (files.exists(io, dest_path)) cli.fail(io, "{s} already exists", .{dest_path});
     try Io.Dir.rename(.cwd(), src_path, .cwd(), dest_path, io);
+
+    const content = try Io.Dir.cwd().readFileAlloc(io, dest_path, allocator, .limited(16 << 20));
+    defer allocator.free(content);
+    if (try issues.setFrontmatterField(allocator, content, "status", std.fs.path.basename(to))) |updated| {
+        defer allocator.free(updated);
+        try files.writeAtomic(io, dest_path, updated);
+    }
 
     if (note) |text| try appendComment(allocator, io, dest_path, text);
 
@@ -260,22 +284,6 @@ fn appendComment(allocator: std.mem.Allocator, io: Io, path: []const u8, text: [
 
 // --- helpers ---
 
-/// Value of "field: value" inside the leading --- frontmatter block.
-fn frontmatterField(content: []const u8, field: []const u8) ?[]const u8 {
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    const first = lines.next() orelse return null;
-    if (!std.mem.eql(u8, std.mem.trim(u8, first, " \r"), "---")) return null;
-    while (lines.next()) |line| {
-        const trimmed = std.mem.trim(u8, line, " \t\r");
-        if (std.mem.eql(u8, trimmed, "---")) return null;
-        if (std.mem.startsWith(u8, trimmed, field) and
-            std.mem.startsWith(u8, trimmed[field.len..], ": "))
-        {
-            return trimmed[field.len + 2 ..];
-        }
-    }
-    return null;
-}
 
 fn hasControlChar(text: []const u8) bool {
     for (text) |c| {
@@ -309,10 +317,4 @@ test toSlug {
     const s2 = try toSlug(a, "ログイン");
     defer a.free(s2);
     try std.testing.expectEqualStrings("untitled", s2);
-}
-
-test frontmatterField {
-    const doc = "---\nid: 001\ntitle: Hello\n---\n\ntitle: not this\n";
-    try std.testing.expectEqualStrings("Hello", frontmatterField(doc, "title") orelse return error.TestUnexpectedResult);
-    try std.testing.expect(frontmatterField(doc, "missing") == null);
 }

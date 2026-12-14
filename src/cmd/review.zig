@@ -65,17 +65,35 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
             cli.fail(io, "unknown argument: {s}", .{args[i]});
         }
     }
-    if (issue_id) |iid| {
-        const path = issues.find(allocator, io, iid) catch cli.fail(io, "invalid issue id: {s}", .{iid}) orelse
-            cli.fail(io, "issue #{s} not found", .{iid});
-        allocator.free(path);
-    }
 
     var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
     defer lk.release();
 
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
+
+    // The issue records the branch it started from; otherwise use the project's base branch.
+    var issue_content: ?[]u8 = null;
+    defer if (issue_content) |c| allocator.free(c);
+    if (issue_id) |iid| {
+        const path = issues.find(allocator, io, iid) catch cli.fail(io, "invalid issue id: {s}", .{iid}) orelse
+            cli.fail(io, "issue #{s} not found", .{iid});
+        defer allocator.free(path);
+        issue_content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+    }
+    const issue_base = if (issue_content) |c| issues.frontmatterField(c, "base") else null;
+    const base = issue_base orelse try issues.defaultBase(allocator, io, cfg.base_branch) orelse
+        cli.fail(io, "no base branch: set base_branch in {s}", .{config_path});
+    if (!try git.isValidBranchName(allocator, io, base)) cli.fail(io, "invalid base branch: {s}", .{base});
+
+    const merge_base_out = git.runOrFail(allocator, io, &.{ "merge-base", base, "HEAD" }) catch
+        cli.fail(io, "cannot find a common commit of {s} and HEAD", .{base});
+    defer allocator.free(merge_base_out);
+    const merge_base = std.mem.trim(u8, merge_base_out, " \r\n");
+
+    // Committed and uncommitted changes to tracked files since the branch left base.
+    const diff_output = try git.runOrFail(allocator, io, &.{ "diff", merge_base });
+    defer allocator.free(diff_output);
 
     const id = cfg.next_review_id;
     var id_buf: ids.Buf = undefined;
@@ -96,20 +114,18 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     const diff_path = try std.fmt.allocPrint(allocator, "{s}/diff.patch", .{review_dir});
     defer allocator.free(diff_path);
 
-    const diff_output = git.runOrFail(allocator, io, &.{ "diff", "local/main..HEAD" }) catch
-        try git.runOrFail(allocator, io, &.{"diff"});
-    defer allocator.free(diff_output);
-
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = diff_path, .data = diff_output });
 
     cfg.next_review_id = id + 1;
     try config_mod.write(io, config_path, cfg);
 
     if (issue_id) |iid| {
-        try cli.print(io, "Started review #{s} for issue #{s}\nDiff saved: {s}\n", .{ id_str, iid, diff_path });
+        try cli.print(io, "Started review #{s} for issue #{s}\n", .{ id_str, iid });
     } else {
-        try cli.print(io, "Started review #{s}\nDiff saved: {s}\n", .{ id_str, diff_path });
+        try cli.print(io, "Started review #{s}\n", .{id_str});
     }
+    try cli.print(io, "Diff saved: {s} (changes since {s}; untracked files are not included)\n", .{ diff_path, base });
+    if (diff_output.len == 0) cli.warn(io, "the diff is empty", .{});
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

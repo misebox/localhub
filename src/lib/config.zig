@@ -5,12 +5,15 @@ const files = @import("files.zig");
 pub const Config = struct {
     repository_name: []const u8,
     version: []const u8,
+    /// Branch that new issue branches start from. Empty if not set.
+    base_branch: []const u8,
     next_issue_id: u32,
     next_review_id: u32,
 
     pub fn deinit(self: *Config, allocator: std.mem.Allocator) void {
         allocator.free(self.repository_name);
         allocator.free(self.version);
+        allocator.free(self.base_branch);
     }
 };
 
@@ -22,6 +25,7 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
     var config = Config{
         .repository_name = try allocator.dupe(u8, ""),
         .version = try allocator.dupe(u8, "0.1.0"),
+        .base_branch = try allocator.dupe(u8, ""),
         .next_issue_id = 1,
         .next_review_id = 1,
     };
@@ -37,11 +41,11 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
             const value = std.mem.trim(u8, trimmed[eq_pos + 1 ..], " \t");
 
             if (std.mem.eql(u8, key, "repository_name")) {
-                allocator.free(config.repository_name);
-                config.repository_name = try allocator.dupe(u8, value);
+                try replace(allocator, &config.repository_name, value);
             } else if (std.mem.eql(u8, key, "version")) {
-                allocator.free(config.version);
-                config.version = try allocator.dupe(u8, value);
+                try replace(allocator, &config.version, value);
+            } else if (std.mem.eql(u8, key, "base_branch")) {
+                try replace(allocator, &config.base_branch, value);
             } else if (std.mem.eql(u8, key, "next_issue_id")) {
                 config.next_issue_id = std.fmt.parseInt(u32, value, 10) catch return error.InvalidConfig;
             } else if (std.mem.eql(u8, key, "next_review_id")) {
@@ -53,15 +57,22 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
     return config;
 }
 
+fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const u8) !void {
+    const copy = try allocator.dupe(u8, value);
+    allocator.free(field.*);
+    field.* = copy;
+}
+
 /// Write config to file.
 pub fn write(io: Io, config_path: []const u8, config: Config) !void {
-    var buf: [1024]u8 = undefined;
+    var buf: [2048]u8 = undefined;
     const content = try std.fmt.bufPrint(&buf,
         \\repository_name = {s}
         \\version = {s}
+        \\base_branch = {s}
         \\next_issue_id = {d}
         \\next_review_id = {d}
         \\
-    , .{ config.repository_name, config.version, config.next_issue_id, config.next_review_id });
+    , .{ config.repository_name, config.version, config.base_branch, config.next_issue_id, config.next_review_id });
     try files.writeAtomic(io, config_path, content);
 }

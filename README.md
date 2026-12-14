@@ -17,12 +17,14 @@ zig build
 
 ```sh
 cd your-project
-lh init                            # creates .localhub/, bare repo, hooks, commands
-lh issue create "Add login page"   # creates issue #001 + switches to feature/issue-001-add-login-page
+lh init                            # creates .localhub/, hooks, commands; records the current branch as base_branch
+lh issue create "Add login page"   # creates issue #001 + switches to feature/issue-001-add-login-page, branched from base_branch
 # ... edit files ...
-lh review start --issue 1          # open a review for the issue
+lh review start --issue 1          # open a review of the changes since the issue's base branch
 lh issue close 1                   # done
 ```
+
+`lh issue create` refuses to run while tracked files have uncommitted changes, because it switches branches. Use `--from <branch>` to start from another branch. To change the default, edit `base_branch` in `.localhub/config`.
 
 ## Files lh writes
 
@@ -30,7 +32,7 @@ lh issue close 1                   # done
 
 | Path | What happens |
 |---|---|
-| `.localhub/` | issues, reviews, memory, bare repo, hook scripts |
+| `.localhub/` | config, issues, reviews, memory, hook scripts |
 | `.claude/settings.local.json` | lh hooks and `Bash(lh:*)` are merged in; other settings are kept. If the file cannot be parsed, it is left as is and `settings.local.json.lh-new` is written |
 | `.claude/commands/lh-*.md` | slash commands |
 | `CLAUDE.local.md` | a `## localhub` section is appended if missing |
@@ -41,16 +43,16 @@ lh issue close 1                   # done
 ## Usage
 
 ```
-lh init [name]                     Initialize .localhub/ with bare repo
+lh init [name]                     Initialize .localhub/
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
-lh issue create <title>            Create branch + issue
+lh issue create <title> [--from <branch>]   Create branch + issue
 lh issue list [--all|--blocked]    List issues
 lh issue show <id>                 Show issue
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
 lh issue block <id> <reason>       Block issue
 lh issue unblock <id>              Unblock issue
-lh review start [--issue <id>]     Start review (saves diff)
+lh review start [--issue <id>]     Start review (saves the diff since the base branch)
 lh review add <id> <persp> <msg>   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review list/show/diff           View reviews

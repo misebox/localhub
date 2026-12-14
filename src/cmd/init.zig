@@ -26,6 +26,14 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 
     // Determine repository name: use arg or infer from cwd
     const repo_name: []const u8 = if (args.len > 0) args[0] else std.fs.path.basename(cwd_path);
+    for (repo_name) |c| {
+        if (std.ascii.isControl(c)) cli.fail(io, "the repository name must be a single line", .{});
+    }
+
+    // New issue branches start from the branch checked out now.
+    const base_branch = try git.currentBranch(allocator, io) orelse
+        cli.fail(io, "HEAD is detached: switch to the branch issues should start from, then run `lh init`", .{});
+    defer allocator.free(base_branch);
 
     // Create directory structure (update also ensures dirs, but init needs them for config write)
     for (update_cmd.data_dirs) |dir| {
@@ -36,6 +44,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     try config.write(io, paths.localhub_dir ++ "/config", .{
         .repository_name = repo_name,
         .version = "0.1.0",
+        .base_branch = base_branch,
         .next_issue_id = 1,
         .next_review_id = 1,
     });
@@ -52,30 +61,15 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         .data = "",
     });
 
-    // Initialize bare repo
-    var bare_result = try git.run(allocator, io, &.{ "init", "--bare", paths.localhub_dir ++ "/local.git" });
-    defer bare_result.deinit(allocator);
-    if (!bare_result.success()) {
-        cli.fail(io, "failed to create bare repo", .{});
-    }
-
-    // Add remote "local"
-    var remote_result = try git.run(allocator, io, &.{ "remote", "add", "local", paths.localhub_dir ++ "/local.git" });
-    defer remote_result.deinit(allocator);
-
-    // Push current branch to local
-    var push_result = try git.run(allocator, io, &.{ "push", "local", "HEAD" });
-    defer push_result.deinit(allocator);
-
     try cli.print(io,
         \\[localhub] Initialized .localhub/ for {s}
-        \\  Bare repo: .localhub/local.git/ (remote "local")
-        \\  Issues:    .localhub/issues/{{open,closed,blocked}}/
-        \\  Reviews:   .localhub/reviews/{{active,done}}/
-        \\  Memory:    .localhub/memory/patterns.jsonl
+        \\  Base branch: {s} (new issue branches start here)
+        \\  Issues:      .localhub/issues/{{open,closed,blocked}}/
+        \\  Reviews:     .localhub/reviews/{{active,done}}/
+        \\  Memory:      .localhub/memory/patterns.jsonl
         \\
         \\
-    , .{repo_name});
+    , .{ repo_name, base_branch });
 
     // Install hooks, commands, CLAUDE.local.md, and exclude them from git
     try update_cmd.run(allocator, io, &.{});
