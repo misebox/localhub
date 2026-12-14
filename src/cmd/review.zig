@@ -11,7 +11,7 @@ const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
 const diff_mod = @import("../lib/diff.zig");
 const view = @import("review_view.zig");
-const builtin = @import("builtin");
+const web = @import("web.zig");
 
 const lh = paths.localhub_dir;
 const active_dir = lh ++ "/reviews/active";
@@ -31,10 +31,12 @@ pub const usage =
             \\                                --at: the file, and line in its new version, it is about
             \\  verdict <id> <approve|request-changes>  Set verdict; approve finishes the review
             \\  cancel <id>                   Finish an open review without a verdict
-            \\  list                          List reviews
-            \\  show <id> [--web [--no-open]] Findings next to the diff lines they are about.
-            \\                                --web: as an HTML page (whole diff) in the browser;
-            \\                                --no-open: only write the page
+            \\  list [--web]                  List reviews
+            \\  show <id> [--web]             Findings next to the diff lines they are about
+            \\                                (--web: the whole diff with them)
+            \\
+            \\--web: write the pages to .localhub/web/ and open this one in the browser.
+            \\--no-open with --web: only write them.
             \\  diff <id>                     Show saved diff (colored in a terminal)
             \\
 ;
@@ -54,6 +56,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     } else if (std.mem.eql(u8, sub, "cancel")) {
         try cancel(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
+        const parsed = try web.takeOptions(allocator, io, rest);
+        defer allocator.free(parsed.rest);
+        if (parsed.rest.len > 0) cli.fail(io, "unexpected argument: {s} (usage: lh review list [--web])", .{parsed.rest[0]});
+        if (parsed.options.web) return web.publish(allocator, io, .reviews, parsed.options.no_open);
         try listReviews(allocator, io);
     } else if (std.mem.eql(u8, sub, "show")) {
         try showReview(allocator, io, rest);
@@ -366,58 +372,22 @@ fn listReviews(allocator: std.mem.Allocator, io: Io) !void {
 
 fn showReview(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     const show_usage = "usage: lh review show <id> [--web [--no-open]]";
-    var id_arg: ?[]const u8 = null;
-    var web = false;
-    var no_open = false;
-    for (args) |a| {
-        if (std.mem.eql(u8, a, "--web")) {
-            web = true;
-        } else if (std.mem.eql(u8, a, "--no-open")) {
-            no_open = true;
-        } else if (id_arg == null and !(a.len > 0 and a[0] == '-')) {
-            id_arg = a;
-        } else {
-            cli.fail(io, "unexpected argument: {s} ({s})", .{ a, show_usage });
-        }
-    }
-    const id_text = id_arg orelse cli.fail(io, "{s}", .{show_usage});
-    if (no_open and !web) cli.fail(io, "--no-open applies to --web", .{});
+    const parsed = try web.takeOptions(allocator, io, args);
+    defer allocator.free(parsed.rest);
+    if (parsed.rest.len != 1 or parsed.rest[0].len == 0 or parsed.rest[0][0] == '-') cli.fail(io, "{s}", .{show_usage});
 
-    const review_dir = try findReviewDir(allocator, io, id_text);
+    const review_dir = try findReviewDir(allocator, io, parsed.rest[0]);
     defer allocator.free(review_dir);
+    const id = std.fs.path.basename(review_dir);
+    if (parsed.options.web) return web.publish(allocator, io, .{ .review = id }, parsed.options.no_open);
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const review = try view.load(arena, io, review_dir, std.fs.path.basename(review_dir), std.mem.startsWith(u8, review_dir, done_dir));
-
-    if (!web) {
-        var buf: [8192]u8 = undefined;
-        var fw = cli.stdoutWriter(io, &buf);
-        try view.writeText(&fw.interface, review, try Io.File.stdout().isTty(io));
-        return fw.interface.flush();
-    }
-
-    var aw: Io.Writer.Allocating = .init(arena);
-    try view.writeHtml(&aw.writer, review);
-    const html_path = try std.fmt.allocPrint(arena, "{s}/review.html", .{review_dir});
-    try files.writeAtomic(io, html_path, aw.written());
-
-    const root = try std.process.currentPathAlloc(io, arena);
-    const abs = try std.fs.path.join(arena, &.{ root, html_path });
-    try cli.print(io, "Wrote {s}\n", .{abs});
-    if (no_open) return;
-    if (!openInBrowser(arena, io, abs)) cli.warn(io, "could not open a browser; open the file above", .{});
-}
-
-/// Open `path` with the desktop's default handler. False if that failed.
-fn openInBrowser(allocator: std.mem.Allocator, io: Io, path: []const u8) bool {
-    const opener = if (builtin.os.tag == .macos) "open" else "xdg-open";
-    const result = std.process.run(allocator, io, .{ .argv = &.{ opener, path } }) catch return false;
-    return switch (result.term) {
-        .exited => |code| code == 0,
-        else => false,
-    };
+    const review = try view.load(arena_state.allocator(), io, review_dir, id, std.mem.startsWith(u8, review_dir, done_dir));
+    var buf: [8192]u8 = undefined;
+    var fw = cli.stdoutWriter(io, &buf);
+    try view.writeText(&fw.interface, review, try Io.File.stdout().isTty(io));
+    try fw.interface.flush();
 }
 
 fn showDiff(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

@@ -90,8 +90,8 @@ lh issue depends <id> <ids>        Replace its dependencies ("" for none)
 lh issue delete <id>               Delete an issue no other issue depends on
 lh issue start <id> [--from <branch>] [--worktree]   Create the issue branch and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
-lh issue list [--all|--blocked]    List issues ("waits for #N" while a dependency is open)
-lh issue show <id>                 Show issue
+lh issue list [--all|--blocked] [--web]   List issues ("waits for #N" while a dependency is open)
+lh issue show <id> [--web]         Show issue
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
 lh issue block <id> <reason>       Block issue
@@ -100,12 +100,15 @@ lh review start [--issue <id>] [--include-untracked]   Start review (saves the d
 lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict
-lh review show <id> [--web]        Findings next to their diff lines; --web: HTML page in the browser
+lh review show <id> [--web]        Findings next to their diff lines
 lh review list/diff                List reviews / show the saved diff
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
-lh status                          Project overview
+lh status [--web]                  Project overview
+
+--web (on status, issue list/show, review list/show) writes the issues and reviews as linked
+HTML pages to .localhub/web/ and opens the requested one in the browser; --no-open only writes them.
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

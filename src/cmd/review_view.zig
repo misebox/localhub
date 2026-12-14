@@ -4,6 +4,7 @@
 const std = @import("std");
 const Io = std.Io;
 const diff = @import("../lib/diff.zig");
+const html = @import("../lib/html.zig");
 const issues = @import("../lib/issues.zig");
 
 pub const Finding = struct {
@@ -322,30 +323,21 @@ fn textFinding(w: *Io.Writer, st: Style, f: Finding, with_location: bool) !void 
 
 // ── HTML ───────────────────────────────────────────────────────────
 
-/// A self-contained page: the whole diff with each finding under its line.
+/// The page content: the whole diff with each finding under its line.
 /// Files with findings are open; the others are folded.
 pub fn writeHtml(w: *Io.Writer, r: Review) !void {
-    try w.print(
-        \\<!DOCTYPE html>
-        \\<html lang="en">
-        \\<head>
-        \\<meta charset="utf-8">
-        \\<meta name="viewport" content="width=device-width, initial-scale=1">
-        \\<title>Review #{s}</title>
-        \\<style>{s}</style>
-        \\</head>
-        \\<body>
-        \\<header>
-        \\<h1>Review #{s} <span class="state">{s}</span></h1>
-        \\<p>Verdict: <strong>
-    , .{ r.id, css, r.id, if (r.done) "done" else "active" });
-    try escaped(w, r.verdict orelse "(none yet)");
-    try w.writeAll("</strong> · ");
+    try w.print("<h1>Review #{s} ", .{r.id});
+    try html.label(w, if (r.done) "done" else "active");
+    if (r.verdict) |v| {
+        try w.writeAll(" ");
+        try html.label(w, v);
+    }
+    try w.writeAll("</h1>\n<p class=\"muted\">");
     try writeCounts(w, r);
     try w.writeAll("</p>\n");
 
     if (r.files.len > 0) {
-        try w.writeAll("<nav><ul>\n");
+        try w.writeAll("<ul class=\"files\">\n");
         for (r.files, 0..) |file, fi| {
             var n: usize = 0;
             for (r.places) |p| {
@@ -357,11 +349,10 @@ pub fn writeHtml(w: *Io.Writer, r: Review) !void {
             if (n > 0) try w.print(" <span class=\"count\">{d}</span>", .{n});
             try w.writeAll("</li>\n");
         }
-        try w.writeAll("</ul></nav>\n");
+        try w.writeAll("</ul>\n");
     } else {
         try w.writeAll("<p class=\"muted\">The diff is empty.</p>\n");
     }
-    try w.writeAll("</header>\n<main>\n");
 
     if (countPlaced(r, .general) > 0) {
         try w.writeAll("<section class=\"group\"><h2>General</h2>\n");
@@ -397,7 +388,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review) !void {
         } else if (file.hunks.len == 0) {
             try w.writeAll("<p class=\"muted\">No text changes</p>\n");
         } else {
-            try w.writeAll("<table>\n");
+            try w.writeAll("<table class=\"diff\">\n");
             for (file.hunks, 0..) |h, hi| {
                 try w.writeAll("<tr class=\"hunk\"><td></td><td></td><td>");
                 try escaped(w, h.header);
@@ -423,7 +414,6 @@ pub fn writeHtml(w: *Io.Writer, r: Review) !void {
         for (r.findings, r.places) |f, p| if (p == .outside) try htmlFinding(w, f, true);
         try w.writeAll("</section>\n");
     }
-    try w.writeAll("</main>\n</body>\n</html>\n");
 }
 
 fn htmlLine(w: *Io.Writer, l: diff.Line) !void {
@@ -459,59 +449,4 @@ fn htmlFinding(w: *Io.Writer, f: Finding, with_location: bool) !void {
     try w.writeAll("</div></div>\n");
 }
 
-fn escaped(w: *Io.Writer, s: []const u8) !void {
-    var start: usize = 0;
-    for (s, 0..) |c, i| {
-        const rep: []const u8 = switch (c) {
-            '&' => "&amp;",
-            '<' => "&lt;",
-            '>' => "&gt;",
-            '"' => "&quot;",
-            '\'' => "&#39;",
-            else => continue,
-        };
-        try w.writeAll(s[start..i]);
-        try w.writeAll(rep);
-        start = i + 1;
-    }
-    try w.writeAll(s[start..]);
-}
-
-test escaped {
-    var buf: [64]u8 = undefined;
-    var w: Io.Writer = .fixed(&buf);
-    try escaped(&w, "<a href=\"x\">&'</a>");
-    try std.testing.expectEqualStrings("&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;", w.buffered());
-}
-
-const css =
-    \\:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--muted:#656d76;--line:#d0d7de;--add:#e6ffec;--del:#ffebe9;--hunk:#ddf4ff;--card:#fff8c5}
-    \\@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--line:#30363d;--add:#12261e;--del:#25171c;--hunk:#121d2f;--card:#2b2611}}
-    \\body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Segoe UI",sans-serif}
-    \\header,main{max-width:1200px;margin:0 auto;padding:0 16px}
-    \\h1{font-size:22px;margin:16px 0 4px}h2{font-size:16px;margin:0 0 8px}
-    \\.state,.muted{color:var(--muted);font-weight:normal}
-    \\nav ul{list-style:none;padding:0;margin:8px 0 16px;columns:2}
-    \\nav a{color:inherit}
-    \\.count{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:#d4a72c;color:#000;font-size:12px;text-align:center}
-    \\.group,.file{border:1px solid var(--line);border-radius:6px;margin:0 0 16px;padding:12px}
-    \\.file{padding:0}
-    \\.file>summary{padding:8px 12px;cursor:pointer;font-family:ui-monospace,Menlo,monospace;border-bottom:1px solid var(--line)}
-    \\.file>.finding{margin:8px 12px}
-    \\.file>p{margin:8px 12px}
-    \\.tag{font-size:12px;padding:0 6px;border-radius:4px}.tag.add{background:var(--add)}.tag.del{background:var(--del)}
-    \\table{border-collapse:collapse;width:100%;font:12px/1.45 ui-monospace,Menlo,monospace}
-    \\td{padding:0 8px;vertical-align:top}
-    \\td.n{width:1%;text-align:right;color:var(--muted);user-select:none;white-space:nowrap}
-    \\td.code{white-space:pre-wrap;word-break:break-all;tab-size:4}
-    \\tr.add{background:var(--add)}tr.del{background:var(--del)}
-    \\tr.hunk td{background:var(--hunk);color:var(--muted)}
-    \\tr.nonl td{color:var(--muted)}
-    \\tr.note-row td{padding:6px 8px 6px 80px;font:14px/1.5 -apple-system,"Segoe UI",sans-serif}
-    \\.finding{background:var(--card);border:1px solid var(--line);border-left:4px solid #d4a72c;border-radius:6px;padding:8px 12px;margin:0 0 8px}
-    \\.finding:last-child{margin-bottom:0}
-    \\.badge{font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;color:#fff;background:#57606a}
-    \\.p0 .badge{background:#cf222e}.p1 .badge{background:#0969da}.p2 .badge{background:#8250df}.p3 .badge{background:#1a7f37}.p4 .badge{background:#bc4c00}.p5 .badge{background:#57606a}
-    \\.loc{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
-    \\.text{white-space:pre-wrap;margin-top:4px}
-;
+const escaped = html.escaped;

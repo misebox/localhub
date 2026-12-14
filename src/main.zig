@@ -103,9 +103,12 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         ,
         .status =>
-        \\Usage: lh status
+        \\Usage: lh status [--web [--no-open]]
         \\
         \\Show the base branch, current branch, and counts of issues, reviews and patterns.
+        \\  --web      Write the issues and reviews as linked pages to .localhub/web/
+        \\             and open the overview in the browser
+        \\  --no-open  With --web: only write the pages
         \\
         ,
         .track =>
@@ -228,6 +231,8 @@ test {
     _ = @import("cmd/review_view.zig");
     _ = @import("lib/diff.zig");
     _ = @import("cmd/review_watch.zig");
+    _ = @import("cmd/web.zig");
+    _ = @import("lib/html.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");

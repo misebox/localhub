@@ -11,6 +11,7 @@ const issues = @import("../lib/issues.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
 const update_cmd = @import("update.zig");
+const web = @import("web.zig");
 
 const lh = paths.localhub_dir;
 const lock_path = lh ++ "/tmp/issue.lock";
@@ -54,6 +55,9 @@ pub const usage =
             \\  list [--all|--blocked]   Open issues ("waits for #N" while a dependency
             \\                           is open); --all adds blocked and closed ones
             \\  show <id>                The issue file
+            \\  list --web, show <id> --web
+            \\                           Write the pages to .localhub/web/ and open this
+            \\                           one in the browser (--no-open: only write them)
             \\
             \\Markdown files: the first line "# Title" is the title. Lines right after
             \\it may set "depends: 3,5" and "slug: email-limit"; the rest is the body.
@@ -859,7 +863,10 @@ fn gitOrFail(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !vo
 
 // ── list / show / move / comment ───────────────────────────────────
 
-fn list(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+fn list(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !void {
+    const parsed = try web.takeOptions(allocator, io, all_args);
+    defer allocator.free(parsed.rest);
+    const args = parsed.rest;
     var show_all = false;
     var show_blocked = false;
     for (args) |a| {
@@ -871,6 +878,8 @@ fn list(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void 
             cli.fail(io, "unknown argument: {s}", .{a});
         }
     }
+    // The page lists every issue, grouped by status.
+    if (parsed.options.web) return web.publish(allocator, io, .issues, parsed.options.no_open);
 
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
@@ -937,11 +946,18 @@ fn lessThanById(_: void, a: []const u8, b: []const u8) bool {
     return ida < idb;
 }
 
-fn show(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) cli.fail(io, "usage: lh issue show <id>", .{});
+fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !void {
+    const parsed = try web.takeOptions(allocator, io, all_args);
+    defer allocator.free(parsed.rest);
+    const args = parsed.rest;
+    if (args.len != 1) cli.fail(io, "usage: lh issue show <id> [--web]", .{});
 
     const path = try findIssue(allocator, io, args[0]);
     defer allocator.free(path);
+    if (parsed.options.web) {
+        const name = std.fs.path.basename(path);
+        return web.publish(allocator, io, .{ .issue = name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len] }, parsed.options.no_open);
+    }
 
     const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(content);

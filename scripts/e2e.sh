@@ -288,10 +288,26 @@ has ">> [security] <b>check</b> this"
 has "== Not in the diff =="
 has ">> [style] other.txt:1  elsewhere"
 ok "$lh" review show 1 --web --no-open
-has "review.html"
-contains .localhub/reviews/active/001/review.html "&lt;b&gt;check&lt;/b&gt; this"
-contains .localhub/reviews/active/001/review.html '<details id="f0" class="file" open>'
+has ".localhub/web/review-001.html"
+contains .localhub/web/review-001.html "&lt;b&gt;check&lt;/b&gt; this"
+contains .localhub/web/review-001.html '<details id="f0" class="file" open>'
+contains .localhub/web/review-001.html '<a class="brand" href="index.html">LocalHub</a>'
 ng "$lh" review show 1 --no-open
+ok "$lh" review list --web --no-open
+has ".localhub/web/reviews.html"
+contains .localhub/web/reviews.html 'href="review-001.html"'
+ok "$lh" issue show 1 --web --no-open
+has ".localhub/web/issue-001.html"
+contains .localhub/web/issue-001.html "Add login page"
+ok "$lh" issue list --web --no-open
+has ".localhub/web/issues.html"
+contains .localhub/web/issues.html 'href="issue-001.html"'
+ok "$lh" status --web --no-open
+has ".localhub/web/index.html"
+contains .localhub/web/index.html "LocalHub"
+ng "$lh" status --no-open
+git status --porcelain >"$out"
+lacks ".localhub"
 ok "$lh" review diff 1
 has "+more"
 lacks "$(printf '\033')"

@@ -107,6 +107,18 @@ To see what is there:
     lh issue list --all         # open, blocked and closed
     lh issue list --blocked
     lh issue show 1
+    lh issue show 1 --web       # in the browser
+    lh issue list --web         # all issues, by status, in the browser
+
+To read issues and reviews in a browser, add `--web` to `lh status`,
+`lh issue list`, `lh issue show`, `lh review list` or `lh review show`:
+
+- lh writes every issue and review as linked pages to `.localhub/web/` and
+  opens the one you asked for. `lh status --web` opens the overview.
+- The pages are plain files: no server runs and nothing is sent anywhere.
+  They show the state when they were written; run the command again to
+  refresh them.
+- `--no-open` only writes them, for example over SSH.
 
 ## work: work on an issue
 
@@ -204,9 +216,7 @@ To look at reviews:
     lh review diff 1         # the saved diff
     lh review list
 
-- `--web` writes `review.html` in the review's directory and opens it.
-  `--no-open` only writes it, for example over SSH.
-- In the page, files with findings are open and the others folded.
+- In the `--web` page, files with findings are open and the others folded.
 - `lh review diff` is colored in a terminal. Piped, it is a plain patch,
   so `lh review diff 1 | delta` works too.
 
