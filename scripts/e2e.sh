@@ -14,8 +14,12 @@ lh=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 [ -x "$lh" ] || { echo "usage: $0 <path-to-lh>" >&2; exit 1; }
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-mkdir -p "$root/.zig-cache/e2e"
-work=$(mktemp -d "$root/.zig-cache/e2e/run.XXXXXX")
+# E2E_DIR: where to create the work directory (the Docker run sets it, since
+# the repository is mounted read-only there).
+e2e_dir=${E2E_DIR:-$root/.zig-cache/e2e}
+mkdir -p "$e2e_dir"
+e2e_dir=$(cd "$e2e_dir" && pwd -P)
+work=$(mktemp -d "$e2e_dir/run.XXXXXX")
 out="$work/out"
 if [ "${E2E_KEEP:-}" = "1" ]; then
     echo "Keeping $work"
@@ -23,8 +27,8 @@ else
     trap 'rm -rf "$work"' EXIT
 fi
 # Keep git and lh from finding this repository above the test repositories.
-export GIT_CEILING_DIRECTORIES="$root/.zig-cache/e2e"
-d=$root
+export GIT_CEILING_DIRECTORIES="$e2e_dir"
+d=$e2e_dir
 while [ "$d" != "/" ]; do
     [ -e "$d/.localhub" ] && { echo "e2e needs no .localhub/ above it: $d/.localhub" >&2; exit 1; }
     d=$(dirname "$d")
@@ -137,7 +141,8 @@ clean
 cp CLAUDE.local.md "$work/section.md"
 old_section=$'## localhub\n\nold text'
 printf '# My notes\n\n%s\n\n## Mine\nkeep me\n' "$old_section" >CLAUDE.local.md
-old_hash=$(printf '%s' "$old_section" | shasum -a 256 | cut -d' ' -f1)
+if command -v sha256sum >/dev/null 2>&1; then sha256=(sha256sum); else sha256=(shasum -a 256); fi
+old_hash=$(printf '%s' "$old_section" | "${sha256[@]}" | cut -d' ' -f1)
 grep -v 'CLAUDE.local.md#localhub' .localhub/installed-files >"$work/record"
 echo "$old_hash CLAUDE.local.md#localhub" >>"$work/record"
 cp "$work/record" .localhub/installed-files
