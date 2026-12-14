@@ -18,6 +18,11 @@ else
     trap 'rm -rf "$work"' EXIT
 fi
 
+# Hook scripts run `lh` from PATH: make that the binary under test.
+mkdir -p "$work/bin"
+ln -s "$lh" "$work/bin/lh"
+export PATH="$work/bin:$PATH"
+
 passed=0
 fail() {
     echo "FAIL: $*" >&2
@@ -211,6 +216,11 @@ ok deny_json '"git commit -m \"rm -rf is denied\""'
 lacks "deny"
 printf 'not json' | "$lh" check-deny >"$out" 2>&1
 has '"permissionDecision":"deny"'
+
+# ── log-permission ────────────────────────────────────────────────────
+printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | sh .localhub/hooks/log-permission.sh
+contains .localhub/hooks/permission.log "Bash(git:*) | git push origin main"
+printf 'not json' | "$lh" log-permission >"$out" 2>&1 || fail "log-permission must not fail on bad input"
 
 # ── safe-rm ───────────────────────────────────────────────────────────
 mkdir -p build/x

@@ -13,6 +13,7 @@ const update_cmd = @import("cmd/update.zig");
 const safe_rm_cmd = @import("cmd/safe_rm.zig");
 const check_deny_cmd = @import("cmd/check_deny.zig");
 const uninstall_cmd = @import("cmd/uninstall.zig");
+const log_permission_cmd = @import("cmd/log_permission.zig");
 
 pub const version = @import("build_options").version;
 
@@ -29,6 +30,7 @@ const Command = enum {
     flush,
     @"safe-rm",
     @"check-deny",
+    @"log-permission",
     help,
     version,
 };
@@ -51,6 +53,7 @@ const usage =
     \\  generate   Output templates (hooks/commands/prompts)
     \\  safe-rm    Safely delete files/directories within project
     \\  check-deny PreToolUse hook: deny destructive Bash commands (reads hook JSON)
+    \\  log-permission  PermissionRequest hook: log permission prompts (reads hook JSON)
     \\  help       Show this help, or `lh help <command>` for one command
     \\  version    Show version
     \\
@@ -110,6 +113,16 @@ fn commandUsage(cmd: Command) []const u8 {
         \\commands. See README "Denied commands".
         \\
         ,
+        .@"log-permission" =>
+        \\Usage: lh log-permission
+        \\
+        \\PermissionRequest hook: read the hook JSON from stdin and append one line
+        \\to .localhub/hooks/permission.log, such as
+        \\  2026-12-14T13:05:09 Bash(git:*) | git push origin main
+        \\Commands are cut to 200 characters; the log keeps its newest part when it
+        \\passes 256 KiB. Outside a localhub project it does nothing.
+        \\
+        ,
         .issue => issue_cmd.usage,
         .review => review_cmd.usage,
         .memory => memory_cmd.usage,
@@ -153,7 +166,7 @@ pub fn main(init: std.process.Init) !void {
             }
         },
         // Hooks run in every project; outside a localhub project they do nothing.
-        .track, .flush => if (!try paths.enterProjectRoot(gpa, io)) return,
+        .track, .flush, .@"log-permission" => if (!try paths.enterProjectRoot(gpa, io)) return,
         .init, .generate, .@"safe-rm", .@"check-deny", .help, .version => {},
     }
 
@@ -176,6 +189,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .flush => try flush_cmd.run(gpa, io, sub_args),
         .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
         .@"check-deny" => try check_deny_cmd.run(gpa, io, sub_args),
+        .@"log-permission" => try log_permission_cmd.run(gpa, io, sub_args),
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }
@@ -193,6 +207,7 @@ test {
     _ = @import("cmd/safe_rm.zig");
     _ = @import("cmd/check_deny.zig");
     _ = @import("cmd/uninstall.zig");
+    _ = @import("cmd/log_permission.zig");
     _ = @import("lib/issues.zig");
     _ = @import("cmd/update.zig");
 }

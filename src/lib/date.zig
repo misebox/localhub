@@ -8,6 +8,25 @@ pub fn today(allocator: std.mem.Allocator, io: Io) [10]u8 {
     return format(now + utcOffset(allocator, io, now));
 }
 
+/// Current local time as YYYY-MM-DDTHH:MM:SS.
+pub fn timestamp(allocator: std.mem.Allocator, io: Io) [19]u8 {
+    const now = Io.Clock.real.now(io).toSeconds();
+    return formatTime(now + utcOffset(allocator, io, now));
+}
+
+fn formatTime(local_secs: i64) [19]u8 {
+    const secs: u64 = @intCast(@max(local_secs, 0));
+    const day_secs = (std.time.epoch.EpochSeconds{ .secs = secs }).getDaySeconds();
+    var buf: [19]u8 = undefined;
+    _ = std.fmt.bufPrint(&buf, "{s}T{d:0>2}:{d:0>2}:{d:0>2}", .{
+        &format(local_secs),
+        day_secs.getHoursIntoDay(),
+        day_secs.getMinutesIntoHour(),
+        day_secs.getSecondsIntoMinute(),
+    }) catch unreachable; // fixed width
+    return buf;
+}
+
 fn format(local_secs: i64) [10]u8 {
     const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(local_secs, 0)) };
     const year_day = epoch.getEpochDay().calculateYearDay();
@@ -40,4 +59,8 @@ fn utcOffset(allocator: std.mem.Allocator, io: Io, now: i64) i64 {
 test format {
     try std.testing.expectEqualStrings("1970-01-01", &format(0));
     try std.testing.expectEqualStrings("2026-12-14", &format(1797206400));
+}
+
+test formatTime {
+    try std.testing.expectEqualStrings("2026-12-14T13:05:09", &formatTime(1797206400 + 13 * 3600 + 5 * 60 + 9));
 }
