@@ -8,17 +8,23 @@ const update_cmd = @import("update.zig");
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     const cwd = Io.Dir.cwd();
-
-    // Check if already initialized
-    if (cwd.statFile(io, paths.localhub_dir, .{})) |stat| {
-        if (stat.kind == .directory) {
-            cli.fail(io, ".localhub/ already exists (use `lh update` to refresh setup)", .{});
-        }
-    } else |_| {}
-
-    // Determine repository name: use arg or infer from cwd
     const cwd_path = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd_path);
+
+    // Check everything before writing anything
+    if (try paths.findProjectRoot(allocator, io)) |root| {
+        defer allocator.free(root);
+        cli.fail(io, "already a localhub project: {s} (use `lh update` to refresh setup)", .{root});
+    }
+    const toplevel = git.runOrFail(allocator, io, &.{ "rev-parse", "--show-toplevel" }) catch
+        cli.fail(io, "not a git repository (run `git init` first)", .{});
+    defer allocator.free(toplevel);
+    const repo_root = std.mem.trim(u8, toplevel, "\r\n");
+    if (!std.mem.eql(u8, repo_root, cwd_path)) {
+        cli.fail(io, "run `lh init` at the repository root: {s}", .{repo_root});
+    }
+
+    // Determine repository name: use arg or infer from cwd
     const repo_name: []const u8 = if (args.len > 0) args[0] else std.fs.path.basename(cwd_path);
 
     // Create directory structure (update also ensures dirs, but init needs them for config write)

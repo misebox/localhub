@@ -1,1 +1,30 @@
+const std = @import("std");
+const Io = std.Io;
+
 pub const localhub_dir = ".localhub";
+
+/// Find the nearest ancestor of cwd (cwd included) that contains .localhub/.
+/// Caller owns the returned path.
+pub fn findProjectRoot(allocator: std.mem.Allocator, io: Io) !?[]u8 {
+    const cwd = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(cwd);
+
+    var dir: ?[]const u8 = cwd;
+    while (dir) |d| : (dir = std.fs.path.dirname(d)) {
+        var root = try Io.Dir.openDirAbsolute(io, d, .{});
+        defer root.close(io);
+        const stat = root.statFile(io, localhub_dir, .{}) catch continue;
+        if (stat.kind == .directory) return try allocator.dupe(u8, d);
+    }
+    return null;
+}
+
+/// Change cwd to the project root, so every relative .localhub/ path resolves there.
+pub fn enterProjectRoot(allocator: std.mem.Allocator, io: Io) !bool {
+    const root = try findProjectRoot(allocator, io) orelse return false;
+    defer allocator.free(root);
+    var dir = try Io.Dir.openDirAbsolute(io, root, .{});
+    defer dir.close(io);
+    try std.process.setCurrentDir(io, dir);
+    return true;
+}

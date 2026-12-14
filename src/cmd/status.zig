@@ -11,7 +11,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     _ = args;
 
     var cfg = config_mod.read(allocator, io, lh ++ "/config") catch
-        cli.fail(io, "not a localhub project (run `lh init` first)", .{});
+        cli.fail(io, "cannot read " ++ lh ++ "/config", .{});
     defer cfg.deinit(allocator);
 
     var buf: [4096]u8 = undefined;

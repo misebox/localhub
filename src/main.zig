@@ -1,5 +1,6 @@
 const std = @import("std");
 const cli = @import("lib/cli.zig");
+const paths = @import("lib/paths.zig");
 const init_cmd = @import("cmd/init.zig");
 const issue_cmd = @import("cmd/issue.zig");
 const review_cmd = @import("cmd/review.zig");
@@ -62,8 +63,23 @@ pub fn main(init: std.process.Init) !void {
     const cmd = std.meta.stringToEnum(Command, args[1]) orelse
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
 
-    const sub_args = args[2..];
+    switch (cmd) {
+        .issue, .review, .memory, .status, .update => {
+            if (!try paths.enterProjectRoot(gpa, io)) {
+                cli.fail(io, "not a localhub project (run `lh init` first)", .{});
+            }
+        },
+        // Hooks run in every project; outside a localhub project they do nothing.
+        .track, .flush => if (!try paths.enterProjectRoot(gpa, io)) return,
+        .init, .generate, .@"safe-rm", .help, .version => {},
+    }
 
+    dispatch(cmd, gpa, io, args[2..]) catch |err| {
+        cli.fail(io, "{s} failed: {s}", .{ args[1], @errorName(err) });
+    };
+}
+
+fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const [:0]const u8) !void {
     switch (cmd) {
         .init => try init_cmd.run(gpa, io, sub_args),
         .update => try update_cmd.run(gpa, io, sub_args),
