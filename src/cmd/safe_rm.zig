@@ -13,7 +13,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\Safely delete files/directories within the current directory or /tmp.
             \\  - Paths are resolved (.., symlinked parents) before the check
             \\  - A symlink is removed itself; its target is never touched
-            \\  - The current directory itself, .git and .localhub are never deleted
+            \\  - The current directory, its parents, and any .git or .localhub
+            \\    (or anything inside them) are never deleted
             \\
         );
         return;
@@ -40,7 +41,9 @@ fn processPath(allocator: std.mem.Allocator, io: Io, cwd_real: []const u8, tmp_r
     const target = try resolveTarget(allocator, io, path);
     defer allocator.free(target);
 
-    if (isProtected(target, cwd_real)) return error.ProtectedPath;
+    if (isProtected(target)) return error.ProtectedPath;
+    // The current directory and its parents hold the project, even inside /tmp.
+    if (std.mem.eql(u8, target, cwd_real) or isUnderDir(cwd_real, target)) return error.ContainsCurrentDirectory;
 
     const allowed = isUnderDir(target, cwd_real) or
         (if (tmp_real) |t| isUnderDir(target, t) else false);
@@ -77,13 +80,14 @@ fn isUnderDir(path: []const u8, dir: []const u8) bool {
     return path[dir.len] == '/';
 }
 
-/// Whether path is a protected directory directly under the project, or inside one.
-fn isProtected(path: []const u8, cwd_real: []const u8) bool {
-    if (!isUnderDir(path, cwd_real)) return false;
-    const rel = std.mem.trimStart(u8, path[cwd_real.len..], "/");
-    const first = rel[0 .. std.mem.findScalar(u8, rel, '/') orelse rel.len];
-    for (protected_names) |name| {
-        if (std.mem.eql(u8, first, name)) return true;
+/// Whether path is a .git or .localhub directory, or inside one, at any depth
+/// (also submodules, and projects reached through ../).
+fn isProtected(path: []const u8) bool {
+    var it = std.mem.splitScalar(u8, path, '/');
+    while (it.next()) |component| {
+        for (protected_names) |name| {
+            if (std.mem.eql(u8, component, name)) return true;
+        }
     }
     return false;
 }
@@ -100,8 +104,9 @@ test isUnderDir {
 }
 
 test isProtected {
-    try std.testing.expect(isProtected("/p/.git", "/p"));
-    try std.testing.expect(isProtected("/p/.localhub/issues", "/p"));
-    try std.testing.expect(!isProtected("/p/src/.git", "/p"));
-    try std.testing.expect(!isProtected("/p/.gitignore", "/p"));
+    try std.testing.expect(isProtected("/p/.git"));
+    try std.testing.expect(isProtected("/p/.localhub/issues"));
+    try std.testing.expect(isProtected("/p/src/.git"));
+    try std.testing.expect(!isProtected("/p/.gitignore"));
+    try std.testing.expect(!isProtected("/p/my.git/x"));
 }

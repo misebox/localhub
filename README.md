@@ -83,6 +83,7 @@ lh track <file>                    Record an edited file path
 lh flush                           Write edit summary to current issue
 lh generate hooks/commands/prompts Output Claude Code templates
 lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
+                                   (never the current directory, its parents, .git or .localhub)
 lh check-deny                      PreToolUse hook: deny destructive Bash commands
 ```
 
