@@ -22,6 +22,7 @@ zig build test   # unit tests
 zig build e2e    # runs lh against throwaway git repositories (E2E_KEEP=1 keeps them)
 scripts/docker-test.sh   # e2e plus the risky safe-rm tests, in a throwaway container (or: e2e, isolated)
 scripts/docker-test.sh --once   # the same, then delete the base image
+scripts/docker-test.sh -v       # print each step, and every check with its command and output
 scripts/docker-test.sh clean    # delete everything it made in Docker
 ```
 

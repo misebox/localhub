@@ -2,15 +2,16 @@
 # lh safe-rm tests that pass /tmp and system paths to safe-rm. A bug here
 # could delete real files, so the tests themselves only run inside the
 # throwaway container of scripts/docker-test.sh.
-# Usage: scripts/e2e-isolated.sh
+# Usage: scripts/e2e-isolated.sh [-v|--verbose] [--once]
 #   On your machine, this builds lh for Linux and reruns itself in that
-#   container. Inside the container, it is given the lh to test.
+#   container (options go to scripts/docker-test.sh). Inside the container,
+#   it is given the lh to test.
 
 set -uo pipefail
 
 if [ "${LH_TEST_CONTAINER:-}" != "1" ] || [ ! -f /.dockerenv ]; then
     echo "Not in the test container: running these tests in Docker (scripts/docker-test.sh isolated)"
-    exec "$(dirname "$0")/docker-test.sh" isolated
+    exec "$(dirname "$0")/docker-test.sh" isolated "$@"
 fi
 
 lh=$1
@@ -23,8 +24,16 @@ fail() {
     [ -f "$out" ] && sed 's/^/  | /' "$out" >&2
     exit 1
 }
-ok() { "$@" >"$out" 2>&1 || fail "expected success: $*"; passed=$((passed + 1)); }
-ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((passed + 1)); }
+# E2E_VERBOSE=1: print every check with its command and output.
+show() {
+    [ "${E2E_VERBOSE:-}" = "1" ] || return 0
+    local kind=$1
+    shift
+    echo "PASS [$kind] $*  (in $(pwd -P))"
+    sed 's/^/     | /' "$out"
+}
+ok() { "$@" >"$out" 2>&1 || fail "expected success: $*"; passed=$((passed + 1)); show "succeeds" "$@"; }
+ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((passed + 1)); show "fails as expected" "$@"; }
 has() { grep -qF -- "$1" "$out" || fail "output lacks: $1"; }
 
 T=$(mktemp -d /tmp/lh-iso.XXXXXX)
@@ -50,6 +59,7 @@ refused() {
     has "$reason"
     after=$(snapshot)
     [ "$before" = "$after" ] || fail "safe-rm $* changed files"
+    if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: no file changed)"; fi
 }
 
 here="it is the current directory or contains it"
@@ -97,6 +107,7 @@ ok "$lh" safe-rm ../junk
 has "deleted: $T/junk"
 after=$(cd "$T" && find . | LC_ALL=C sort)
 [ "$(printf '%s\n' "$before" | grep -v '^\./junk$')" = "$after" ] || fail "safe-rm ../junk changed more than junk"
+if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: only $T/junk was removed)"; fi
 
 # A symlink to /etc is removed itself; /etc stays.
 ok "$lh" safe-rm "$T/etc-link"

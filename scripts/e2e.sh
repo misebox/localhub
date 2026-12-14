@@ -48,10 +48,18 @@ fail() {
     [ -f "$out" ] && sed 's/^/  | /' "$out" >&2
     exit 1
 }
+# E2E_VERBOSE=1: print every check with its command and output.
+show() {
+    [ "${E2E_VERBOSE:-}" = "1" ] || return 0
+    local kind=$1
+    shift
+    echo "PASS [$kind] $*  (in $(pwd -P))"
+    sed 's/^/     | /' "$out"
+}
 # Run a command; it must succeed.
-ok() { "$@" >"$out" 2>&1 || fail "expected success: $*"; passed=$((passed + 1)); }
+ok() { "$@" >"$out" 2>&1 || fail "expected success: $*"; passed=$((passed + 1)); show "succeeds" "$@"; }
 # Run a command; it must fail.
-ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((passed + 1)); }
+ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((passed + 1)); show "fails as expected" "$@"; }
 # The last output contains the text.
 has() { grep -qF -- "$1" "$out" || fail "output lacks: $1"; }
 lacks() { if grep -qF -- "$1" "$out"; then fail "output has: $1"; fi; }
@@ -328,6 +336,7 @@ refused() {
     ng "$lh" safe-rm "$@"
     after=$(snapshot)
     [ "$before" = "$after" ] || fail "safe-rm $* changed files"
+    if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: no file changed)"; fi
 }
 
 # deleted <path> <absolute path expected to go>: exactly that path is removed.
@@ -342,6 +351,7 @@ deleted() {
         full != base "/" name && index(full, base "/" name "/") != 1')
     after=$(snapshot)
     [ "$expected" = "$after" ] || fail "safe-rm $1 changed more or less than $2"
+    if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: only $2 was removed)"; fi
 }
 
 cd "$sr/proj" || exit 1
