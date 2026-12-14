@@ -3,6 +3,7 @@ const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
 const git = @import("../lib/git.zig");
+const issue_cmd = @import("issue.zig");
 const paths = @import("../lib/paths.zig");
 
 const lh = paths.localhub_dir;
@@ -43,9 +44,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     // Count memory patterns
     try w.print("Memory: {d} patterns\n", .{countLines(allocator, io, lh ++ "/memory/patterns.jsonl")});
 
-    if (open_count > 0) {
-        try w.writeAll("\nOpen Issues:\n");
-        try listIssues(io, w, lh ++ "/issues/open");
+    if (open_count + blocked_count > 0) {
+        try w.writeAll("\nIssues:\n");
+        try issue_cmd.listDir(allocator, io, w, lh ++ "/issues/open", "open");
+        try issue_cmd.listDir(allocator, io, w, lh ++ "/issues/blocked", "blocked");
     }
 
     if (active_count > 0) {
@@ -68,21 +70,15 @@ fn countEntries(io: Io, dir_path: []const u8, kind: Io.File.Kind) u32 {
 }
 
 fn countLines(allocator: std.mem.Allocator, io: Io, file_path: []const u8) usize {
-    const content = Io.Dir.cwd().readFileAlloc(io, file_path, allocator, .limited(65536)) catch return 0;
+    // Same limit as lh memory; a smaller one made large files count as 0.
+    const content = Io.Dir.cwd().readFileAlloc(io, file_path, allocator, .limited(16 << 20)) catch return 0;
     defer allocator.free(content);
-    return std.mem.countScalar(u8, content, '\n');
-}
-
-fn listIssues(io: Io, w: *Io.Writer, dir_path: []const u8) !void {
-    var dir = Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch return;
-    defer dir.close(io);
-    var iter = dir.iterate();
-    while (try iter.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
-        const name = entry.name[0 .. entry.name.len - 3];
-        const dash = std.mem.findScalar(u8, name, '-') orelse continue;
-        try w.print("  #{s}  {s}\n", .{ name[0..dash], name[dash + 1 ..] });
+    var count: usize = 0;
+    var lines = std.mem.splitScalar(u8, content, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.trim(u8, line, " \r").len > 0) count += 1;
     }
+    return count;
 }
 
 fn listReviewDirs(io: Io, w: *Io.Writer, dir_path: []const u8) !void {

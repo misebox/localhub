@@ -123,8 +123,18 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     } else {
         try cli.print(io, "Started review #{s}\n", .{id_str});
     }
-    try cli.print(io, "Diff saved: {s} (changes since {s}; untracked files are not included)\n", .{ diff_path, base });
+    try cli.print(io, "Diff saved: {s} (changes since {s})\n", .{ diff_path, base });
     if (diff_output.len == 0) cli.warn(io, "the diff is empty", .{});
+
+    // New files are only in the diff once git tracks them.
+    if (git.runOrFail(allocator, io, &.{ "ls-files", "--others", "--exclude-standard" })) |untracked| {
+        defer allocator.free(untracked);
+        if (untracked.len > 0) {
+            try cli.write(io, "Not in the diff (untracked; `git add` them to include):\n");
+            var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, untracked, "\n"), '\n');
+            while (it.next()) |path| try cli.print(io, "  {s}\n", .{path});
+        }
+    } else |_| {}
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

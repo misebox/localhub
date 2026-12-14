@@ -22,7 +22,7 @@ pub const usage =
             \\                                 base_branch (or <branch>) and switch to it
             \\  list [--all|--blocked]         List issues
             \\  show <id>                      Show issue details
-            \\  close <id>                     Close an issue
+            \\  close <id>                     Close an open or blocked issue
             \\  comment <id> <msg>             Add a comment
             \\  block <id> <reason>            Block an issue
             \\  unblock <id>                   Unblock an issue
@@ -43,7 +43,14 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try show(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "close")) {
         if (rest.len == 0) cli.fail(io, "usage: lh issue close <id>", .{});
-        try move(allocator, io, rest[0], issues.open_dir, issues.closed_dir, null);
+        // A blocked issue can be closed too.
+        const blocked = issues.findIn(allocator, io, issues.blocked_dir, rest[0]) catch
+            cli.fail(io, "invalid issue id: {s}", .{rest[0]});
+        const from = if (blocked) |p| blk: {
+            allocator.free(p);
+            break :blk issues.blocked_dir;
+        } else issues.open_dir;
+        try move(allocator, io, rest[0], from, issues.closed_dir, null);
     } else if (std.mem.eql(u8, sub, "comment")) {
         try comment(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "block")) {
@@ -183,7 +190,8 @@ fn list(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void 
     try w.flush();
 }
 
-fn listDir(allocator: std.mem.Allocator, io: Io, w: *Io.Writer, dir_path: []const u8, status: []const u8) !void {
+/// One "#001  open    Title" line per issue in dir_path, sorted by id.
+pub fn listDir(allocator: std.mem.Allocator, io: Io, w: *Io.Writer, dir_path: []const u8, status: []const u8) !void {
     var dir = Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return,
         else => return err,

@@ -187,8 +187,12 @@ absent sub/dir/.localhub
 # ── reviews ───────────────────────────────────────────────────────────
 git switch -q feature/issue-001-add-login-page
 echo more >>login.txt
+echo new >new-file.txt
 ok "$lh" review start --issue 1
 has "changes since main"
+has "Not in the diff"
+has "  new-file.txt"
+mv new-file.txt "$work/"
 ok "$lh" review diff 1
 has "+login"
 has "+more"
@@ -204,6 +208,19 @@ has "#001  done"
 
 ok "$lh" issue close 1
 contains .localhub/issues/closed/001-add-login-page.md "status: closed"
+git stash -q
+ok "$lh" issue create "Third" --from main
+git switch -q feature/issue-001-add-login-page
+ok "$lh" issue block 3 "stuck"
+ok "$lh" issue close 3
+contains .localhub/issues/closed/003-third.md "status: closed"
+
+# flush lists each edited file once.
+echo "$PWD/login.txt" >.localhub/tmp/edited-files.txt
+echo "$PWD/login.txt" >>.localhub/tmp/edited-files.txt
+ok "$lh" flush
+contains .localhub/issues/closed/001-add-login-page.md "Edited 1 file:"
+contains .localhub/issues/closed/001-add-login-page.md "- login.txt"
 git stash -q
 
 # ── memory ────────────────────────────────────────────────────────────
@@ -249,7 +266,8 @@ exists .git
 # ── status ────────────────────────────────────────────────────────────
 ok "$lh" status
 has "Base branch: main"
-has "Issues: 1 open, 0 blocked, 1 closed"
+has "Issues: 1 open, 0 blocked, 2 closed"
+has "#002  open    Second"
 
 # ── uninstall ─────────────────────────────────────────────────────────
 git switch -q main

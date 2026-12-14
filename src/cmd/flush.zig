@@ -19,21 +19,51 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const content = Io.Dir.cwd().readFileAlloc(io, edited_files_path, allocator, .limited(1 << 20)) catch return;
     defer allocator.free(content);
 
-    var count: u32 = 0;
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        if (line.len > 0) count += 1;
-    }
-    if (count == 0) return;
+    const root = std.process.currentPathAlloc(io, allocator) catch return;
+    defer allocator.free(root);
+
+    const msg = summarize(allocator, content, root) catch return orelse return;
+    defer allocator.free(msg);
 
     const issue_path = (issues.find(allocator, io, issue_id) catch return) orelse return;
     defer allocator.free(issue_path);
 
-    const msg = std.fmt.allocPrint(allocator, "\n### auto\n\n{d} files edited\n", .{count}) catch return;
-    defer allocator.free(msg);
     files.append(io, issue_path, msg) catch return;
 
     Io.Dir.cwd().writeFile(io, .{ .sub_path = edited_files_path, .data = "" }) catch {};
+}
+
+/// Comment listing each edited file once, relative to the project root.
+/// Returns null if no file was edited. Caller owns the result.
+fn summarize(allocator: std.mem.Allocator, edited: []const u8, root: []const u8) !?[]u8 {
+    var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
+    defer seen.deinit(allocator);
+
+    var lines = std.mem.splitScalar(u8, edited, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \r");
+        if (line.len == 0) continue;
+        const rel = if (std.mem.startsWith(u8, line, root) and line.len > root.len and line[root.len] == '/')
+            line[root.len + 1 ..]
+        else
+            line;
+        try seen.put(allocator, rel, {});
+    }
+    if (seen.count() == 0) return null;
+
+    var msg: std.ArrayList(u8) = .empty;
+    errdefer msg.deinit(allocator);
+    try msg.print(allocator, "\n### auto\n\nEdited {d} file{s}:\n", .{ seen.count(), if (seen.count() == 1) "" else "s" });
+    for (seen.keys()) |path| try msg.print(allocator, "- {s}\n", .{path});
+    return try msg.toOwnedSlice(allocator);
+}
+
+test summarize {
+    const a = std.testing.allocator;
+    const msg = try summarize(a, "/p/src/a.zig\n/p/src/a.zig\n/other/b.md\n\n", "/p") orelse return error.TestUnexpectedResult;
+    defer a.free(msg);
+    try std.testing.expectEqualStrings("\n### auto\n\nEdited 2 files:\n- src/a.zig\n- /other/b.md\n", msg);
+    try std.testing.expect(try summarize(a, "\n", "/p") == null);
 }
 
 /// "feature/issue-001-slug" -> "001"
