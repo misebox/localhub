@@ -1,5 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
+const files = @import("files.zig");
 
 pub const Config = struct {
     repository_name: []const u8,
@@ -24,6 +25,7 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
         .next_issue_id = 1,
         .next_review_id = 1,
     };
+    errdefer config.deinit(allocator);
 
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
@@ -41,9 +43,9 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
                 allocator.free(config.version);
                 config.version = try allocator.dupe(u8, value);
             } else if (std.mem.eql(u8, key, "next_issue_id")) {
-                config.next_issue_id = std.fmt.parseInt(u32, value, 10) catch 1;
+                config.next_issue_id = std.fmt.parseInt(u32, value, 10) catch return error.InvalidConfig;
             } else if (std.mem.eql(u8, key, "next_review_id")) {
-                config.next_review_id = std.fmt.parseInt(u32, value, 10) catch 1;
+                config.next_review_id = std.fmt.parseInt(u32, value, 10) catch return error.InvalidConfig;
             }
         }
     }
@@ -61,5 +63,5 @@ pub fn write(io: Io, config_path: []const u8, config: Config) !void {
         \\next_review_id = {d}
         \\
     , .{ config.repository_name, config.version, config.next_issue_id, config.next_review_id });
-    try Io.Dir.cwd().writeFile(io, .{ .sub_path = config_path, .data = content });
+    try files.writeAtomic(io, config_path, content);
 }
