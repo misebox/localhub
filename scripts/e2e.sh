@@ -315,8 +315,8 @@ if grep -qF 'lh' .claude/settings.local.json; then fail "lh settings left in set
 # ── safe-rm ───────────────────────────────────────────────────────────
 # Every refusal must leave all files unchanged, and every deletion must remove
 # exactly the expected path. Only paths inside $work are passed to safe-rm;
-# cases involving /tmp or system files are in scripts/manual-test-safe-rm.md,
-# and the unit tests in safe_rm.zig cover their rules without touching files.
+# cases involving /tmp or system files are in scripts/e2e-isolated.sh, which
+# runs them in a throwaway container.
 sr="$work/sr"
 mkdir -p "$sr/proj/build/x" "$sr/proj/gen/out" "$sr/proj/nested/deep" "$sr/proj/keep" \
     "$sr/proj/.git/objects" "$sr/proj/.localhub/issues" "$sr/proj/sub/.git" "$sr/outside/data"

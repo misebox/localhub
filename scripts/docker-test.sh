@@ -7,7 +7,8 @@
 #   all           e2e.sh and e2e-isolated.sh (default)
 #   --once        also delete the base image afterwards
 #   -v, --verbose print each step, and every check with its command and output
-#   clean         delete everything this script made in Docker
+#   clean         delete everything this script made in Docker (containers
+#                 left by an interrupted run, and the images)
 #
 # The base image (lh-test-base: debian slim with git) is built once and
 # reused. Each run starts one container with no mounts, no network, a
@@ -20,6 +21,12 @@ set -euo pipefail
 image=lh-test-base
 
 clean() {
+    local id
+    # Containers left by an interrupted run (they carry the label lh-test).
+    for id in $(docker ps -aq --filter label=lh-test); do
+        docker rm -f "$id" >/dev/null
+        echo "Removed container $id"
+    done
     # lh-test is the image older versions of this script built.
     for name in "$image" lh-test; do
         if docker image inspect "$name" >/dev/null 2>&1; then
@@ -54,6 +61,7 @@ case "$(uname -m)" in
 esac
 
 want=$(sed -n 's/^    \.minimum_zig_version = "\(.*\)",$/\1/p' build.zig.zon)
+[ -n "$want" ] || { echo "error: minimum_zig_version not found in build.zig.zon" >&2; exit 1; }
 if command -v zig >/dev/null 2>&1 && [ "$(zig version)" = "$want" ]; then
     zig=(zig)
 else
@@ -73,22 +81,30 @@ else
 fi
 docker build -q -t "$image" scripts/docker >/dev/null
 
+cid=""
+finish() {
+    if [ -n "$cid" ]; then
+        if docker rm -f "$cid" >/dev/null; then
+            step "Removed the container"
+        else
+            echo "warning: container $cid was not removed; run: scripts/docker-test.sh clean" >&2
+        fi
+    fi
+    if $once; then
+        step "Deleting image $image (--once)"
+        clean || echo "warning: cleanup failed; run: scripts/docker-test.sh clean" >&2
+    fi
+}
+# Set before the container starts; ctr stops this script with SIGTERM, and
+# exiting on it runs finish.
+trap finish EXIT
+trap 'exit 1' TERM INT
+
 step "Starting a container from $image: no mounts, no network, user tester, read-only root, tmpfs /tmp and /home/tester"
-cid=$(docker run -d --rm \
+cid=$(docker run -d --rm --label lh-test \
     --network none \
     --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
     "$image" sleep infinity)
-finish() {
-    docker rm -f "$cid" >/dev/null 2>&1 || true
-    step "Removed the container"
-    if $once; then
-        step "Deleting image $image (--once)"
-        clean
-    fi
-}
-trap finish EXIT
-# ctr stops this script with SIGTERM; exit so that finish runs.
-trap 'exit 1' TERM INT
 
 dir=/home/tester/lh-test
 cwd=/home/tester

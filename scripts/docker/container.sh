@@ -8,7 +8,7 @@
 # the user is not root and / is mounted read-only. If any of these fails, the
 # command does not run and the whole script stops.
 
-guard_failed=97
+guard_failed=213
 guard='
 if [ -f /.dockerenv ] && [ -f /etc/lh-test-container ] && [ "$(id -u)" != 0 ] &&
     awk '\''$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { ro = 1 } END { exit !ro }'\'' /proc/mounts
@@ -22,14 +22,13 @@ cwd=${cwd:-/home/tester}
 top_pid=$$
 
 _ctr() {
-    local status
+    local status=0
     if [ -z "${cid:-}" ]; then
         echo "no test container" >&2
         kill -TERM "$top_pid"
         exit 1
     fi
-    docker exec "$@"
-    status=$?
+    docker exec "$@" || status=$?
     if [ "$status" -eq "$guard_failed" ]; then
         echo "stopping: a command was about to run outside the test container" >&2
         kill -TERM "$top_pid"
