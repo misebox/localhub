@@ -21,9 +21,9 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
             \\Usage: lh generate <target>
             \\
             \\Targets:
-            \\  hooks      Output settings.json hooks configuration
+            \\  hooks      Output settings.local.json hooks configuration
             \\  commands   Output slash command files
-            \\  prompts    Output CLAUDE.md section
+            \\  prompts    Output CLAUDE.local.md section
             \\
         );
         return;
@@ -33,9 +33,9 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     if (std.mem.eql(u8, target, "hooks")) {
         try out_file().writeAll(hooks_template);
-        try out_file().writeAll("\n=== .claude/hooks/check-deny.sh ===\n");
+        try out_file().writeAll("\n=== .localhub/hooks/check-deny.sh ===\n");
         try out_file().writeAll(check_deny_script);
-        try out_file().writeAll("\n=== .claude/hooks/log-permission.sh ===\n");
+        try out_file().writeAll("\n=== .localhub/hooks/log-permission.sh ===\n");
         try out_file().writeAll(log_permission_script);
     } else if (std.mem.eql(u8, target, "commands")) {
         try out_file().writeAll("=== .claude/commands/lh-review.md ===\n");

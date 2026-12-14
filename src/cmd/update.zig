@@ -1,5 +1,6 @@
 const std = @import("std");
 const paths = @import("../lib/paths.zig");
+const exclude = @import("../lib/exclude.zig");
 
 // Embedded resources
 const hooks_template = @embedFile("../resources/hooks.json");
@@ -12,6 +13,32 @@ const check_deny_script = @embedFile("../resources/check-deny.sh");
 const log_permission_script = @embedFile("../resources/log-permission.sh");
 
 const out_file = std.fs.File.stdout;
+
+const settings_path = ".claude/settings.local.json";
+const commands_dir = ".claude/commands";
+const hook_scripts_dir = paths.localhub_dir ++ "/hooks";
+const claude_md_path = "CLAUDE.local.md";
+
+/// Everything update writes stays out of commits.
+const excluded_patterns = [_][]const u8{
+    "/" ++ paths.localhub_dir ++ "/",
+    "/" ++ claude_md_path,
+    "/" ++ settings_path,
+    "/" ++ commands_dir ++ "/lh-*.md",
+};
+
+/// Hook commands registered by older versions, which kept scripts in .claude/hooks/.
+const legacy_hook_commands = [_][]const u8{
+    "$CLAUDE_PROJECT_DIR/.claude/hooks/check-deny.sh",
+    "$CLAUDE_PROJECT_DIR/.claude/hooks/log-permission.sh",
+};
+
+/// Files older versions wrote to places that get committed.
+const legacy_files = [_][]const u8{
+    ".claude/hooks/check-deny.sh",
+    ".claude/hooks/log-permission.sh",
+    ".claude/hooks/permission.log",
+};
 
 pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     _ = args;
@@ -45,15 +72,51 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     // Install hook scripts
     try installHookScripts();
-    try out_file().writeAll("  Hook scripts: installed (check-deny.sh, log-permission.sh)\n");
+    try out_file().writeAll("  Hook scripts: installed in " ++ hook_scripts_dir ++ "/ (check-deny.sh, log-permission.sh)\n");
 
-    // Install CLAUDE.md section (append if missing)
+    // Install CLAUDE.local.md section (append if missing)
     const prompts_added = try installPrompts(allocator);
     if (prompts_added) {
-        try out_file().writeAll("  CLAUDE.md: section added\n");
+        try out_file().writeAll("  " ++ claude_md_path ++ ": section added\n");
     } else {
-        try out_file().writeAll("  CLAUDE.md: already present\n");
+        try out_file().writeAll("  " ++ claude_md_path ++ ": already present\n");
     }
+
+    try exclude.add(allocator, &excluded_patterns);
+    try out_file().writeAll("  Git: all of the above added to .git/info/exclude\n");
+
+    try reportLegacy(allocator);
+}
+
+/// List leftovers from older versions; the user decides whether to delete them.
+fn reportLegacy(allocator: std.mem.Allocator) !void {
+    var found: std.ArrayListUnmanaged(u8) = .empty;
+    defer found.deinit(allocator);
+
+    for (legacy_files) |path| {
+        std.fs.cwd().access(path, .{}) catch continue;
+        try found.appendSlice(allocator, "    ");
+        try found.appendSlice(allocator, path);
+        try found.append(allocator, '\n');
+    }
+
+    if (std.fs.cwd().readFileAlloc(allocator, "CLAUDE.md", 1 << 20)) |content| {
+        defer allocator.free(content);
+        if (std.mem.indexOf(u8, content, prompts_marker) != null) {
+            try found.appendSlice(allocator, "    CLAUDE.md (" ++ prompts_marker ++ " section)\n");
+        }
+    } else |_| {}
+
+    if (std.fs.cwd().readFileAlloc(allocator, ".gitignore", 1 << 20)) |content| {
+        defer allocator.free(content);
+        if (std.mem.indexOf(u8, content, paths.localhub_dir ++ "/") != null) {
+            try found.appendSlice(allocator, "    .gitignore (" ++ paths.localhub_dir ++ "/ entry)\n");
+        }
+    } else |_| {}
+
+    if (found.items.len == 0) return;
+    try out_file().writeAll("\nLeft by an older version of lh and no longer used (safe to remove):\n");
+    try out_file().writeAll(found.items);
 }
 
 // ── Hooks installation (with JSON merge) ───────────────────────────
@@ -62,7 +125,6 @@ const HooksResult = enum { installed, merged, manual };
 
 fn installHooks(allocator: std.mem.Allocator) !HooksResult {
     try std.fs.cwd().makePath(".claude");
-    const settings_path = ".claude/settings.local.json";
 
     const existing = std.fs.cwd().readFileAlloc(allocator, settings_path, 65536) catch {
         try std.fs.cwd().writeFile(.{ .sub_path = settings_path, .data = hooks_template });
@@ -71,7 +133,7 @@ fn installHooks(allocator: std.mem.Allocator) !HooksResult {
     defer allocator.free(existing);
 
     var parsed = std.json.parseFromSlice(std.json.Value, allocator, existing, .{}) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = ".claude/settings.local.json.lh-new", .data = hooks_template });
+        try std.fs.cwd().writeFile(.{ .sub_path = settings_path ++ ".lh-new", .data = hooks_template });
         return .manual;
     };
     defer parsed.deinit();
@@ -94,22 +156,21 @@ fn installHooks(allocator: std.mem.Allocator) !HooksResult {
 // ── Commands installation ──────────────────────────────────────────
 
 fn installCommands() !void {
-    try std.fs.cwd().makePath(".claude/commands");
-    try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-review.md", .data = review_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-issue.md", .data = issue_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-status.md", .data = status_cmd_template });
-    try std.fs.cwd().writeFile(.{ .sub_path = ".claude/commands/lh-work.md", .data = work_cmd_template });
+    try std.fs.cwd().makePath(commands_dir);
+    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-review.md", .data = review_cmd_template });
+    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-issue.md", .data = issue_cmd_template });
+    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-status.md", .data = status_cmd_template });
+    try std.fs.cwd().writeFile(.{ .sub_path = commands_dir ++ "/lh-work.md", .data = work_cmd_template });
 }
 
 // ── Hook scripts installation ──────────────────────────────────────
 
 fn installHookScripts() !void {
-    const hooks_dir = ".claude/hooks";
-    try std.fs.cwd().makePath(hooks_dir);
+    try std.fs.cwd().makePath(hook_scripts_dir);
 
     const scripts = .{
-        .{ ".claude/hooks/check-deny.sh", check_deny_script },
-        .{ ".claude/hooks/log-permission.sh", log_permission_script },
+        .{ hook_scripts_dir ++ "/check-deny.sh", check_deny_script },
+        .{ hook_scripts_dir ++ "/log-permission.sh", log_permission_script },
     };
 
     inline for (scripts) |entry| {
@@ -127,20 +188,20 @@ fn installHookScripts() !void {
 
 // ── Prompts installation ───────────────────────────────────────────
 
-fn installPrompts(allocator: std.mem.Allocator) !bool {
-    const marker = "## localhub";
+const prompts_marker = "## localhub";
 
-    const existing = std.fs.cwd().readFileAlloc(allocator, "CLAUDE.md", 65536) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = "CLAUDE.md", .data = prompts_template });
+fn installPrompts(allocator: std.mem.Allocator) !bool {
+    const existing = std.fs.cwd().readFileAlloc(allocator, claude_md_path, 65536) catch {
+        try std.fs.cwd().writeFile(.{ .sub_path = claude_md_path, .data = prompts_template });
         return true;
     };
     defer allocator.free(existing);
 
-    if (std.mem.indexOf(u8, existing, marker) != null) {
+    if (std.mem.indexOf(u8, existing, prompts_marker) != null) {
         return false;
     }
 
-    const file = try std.fs.cwd().openFile("CLAUDE.md", .{ .mode = .read_write });
+    const file = try std.fs.cwd().openFile(claude_md_path, .{ .mode = .read_write });
     defer file.close();
     try file.seekFromEnd(0);
 
@@ -224,6 +285,7 @@ fn mergeHooksObj(
 
         // Remove old-format entries (no "hooks" array = invalid in new Claude Code)
         removeOldFormatEntries(&gop_event.value_ptr.array);
+        removeLegacyHooks(&gop_event.value_ptr.array);
 
         for (tmpl_hooks_arr.items) |hook_entry| {
             if (!hookEntryExists(&gop_event.value_ptr.array, hook_entry)) {
@@ -245,6 +307,41 @@ fn removeOldFormatEntries(arr: *std.json.Array) void {
             i += 1;
         }
     }
+}
+
+fn removeLegacyHooks(arr: *std.json.Array) void {
+    var i: usize = 0;
+    while (i < arr.items.len) {
+        const group = arr.items[i];
+        const inner = if (group == .object) group.object.getPtr("hooks") else null;
+        if (inner) |hooks| {
+            if (hooks.* == .array) {
+                var j: usize = 0;
+                while (j < hooks.array.items.len) {
+                    if (isLegacyHook(hooks.array.items[j])) {
+                        _ = hooks.array.orderedRemove(j);
+                    } else {
+                        j += 1;
+                    }
+                }
+                if (hooks.array.items.len == 0) {
+                    _ = arr.orderedRemove(i);
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+fn isLegacyHook(hook: std.json.Value) bool {
+    if (hook != .object) return false;
+    const cmd = hook.object.get("command") orelse return false;
+    if (cmd != .string) return false;
+    for (legacy_hook_commands) |legacy| {
+        if (std.mem.eql(u8, cmd.string, legacy)) return true;
+    }
+    return false;
 }
 
 fn arrayContainsString(arr: *const std.json.Array, needle: []const u8) bool {

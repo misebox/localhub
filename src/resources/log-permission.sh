@@ -6,7 +6,7 @@ input=$(cat)
 tool_name=$(echo "$input" | jq -r '.tool_name // empty')
 command=$(echo "$input" | jq -r '.tool_input.command // empty')
 
-log_file=".claude/hooks/permission.log"
+log_file="${CLAUDE_PROJECT_DIR:-.}/.localhub/hooks/permission.log"
 
 if [ "$tool_name" = "Bash" ] && [ -n "$command" ]; then
     prefix=$(echo "$command" | awk '{print $1}')

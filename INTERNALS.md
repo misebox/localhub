@@ -32,6 +32,7 @@ src/
 │   └── safe_rm.zig
 ├── lib/                shared utilities
 │   ├── config.zig      key=value read/write
+│   ├── exclude.zig     .git/info/exclude entries
 │   ├── git.zig         git subprocess wrapper
 │   ├── lock.zig        flock wrapper
 │   └── paths.zig       .localhub/ path resolution
@@ -50,5 +51,6 @@ src/
 
 - All data access through `lh` — Claude Code never reads/writes `.localhub/` directly
 - `flock` for atomic operations: ID generation, file moves, concurrent review writes
-- Claude Code configs (hooks, slash commands, CLAUDE.md section) are embedded in the binary via `@embedFile`
+- Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
+- Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
 - Project-scoped: one `.localhub/` per project, no global state

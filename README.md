@@ -13,11 +13,34 @@ zig build
 # binary at zig-out/bin/lh
 ```
 
+## Getting Started
+
+```sh
+cd your-project
+lh init                            # creates .localhub/, bare repo, hooks, commands
+lh issue create "Add login page"   # creates issue #001 + switches to feature/issue-001-add-login-page
+# ... edit files ...
+lh review start --issue 1          # open a review for the issue
+lh issue close 1                   # done
+```
+
+## Files lh writes
+
+`lh init` and `lh update` write only these files. All of them are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed.
+
+| Path | What happens |
+|---|---|
+| `.localhub/` | issues, reviews, memory, bare repo, hook scripts |
+| `.claude/settings.local.json` | lh hooks and `Bash(lh:*)` are merged in; other settings are kept. If the file cannot be parsed, it is left as is and `settings.local.json.lh-new` is written |
+| `.claude/commands/lh-*.md` | slash commands, overwritten on every update |
+| `CLAUDE.local.md` | a `## localhub` section is appended if missing |
+| `.git/info/exclude` | the paths above are appended if missing |
+
 ## Usage
 
 ```
 lh init [name]                     Initialize .localhub/ with bare repo
-lh update                          Refresh hooks, commands, and CLAUDE.md
+lh update                          Refresh hooks, commands, and CLAUDE.local.md
 lh issue create <title>            Create issue + branch
 lh issue list [--all]              List issues
 lh issue show <id>                 Show issue

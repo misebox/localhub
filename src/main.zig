@@ -75,7 +75,7 @@ fn printUsage() void {
         \\
         \\Commands:
         \\  init       Initialize .localhub/ in current project
-        \\  update     Refresh hooks, commands, and CLAUDE.md
+        \\  update     Refresh hooks, commands, and CLAUDE.local.md
         \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
         \\  review     Manage code reviews (start/add/verdict/list/show/diff)
         \\  memory     Manage learned patterns (add/search/list/forget)

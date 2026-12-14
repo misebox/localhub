@@ -73,9 +73,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     var push_result = try git.run(allocator, &.{ "push", "local", "HEAD" });
     defer push_result.deinit(allocator);
 
-    // Append .localhub/ to project .gitignore
-    try appendToGitignore();
-
     // Print success
     var buf: [1024]u8 = undefined;
     var w = out_file().writer(&buf);
@@ -89,7 +86,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     , .{repo_name});
     try w.interface.flush();
 
-    // Install hooks, commands, CLAUDE.md
+    // Install hooks, commands, CLAUDE.local.md, and exclude them from git
     try out_file().writeAll("\n");
     try update_cmd.run(allocator, &.{});
 
@@ -100,26 +97,4 @@ fn inferRepoName(allocator: std.mem.Allocator) ![]const u8 {
     const cwd = try std.fs.cwd().realpathAlloc(allocator, ".");
     defer allocator.free(cwd);
     return std.fs.path.basename(cwd);
-}
-
-fn appendToGitignore() !void {
-    const entry = ".localhub/\n";
-
-    const existing = std.fs.cwd().readFileAlloc(std.heap.page_allocator, ".gitignore", 65536) catch {
-        try std.fs.cwd().writeFile(.{ .sub_path = ".gitignore", .data = entry });
-        return;
-    };
-    defer std.heap.page_allocator.free(existing);
-
-    if (std.mem.indexOf(u8, existing, ".localhub/") != null) return;
-
-    const file = try std.fs.cwd().openFile(".gitignore", .{ .mode = .read_write });
-    defer file.close();
-
-    try file.seekFromEnd(0);
-
-    if (existing.len > 0 and existing[existing.len - 1] != '\n') {
-        try file.writeAll("\n");
-    }
-    try file.writeAll(entry);
 }
