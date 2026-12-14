@@ -1,21 +1,51 @@
 #!/usr/bin/env bash
 # Run the e2e tests in a throwaway Docker container, including the lh safe-rm
 # tests that pass /tmp and system paths (scripts/e2e-isolated.sh).
-# Usage: scripts/docker-test.sh [all|e2e|isolated]   (default: all)
 #
-# The binary and scripts are copied into the image; the container mounts
-# nothing from this machine, has no network, runs as a non-root user without
-# extra privileges, and is removed afterwards, so a bug cannot touch your files.
+# Usage: scripts/docker-test.sh [all|e2e|isolated] [--once]
+#        scripts/docker-test.sh clean
+#   all       e2e.sh and e2e-isolated.sh (default)
+#   --once    also delete the base image afterwards
+#   clean     delete everything this script made in Docker
+#
+# The base image (lh-test-base: debian slim with git) is built once and
+# reused. Each run streams the lh binary and the test scripts into a new
+# container through stdin, so nothing is mounted from this machine. The
+# container has no network, runs as a non-root user without extra privileges,
+# has a read-only root, and is removed when it exits.
 
 set -euo pipefail
 
-e2e='/opt/lh-test/scripts/e2e.sh /opt/lh-test/bin/lh'
-isolated='/opt/lh-test/scripts/e2e-isolated.sh /opt/lh-test/bin/lh'
-case "${1:-all}" in
-    all) tests="$e2e && $isolated" ;;
-    e2e) tests=$e2e ;;
-    isolated) tests=$isolated ;;
-    *) echo "usage: $0 [all|e2e|isolated]" >&2; exit 1 ;;
+image=lh-test-base
+
+clean() {
+    # lh-test is the image older versions of this script built.
+    for name in "$image" lh-test; do
+        if docker image inspect "$name" >/dev/null 2>&1; then
+            docker image rm "$name" >/dev/null
+            echo "Removed image $name"
+        fi
+    done
+}
+
+tests=all
+once=false
+for arg in "$@"; do
+    case "$arg" in
+        all | e2e | isolated) tests=$arg ;;
+        --once) once=true ;;
+        clean) clean; exit 0 ;;
+        *) echo "usage: $0 [all|e2e|isolated] [--once] | clean" >&2; exit 1 ;;
+    esac
+done
+
+dir=/home/tester/lh-test
+e2e="$dir/e2e.sh $dir/lh"
+isolated="$dir/e2e-isolated.sh $dir/lh"
+case "$tests" in
+    all) run="$e2e && $isolated" ;;
+    e2e) run=$e2e ;;
+    isolated) run=$isolated ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -37,17 +67,16 @@ out=.zig-cache/docker/$target
 echo "Building lh for $target"
 "${zig[@]}" build -Dtarget="$target" -Doptimize=ReleaseSafe --prefix "$out"
 
-# Build context: only the Dockerfile, the binary and the two test scripts.
-context=.zig-cache/docker/context
-mkdir -p "$context"
-cp scripts/docker/Dockerfile scripts/e2e.sh scripts/e2e-isolated.sh "$out/bin/lh" "$context/"
+if $once; then trap clean EXIT; fi
 
-image=lh-test
-docker build -q -t "$image" "$context" >/dev/null
+# Unchanged Dockerfile: Docker reuses the cached image, nothing piles up.
+docker build -q -t "$image" scripts/docker >/dev/null
 
-docker run --rm \
-    --network none \
-    --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
-    -e E2E_DIR=/home/tester/e2e \
-    "$image" \
-    bash -c "$tests"
+# Stream the files straight from where they are; no macOS metadata.
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-isolated.sh -C "$PWD/$out/bin" lh |
+    docker run --rm -i \
+        --network none \
+        --read-only --tmpfs /tmp --tmpfs /home/tester:exec,uid=1000,gid=1000 \
+        -e E2E_DIR=/home/tester/e2e \
+        "$image" \
+        bash -c "mkdir -p $dir && tar -xf - -C $dir && $run"

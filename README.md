@@ -21,11 +21,13 @@ The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns 
 zig build test   # unit tests
 zig build e2e    # runs lh against throwaway git repositories (E2E_KEEP=1 keeps them)
 scripts/docker-test.sh   # e2e plus the risky safe-rm tests, in a throwaway container (or: e2e, isolated)
+scripts/docker-test.sh --once   # the same, then delete the base image
+scripts/docker-test.sh clean    # delete everything it made in Docker
 ```
 
 The e2e repositories live in `.zig-cache/e2e/`, not under `/tmp`, and `lh safe-rm` is only ever given paths inside them. Each safe-rm check compares every file in the test tree before and after: a refusal must change nothing, and a deletion must remove exactly the expected path.
 
-Tests that pass `/tmp`, `/` or system files to `lh safe-rm` are in `scripts/e2e-isolated.sh`. Run on your machine, it starts the container itself (`scripts/docker-test.sh isolated`); the tests only run inside it. `scripts/docker-test.sh` builds lh for Linux and copies it with the test scripts into an image; the container mounts nothing from your machine, has no network, runs as a non-root user without extra privileges, and is removed afterwards. Run it after changing `safe_rm.zig`.
+Tests that pass `/tmp`, `/` or system files to `lh safe-rm` are in `scripts/e2e-isolated.sh`. Run on your machine, it starts the container itself (`scripts/docker-test.sh isolated`); the tests only run inside it. `scripts/docker-test.sh` builds lh for Linux and streams it with the test scripts into a container through stdin; the container mounts nothing from your machine, has no network, runs as a non-root user without extra privileges, and is removed afterwards. The base image `lh-test-base` (Debian slim with git) is reused between runs; `--once` or `clean` deletes it. The `debian:trixie-slim` image it is built from is left in place. Run it after changing `safe_rm.zig`.
 
 ## Release
 
