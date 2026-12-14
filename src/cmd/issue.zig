@@ -13,10 +13,8 @@ const paths = @import("../lib/paths.zig");
 const lh = paths.localhub_dir;
 const lock_path = lh ++ "/tmp/issue.lock";
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try cli.write(io,
-            \\Usage: lh issue <subcommand> [args]
+pub const usage =
+    \\Usage: lh issue <subcommand> [args]
             \\
             \\Subcommands:
             \\  create <title> [--body <text>] [--from <branch>]
@@ -29,9 +27,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\  block <id> <reason>            Block an issue
             \\  unblock <id>                   Unblock an issue
             \\
-        );
-        return;
-    }
+;
+
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) return cli.write(io, usage);
 
     const sub = args[0];
     const rest = args[1..];

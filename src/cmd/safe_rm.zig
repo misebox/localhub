@@ -5,10 +5,8 @@ const cli = @import("../lib/cli.zig");
 /// Top-level names under the project that are never deleted.
 const protected_names = [_][]const u8{ ".git", ".localhub" };
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try cli.write(io,
-            \\Usage: lh safe-rm <path> [<path>...]
+pub const usage =
+    \\Usage: lh safe-rm <path> [<path>...]
             \\
             \\Safely delete files/directories within the current directory or /tmp.
             \\  - Paths are resolved (.., symlinked parents) before the check
@@ -16,9 +14,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\  - The current directory, its parents, and any .git or .localhub
             \\    (or anything inside them) are never deleted
             \\
-        );
-        return;
-    }
+;
+
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) return cli.write(io, usage);
 
     const cwd_real = std.process.currentPathAlloc(io, allocator) catch |err|
         cli.fail(io, "safe-rm: failed to resolve cwd: {s}", .{@errorName(err)});

@@ -11,19 +11,18 @@ const prompts_template = @embedFile("../resources/claude-md-section.md");
 const check_deny_script = @embedFile("../resources/check-deny.sh");
 const log_permission_script = @embedFile("../resources/log-permission.sh");
 
+pub const usage =
+    \\Usage: lh generate <target>
+    \\
+    \\Targets:
+    \\  hooks      Output settings.local.json hooks configuration
+    \\  commands   Output slash command files
+    \\  prompts    Output CLAUDE.local.md section
+    \\
+;
+
 pub fn run(io: std.Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try cli.write(io,
-            \\Usage: lh generate <target>
-            \\
-            \\Targets:
-            \\  hooks      Output settings.local.json hooks configuration
-            \\  commands   Output slash command files
-            \\  prompts    Output CLAUDE.local.md section
-            \\
-        );
-        return;
-    }
+    if (args.len == 0) return cli.write(io, usage);
 
     const target: []const u8 = args[0];
 

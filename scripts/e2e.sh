@@ -60,6 +60,26 @@ has "not a git repository"
 new_repo p1
 ng "$lh" status
 has "not a localhub project"
+
+# --help anywhere shows help and runs nothing.
+for cmd in init update uninstall issue review memory status generate safe-rm check-deny track flush; do
+    ok "$lh" "$cmd" --help
+    has "Usage: lh $cmd"
+done
+ok "$lh" init -h
+ok "$lh" issue create "x" --help
+ok "$lh" safe-rm a.txt --help
+ok "$lh" help init
+has "Usage: lh init"
+ok "$lh" --help
+has "Commands:"
+absent .localhub
+exists a.txt
+ng "$lh" init --force
+has "unknown option"
+ng "$lh" init a b
+absent .localhub
+
 ok "$lh" init
 has "Base branch: main"
 exists .localhub/config

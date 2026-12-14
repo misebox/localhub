@@ -7,6 +7,11 @@ const paths = @import("../lib/paths.zig");
 const update_cmd = @import("update.zig");
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len > 1) cli.fail(io, "too many arguments (usage: lh init [name])", .{});
+    if (args.len == 1 and std.mem.startsWith(u8, args[0], "-")) {
+        cli.fail(io, "unknown option: {s} (usage: lh init [name])", .{args[0]});
+    }
+
     const cwd = Io.Dir.cwd();
     const cwd_path = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd_path);

@@ -51,23 +51,100 @@ const usage =
     \\  generate   Output templates (hooks/commands/prompts)
     \\  safe-rm    Safely delete files/directories within project
     \\  check-deny PreToolUse hook: deny destructive Bash commands (reads hook JSON)
-    \\  help       Show this help
+    \\  help       Show this help, or `lh help <command>` for one command
     \\  version    Show version
     \\
+    \\`lh <command> --help` (or -h) shows a command's help and runs nothing.
+    \\
 ;
+
+fn commandUsage(cmd: Command) []const u8 {
+    return switch (cmd) {
+        .init =>
+        \\Usage: lh init [name]
+        \\
+        \\Set up .localhub/, hooks, slash commands and CLAUDE.local.md at the
+        \\repository root. The current branch becomes base_branch. [name] defaults
+        \\to the directory name.
+        \\
+        ,
+        .update =>
+        \\Usage: lh update [--dry-run]
+        \\
+        \\Refresh hooks, slash commands and CLAUDE.local.md. Files you edited are
+        \\kept; the new version is written next to them as .lh-new.
+        \\  --dry-run  Show what would change without writing anything
+        \\
+        ,
+        .uninstall =>
+        \\Usage: lh uninstall [--dry-run] [--purge]
+        \\
+        \\Remove what init and update set up. Files you edited are kept.
+        \\  --dry-run  Show what would change without changing anything
+        \\  --purge    Also delete .localhub/ (issues, reviews, memory)
+        \\
+        ,
+        .status =>
+        \\Usage: lh status
+        \\
+        \\Show the base branch, current branch, and counts of issues, reviews and patterns.
+        \\
+        ,
+        .track =>
+        \\Usage: lh track [<file>]
+        \\
+        \\PostToolUse hook: record an edited file path. Without <file>, read the
+        \\hook JSON from stdin.
+        \\
+        ,
+        .flush =>
+        \\Usage: lh flush
+        \\
+        \\Stop hook: add a summary of edited files to the current branch's issue.
+        \\
+        ,
+        .@"check-deny" =>
+        \\Usage: lh check-deny
+        \\
+        \\PreToolUse hook: read the hook JSON from stdin and deny destructive Bash
+        \\commands. See README "Denied commands".
+        \\
+        ,
+        .issue => issue_cmd.usage,
+        .review => review_cmd.usage,
+        .memory => memory_cmd.usage,
+        .generate => generate_cmd.usage,
+        .@"safe-rm" => safe_rm_cmd.usage,
+        .help, .version => usage,
+    };
+}
+
+fn isHelpFlag(arg: []const u8) bool {
+    return std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h");
+}
 
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
-    if (args.len < 2) {
+    if (args.len < 2 or isHelpFlag(args[1])) {
         try cli.write(io, usage);
         return;
     }
 
     const cmd = std.meta.stringToEnum(Command, args[1]) orelse
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
+
+    // --help anywhere shows help and runs nothing, so `lh init --help` cannot init.
+    for (args[2..]) |arg| {
+        if (isHelpFlag(arg)) return cli.write(io, commandUsage(cmd));
+    }
+    if (cmd == .help and args.len > 2) {
+        const target = std.meta.stringToEnum(Command, args[2]) orelse
+            cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[2]});
+        return cli.write(io, commandUsage(target));
+    }
 
     switch (cmd) {
         .issue, .review, .memory, .status, .update, .uninstall => {

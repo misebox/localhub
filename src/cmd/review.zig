@@ -15,10 +15,8 @@ const active_dir = lh ++ "/reviews/active";
 const done_dir = lh ++ "/reviews/done";
 const verdicts = [_][]const u8{ "approve", "request-changes" };
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try cli.write(io,
-            \\Usage: lh review <subcommand> [args]
+pub const usage =
+    \\Usage: lh review <subcommand> [args]
             \\
             \\Subcommands:
             \\  start [--issue <id>]          Start a new review
@@ -28,9 +26,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\  show <id>                     Show review details
             \\  diff <id>                     Show saved diff
             \\
-        );
-        return;
-    }
+;
+
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) return cli.write(io, usage);
 
     const sub: []const u8 = args[0];
     const rest = args[1..];

@@ -19,10 +19,8 @@ const Record = struct {
     ts: []const u8,
 };
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) {
-        try cli.write(io,
-            \\Usage: lh memory <subcommand> [args]
+pub const usage =
+    \\Usage: lh memory <subcommand> [args]
             \\
             \\Subcommands:
             \\  add <pattern> [--context <ctx>]  Record a pattern
@@ -30,9 +28,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\  list [--limit <n>]               List the oldest n patterns (default 20)
             \\  forget <pattern-id>              Delete a pattern
             \\
-        );
-        return;
-    }
+;
+
+pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len == 0) return cli.write(io, usage);
 
     const sub: []const u8 = args[0];
     const rest = args[1..];

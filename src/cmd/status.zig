@@ -8,7 +8,7 @@ const paths = @import("../lib/paths.zig");
 const lh = paths.localhub_dir;
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    _ = args;
+    if (args.len > 0) cli.fail(io, "unknown argument: {s} (usage: lh status)", .{args[0]});
 
     var cfg = config_mod.read(allocator, io, lh ++ "/config") catch
         cli.fail(io, "cannot read " ++ lh ++ "/config", .{});
