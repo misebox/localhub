@@ -5,8 +5,8 @@
 # The repositories are created under .zig-cache/e2e/ in this repository, not
 # under /tmp: lh safe-rm allows deleting anything under /tmp, so a work
 # directory there would hide "outside the allowed directories" failures.
-# One extra directory is made under /tmp to test that rule. Both are deleted
-# at the end unless E2E_KEEP=1.
+# Nothing here touches /tmp; the /tmp cases are in scripts/manual-test-safe-rm.md.
+# The work directory is deleted at the end unless E2E_KEEP=1.
 
 set -uo pipefail
 
@@ -16,12 +16,11 @@ lh=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 mkdir -p "$root/.zig-cache/e2e"
 work=$(mktemp -d "$root/.zig-cache/e2e/run.XXXXXX")
-tmp_work=$(mktemp -d /tmp/lh-e2e.XXXXXX)
 out="$work/out"
 if [ "${E2E_KEEP:-}" = "1" ]; then
-    echo "Keeping $work and $tmp_work"
+    echo "Keeping $work"
 else
-    trap 'rm -rf "$work" "$tmp_work"' EXIT
+    trap 'rm -rf "$work"' EXIT
 fi
 # Keep git and lh from finding this repository above the test repositories.
 export GIT_CEILING_DIRECTORIES="$root/.zig-cache/e2e"
@@ -299,8 +298,9 @@ if grep -qF 'lh' .claude/settings.local.json; then fail "lh settings left in set
 
 # ── safe-rm ───────────────────────────────────────────────────────────
 # Every refusal must leave all files unchanged, and every deletion must remove
-# exactly the expected path. /tmp itself is never passed to safe-rm; the unit
-# tests in safe_rm.zig cover that rule without touching it.
+# exactly the expected path. Only paths inside $work are passed to safe-rm;
+# cases involving /tmp or system files are in scripts/manual-test-safe-rm.md,
+# and the unit tests in safe_rm.zig cover their rules without touching files.
 sr="$work/sr"
 mkdir -p "$sr/proj/build/x" "$sr/proj/gen/out" "$sr/proj/nested/deep" "$sr/proj/keep" \
     "$sr/proj/.git/objects" "$sr/proj/.localhub/issues" "$sr/proj/sub/.git" "$sr/outside/data"
@@ -308,16 +308,12 @@ echo keep >"$sr/outside/data/keep.txt"
 echo keep >"$sr/proj/keep/file.txt"
 ln -s ../outside "$sr/proj/link-out"
 ln -s "$sr/outside/data/keep.txt" "$sr/proj/link-file"
-mkdir -p "$tmp_work/junk/x" "$tmp_work/tproj/src" "$tmp_work/tproj/.git"
-echo keep >"$tmp_work/keep.txt"
 
-# Every path under the test trees, symlinks listed but not followed.
+# Every path under the test tree, symlinks listed but not followed.
 snapshot() {
     local d
-    for d in "$sr" "$tmp_work"; do
-        d=$(cd "$d" && pwd -P)
-        (cd "$d" && find . | LC_ALL=C sort | sed "s|^|$d:|")
-    done
+    d=$(cd "$sr" && pwd -P)
+    (cd "$d" && find . | LC_ALL=C sort | sed "s|^|$d:|")
 }
 
 # refused <path>...: safe-rm fails and nothing changes anywhere.
@@ -346,7 +342,6 @@ deleted() {
 cd "$sr/proj" || exit 1
 proj=$(pwd -P)
 outside=$(cd "$sr/outside" && pwd -P)
-tmp_real=$(cd "$tmp_work" && pwd -P)
 
 # The current directory, its parents and anything outside are refused.
 refused .
@@ -357,10 +352,9 @@ refused nested/../..
 refused ../outside
 refused ../outside/data/keep.txt
 refused "$outside/data"
+has "outside the current directory and /tmp"
 refused link-out/data
 refused link-out/data/keep.txt
-refused /etc/hosts
-has "outside the current directory and /tmp"
 refused missing-file
 # .git and .localhub at any depth.
 refused .git
@@ -384,23 +378,6 @@ deleted nested/deep/ "$proj/nested/deep"
 deleted link-out "$proj/link-out"
 deleted link-file "$proj/link-file"
 contains "$outside/data/keep.txt" keep
-# Inside /tmp.
-deleted "$tmp_work/junk" "$tmp_real/junk"
-contains "$tmp_work/keep.txt" keep
-
-# A project under /tmp: everything under /tmp is allowed, except the project
-# itself, its parents and .git (this once deleted the whole project).
-cd "$tmp_work/tproj" || exit 1
-refused .
-refused ../tproj
-refused ..
-has "current directory or contains it"
-refused ../tproj/.git
-refused .git
-cd src || exit 1
-refused ../../tproj
-refused ..
-cd "$proj" || exit 1
 
 # One refused path among several: the others are still deleted, exit code 1.
 mkdir -p build2

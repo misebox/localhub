@@ -22,7 +22,7 @@ zig build test   # unit tests
 zig build e2e    # runs lh against throwaway git repositories (E2E_KEEP=1 keeps them)
 ```
 
-The e2e repositories live in `.zig-cache/e2e/`, not under `/tmp`, so the `lh safe-rm` checks can tell "outside the allowed directories" apart from "under /tmp". Each safe-rm check compares every file in the test trees before and after: a refusal must change nothing, and a deletion must remove exactly the expected path.
+The e2e repositories live in `.zig-cache/e2e/`, not under `/tmp`, and `lh safe-rm` is only ever given paths inside them. Each safe-rm check compares every file in the test tree before and after: a refusal must change nothing, and a deletion must remove exactly the expected path. Cases involving `/tmp` or system files are not automated; run [scripts/manual-test-safe-rm.md](scripts/manual-test-safe-rm.md) by hand after changing `safe_rm.zig`.
 
 ## Release
 
