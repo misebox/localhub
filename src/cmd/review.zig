@@ -67,6 +67,9 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
 
     var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
     defer lk.release();
+    // lh issue create and lh config set rewrite the same file.
+    var config_lk = try lock_mod.Lock.acquire(io, config_mod.lock_path);
+    defer config_lk.release();
 
     var cfg = try config_mod.read(allocator, io, config_path);
     defer cfg.deinit(allocator);
@@ -80,9 +83,11 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
         defer allocator.free(path);
         issue_content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     }
-    const issue_base = if (issue_content) |c| issues.frontmatterField(c, "base") else null;
+    // "base:" stays empty until `lh issue start`.
+    const recorded = if (issue_content) |c| issues.frontmatterField(c, "base") orelse "" else "";
+    const issue_base: ?[]const u8 = if (recorded.len > 0) recorded else null;
     const base = issue_base orelse try issues.defaultBase(allocator, io, cfg.base_branch) orelse
-        cli.fail(io, "no base branch: set base_branch in {s}", .{config_path});
+        cli.fail(io, "no base branch: run `lh config set base_branch <branch>`", .{});
     if (!try git.isValidBranchName(allocator, io, base)) cli.fail(io, "invalid base branch: {s}", .{base});
 
     const merge_base_out = git.runOrFail(allocator, io, &.{ "merge-base", base, "HEAD" }) catch
@@ -104,9 +109,9 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     defer allocator.free(done_path);
 
     // Never reuse an existing review directory.
-    if (files.exists(io, done_path)) cli.fail(io, "{s} already exists; fix next_review_id in {s}", .{ done_path, config_path });
+    if (files.exists(io, done_path)) cli.fail(io, "{s} already exists; set a free id with `lh config set next_review_id <n>`", .{done_path});
     Io.Dir.cwd().createDir(io, review_dir, .default_dir) catch |err| switch (err) {
-        error.PathAlreadyExists => cli.fail(io, "{s} already exists; fix next_review_id in {s}", .{ review_dir, config_path }),
+        error.PathAlreadyExists => cli.fail(io, "{s} already exists; set a free id with `lh config set next_review_id <n>`", .{review_dir}),
         else => return err,
     };
 

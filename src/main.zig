@@ -14,6 +14,7 @@ const safe_rm_cmd = @import("cmd/safe_rm.zig");
 const check_deny_cmd = @import("cmd/check_deny.zig");
 const uninstall_cmd = @import("cmd/uninstall.zig");
 const log_permission_cmd = @import("cmd/log_permission.zig");
+const config_cmd = @import("cmd/config.zig");
 
 pub const version = @import("build_options").version;
 
@@ -25,6 +26,7 @@ const Command = enum {
     review,
     memory,
     status,
+    config,
     generate,
     track,
     flush,
@@ -44,10 +46,11 @@ const usage =
     \\  init       Set up localhub in this repository (see `lh init --help` for every file)
     \\  update     Refresh hooks, commands, and CLAUDE.local.md
     \\  uninstall  Remove what init/update set up ([--dry-run] [--purge] to delete .localhub/ too)
-    \\  issue      Manage issues (create/list/show/close/comment/block/unblock)
+    \\  issue      Manage issues (create/import/start/list/show/close/comment/block/unblock)
     \\  review     Manage code reviews (start/add/verdict/list/show/diff)
     \\  memory     Manage learned patterns (add/search/list/forget)
     \\  status     Show project status
+    \\  config     Show or change settings such as base_branch (get/set)
     \\  track      Record an edited file path
     \\  flush      Write edit summary to current issue
     \\  generate   Output templates (hooks/commands/prompts)
@@ -117,6 +120,7 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         ,
         .issue => issue_cmd.usage,
+        .config => config_cmd.usage,
         .review => review_cmd.usage,
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
@@ -152,8 +156,10 @@ pub fn main(init: std.process.Init) !void {
         return cli.write(io, commandUsage(target));
     }
 
+    paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
+
     switch (cmd) {
-        .issue, .review, .memory, .status, .update, .uninstall => {
+        .issue, .review, .memory, .status, .update, .uninstall, .config => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
             }
@@ -177,6 +183,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .review => try review_cmd.run(gpa, io, sub_args),
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .status => try status_cmd.run(gpa, io, sub_args),
+        .config => try config_cmd.run(gpa, io, sub_args),
         .generate => try generate_cmd.run(io, sub_args),
         .track => try track_cmd.run(gpa, io, sub_args),
         .flush => try flush_cmd.run(gpa, io, sub_args),
@@ -203,4 +210,5 @@ test {
     _ = @import("cmd/log_permission.zig");
     _ = @import("lib/issues.zig");
     _ = @import("cmd/update.zig");
+    _ = @import("cmd/config.zig");
 }

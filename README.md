@@ -43,13 +43,16 @@ The version is written only in `build.zig.zon`. The script must run on a clean `
 ```sh
 cd your-project
 lh init                            # creates .localhub/, hooks, commands; records the current branch as base_branch
-lh issue create "Add login page"   # creates issue #001 + switches to feature/issue-001-add-login-page, branched from base_branch
+lh issue create "Add login page"   # creates issue #001; no branch yet
+lh issue start 1                   # creates feature/issue-001-add-login-page from base_branch and switches to it
 # ... edit files ...
 lh review start --issue 1          # open a review of the changes since the issue's base branch
 lh issue close 1                   # done
 ```
 
-`lh issue create` refuses to run while tracked files have uncommitted changes, because it switches branches. Use `--from <branch>` to start from another branch. To change the default, edit `base_branch` in `.localhub/config`.
+`lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to an existing issue branch. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default.
+
+Issues can be written as Markdown files: the first line `# Title` is the title, the rest the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file.
 
 ## Files lh writes
 
@@ -79,8 +82,11 @@ lh issue close 1                   # done
 lh init [name] [--dry-run]         Set up localhub in this repository
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
 lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
-lh issue create <title> [--from <branch>]   Create branch + issue
-lh issue list [--all|--blocked]    List issues
+lh issue create <title> [--body <text>] [--depends <ids>]   Create issue (no branch)
+lh issue create --file <path> [--depends <ids>]           Create issue from "# Title" + body
+lh issue import <file>...          Create one issue per Markdown file
+lh issue start <id> [--from <branch>]   Create the issue branch and switch to it
+lh issue list [--all|--blocked]    List issues ("waits for #N" while a dependency is open)
 lh issue show <id>                 Show issue
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
@@ -94,6 +100,7 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status                          Project overview
+lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh track <file>                    Record an edited file path
 lh flush                           Write edit summary to current issue
 lh generate hooks/commands/prompts Output Claude Code templates

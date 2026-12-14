@@ -177,27 +177,51 @@ cp "$work/section.md" CLAUDE.local.md
 
 # ── issues ────────────────────────────────────────────────────────────
 ok "$lh" issue create "Add login page" --body "Login form"
-has "feature/issue-001-add-login-page (from main)"
+has "Created issue #001: Add login page"
+[ "$(git branch --show-current)" = "main" ] || fail "issue create must not switch branches"
+contains .localhub/issues/open/001-add-login-page.md "branch:"
+
+ok "$lh" issue start 1
+has "Created branch feature/issue-001-add-login-page from main"
 [ "$(git branch --show-current)" = "feature/issue-001-add-login-page" ] || fail "not on the issue branch"
 contains .localhub/issues/open/001-add-login-page.md "base: main"
-
+contains .localhub/issues/open/001-add-login-page.md "branch: feature/issue-001-add-login-page"
 echo login >login.txt && git add login.txt && git commit -qm login
-ok "$lh" issue create "Second"
-has "(from main)"
-[ ! -e login.txt ] || fail "issue 2 should start from main, not issue 1"
+
+# --file: "# Title" then the body; the path is relative to where lh runs.
+mkdir -p docs && printf '\n# Second\n\nFrom a file\n' >docs/second.md
+cd docs || exit 1
+ok "$lh" issue create --file second.md --depends 1
+cd .. || exit 1
+has "Created issue #002: Second"
+has "Depends on: 001"
+contains .localhub/issues/open/002-second.md "From a file"
+ok "$lh" issue list
+has "#002  open    Second  (waits for #001)"
+ng "$lh" issue start 2
+has "waits for #001"
+ng "$lh" issue create "Bad" --depends 99
+has "not found"
+ng "$lh" issue create --file docs/second.md "title too"
+printf 'no heading\n' >docs/bad.md
+ng "$lh" issue import docs/second.md docs/bad.md
+has "nothing was imported"
+absent .localhub/issues/open/003-second.md
+mv docs "$work/"
 
 echo dirty >>a.txt
-ng "$lh" issue create "Third"
+ok "$lh" issue create "Third"
+ng "$lh" issue start 3
 has "commit or stash"
 git stash -q
-
-ng "$lh" issue create "Bad" --from nope
+ng "$lh" issue start 3 --from nope
 has "does not exist"
 ng "$lh" issue create $'two\nlines'
 
 ok "$lh" issue list
 has "#001  open    Add login page"
-has "#002  open    Second"
+has "#002  open    Second  (waits for #001)"
+has "#003  open    Third"
 
 ok "$lh" issue comment 1 "progress"
 contains .localhub/issues/open/001-add-login-page.md "progress"
@@ -239,8 +263,18 @@ has "#001  done"
 
 ok "$lh" issue close 1
 contains .localhub/issues/closed/001-add-login-page.md "status: closed"
+ok "$lh" issue list
+has "#002  open    Second"
+lacks "waits for"
 git stash -q
-ok "$lh" issue create "Third" --from main
+ok "$lh" issue start 3 --from main
+has "from main"
+[ ! -e login.txt ] || fail "issue 3 should start from main, not issue 1"
+git switch -q main
+ok "$lh" issue start 3
+has "Switched to feature/issue-003-third"
+ng "$lh" issue start 1
+has "not open"
 git switch -q feature/issue-001-add-login-page
 ok "$lh" issue block 3 "stuck"
 ok "$lh" issue close 3
@@ -263,6 +297,20 @@ ok "$lh" memory forget p001
 ng "$lh" memory forget p001
 ok "$lh" memory search quotes
 has "No matching patterns."
+
+# ── config ────────────────────────────────────────────────────────────
+ok "$lh" config get base_branch
+has "main"
+ng "$lh" config set base_branch nope
+has "does not exist"
+git branch develop main
+ok "$lh" config set base_branch develop
+ok "$lh" config get
+has "base_branch = develop"
+ng "$lh" config set version 9
+ng "$lh" config set next_issue_id 0
+ng "$lh" config set nokey 1
+ok "$lh" config set base_branch main
 
 # ── check-deny ────────────────────────────────────────────────────────
 ok deny_json '"git -C . reset --hard"'

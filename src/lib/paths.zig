@@ -3,6 +3,16 @@ const Io = std.Io;
 
 pub const localhub_dir = ".localhub";
 
+/// The directory lh was started in, before enterProjectRoot changed it. Set by main.
+pub var invocation_dir: []const u8 = ".";
+
+/// `path` as the user meant it: relative paths are taken from invocation_dir.
+/// Caller owns the result.
+pub fn fromInvocation(allocator: std.mem.Allocator, path: []const u8) ![]u8 {
+    if (std.fs.path.isAbsolute(path)) return allocator.dupe(u8, path);
+    return std.fs.path.join(allocator, &.{ invocation_dir, path });
+}
+
 /// Find the nearest ancestor of cwd (cwd included) that contains .localhub/.
 /// Caller owns the returned path.
 pub fn findProjectRoot(allocator: std.mem.Allocator, io: Io) !?[]u8 {

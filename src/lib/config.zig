@@ -1,6 +1,11 @@
 const std = @import("std");
 const Io = std.Io;
 const files = @import("files.zig");
+const paths = @import("paths.zig");
+
+pub const path = paths.localhub_dir ++ "/config";
+/// Held while reading, changing and writing the config.
+pub const lock_path = paths.localhub_dir ++ "/tmp/config.lock";
 
 pub const Config = struct {
     repository_name: []const u8,
@@ -57,7 +62,7 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
     return config;
 }
 
-fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const u8) !void {
+pub fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const u8) !void {
     const copy = try allocator.dupe(u8, value);
     allocator.free(field.*);
     field.* = copy;

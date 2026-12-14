@@ -136,5 +136,5 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     // Install hooks, commands, CLAUDE.local.md, and exclude them from git
     try update_cmd.run(allocator, io, &.{});
 
-    try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh status\n");
+    try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh issue start 1\n  lh status\n");
 }

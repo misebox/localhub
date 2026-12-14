@@ -28,6 +28,7 @@ src/
 │   ├── review.zig
 │   ├── memory.zig
 │   ├── status.zig
+│   ├── config.zig      lh config get/set
 │   ├── generate.zig
 │   ├── track.zig
 │   ├── flush.zig
@@ -65,4 +66,5 @@ src/
 - Existing data is never overwritten: issue files and review directories are created exclusively, and config and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
-- Each issue records its `base` branch in frontmatter; `lh review start` diffs the working tree against the merge base of that branch and HEAD
+- Issue frontmatter has `depends`, `branch` and `base`. `branch` and `base` stay empty until `lh issue start`; `lh review start` diffs the working tree against the merge base of `base` (or base_branch) and HEAD
+- `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (issue create, review start, config set)
