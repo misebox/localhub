@@ -174,13 +174,17 @@ pub fn pageEnd(w: *Io.Writer) !void {
         \\<script>
         \\(() => {
         \\  let last = null;
+        \\  // Something typed or a form opened: reload once it is done with.
+        \\  const busy = () =>
+        \\    [...document.querySelectorAll("textarea")].some((t) => t.value.trim() !== "") ||
+        \\    document.querySelector("details.merge[open]") !== null;
         \\  async function poll() {
         \\    try {
         \\      const res = await fetch("/_state", { cache: "no-store" });
         \\      if (res.ok) {
         \\        const now = await res.text();
-        \\        if (last !== null && now !== last) location.reload();
-        \\        last = now;
+        \\        if (last !== null && now !== last && !busy()) location.reload();
+        \\        if (last === null || !busy()) last = now;
         \\      }
         \\    } catch (e) {
         \\      // lh serve is stopped or restarting; keep asking.
@@ -876,6 +880,10 @@ const css =
     \\.text{white-space:pre-wrap;margin-top:4px}
     \\.btn{display:inline-block;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:var(--soft);font:inherit;cursor:pointer}
     \\.btn.primary{background:#1a7f37;border-color:#1a7f37;color:#fff;font-weight:600}
+    \\.btn.danger{background:#cf222e;border-color:#cf222e;color:#fff;font-weight:600}
+    \\form.verdict{display:flex;gap:8px;margin:12px 0}
+    \\form.comment{margin:16px 0}form.comment textarea{width:100%;min-height:96px;box-sizing:border-box;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px}
+    \\form.comment p{display:flex;justify-content:space-between;align-items:center}
     \\details.merge{margin:12px 0}details.merge>summary{list-style:none}details.merge>summary::-webkit-details-marker{display:none}
     \\details.merge form{border:1px solid var(--line);border-radius:6px;padding:8px 16px;margin-top:8px}details.merge label{display:block;margin:4px 0}
     \\table.md{border-collapse:collapse;margin:8px 0;display:block;overflow:auto}

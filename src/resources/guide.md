@@ -138,9 +138,10 @@ To read issues and reviews in a browser, run in a terminal of its own:
   colored by shiki, loaded from esm.sh the same way; without it they stay
   plain. Tables (`| a | b |` over `|---|---|`) and code indented by 4
   spaces are shown as such.
-- An approved review's page has a Merge button with the options of
-  `lh review merge`; it runs that command, and shows its error if it
-  stops.
+- An open review's page has Approve, Request changes and Cancel review
+  buttons, an approved one's a Merge button with the options of
+  `lh review merge`, and an issue's page a comment box. Each runs the lh
+  command, and shows its error if it stops.
 - While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
   `lh review list` and `lh review show` opens that page. `--no-open`
   prints the URL instead, for example over SSH.

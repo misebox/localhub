@@ -445,6 +445,7 @@ fn textFinding(w: *Io.Writer, st: Style, f: Finding, with_location: bool) !void 
 /// The merge button, for an approved review not merged yet: it opens the
 /// options and a button that runs `lh review merge`. Otherwise why not.
 fn writeMergeForm(w: *Io.Writer, r: Review, csrf: []const u8) !void {
+    if (!r.done) return writeVerdictForm(w, r, csrf);
     if (r.merged != null) return;
     const branch = r.branch orelse return;
     const base = r.base orelse return;
@@ -471,6 +472,19 @@ fn writeMergeForm(w: *Io.Writer, r: Review, csrf: []const u8) !void {
         \\</details>
         \\
     );
+}
+
+/// Verdict buttons for a review still open: `lh review verdict` or `cancel`.
+fn writeVerdictForm(w: *Io.Writer, r: Review, csrf: []const u8) !void {
+    try w.print(
+        \\<form class="verdict" method="post" action="/reviews/{d}/verdict">
+        \\<input type="hidden" name="csrf" value="{s}">
+        \\<button type="submit" name="verdict" value="approve" class="btn primary">Approve</button>
+        \\<button type="submit" name="verdict" value="request-changes" class="btn danger">Request changes</button>
+        \\<button type="submit" name="verdict" value="cancel" class="btn">Cancel review</button>
+        \\</form>
+        \\
+    , .{ std.fmt.parseInt(u32, r.id, 10) catch 0, csrf });
 }
 
 /// Findings on file `fi` of the review.

@@ -791,6 +791,15 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
         },
     };
     try w.writeAll("</ul>\n");
+    // `lh issue comment`, from the page.
+    try w.print(
+        \\<form class="comment" method="post" action="/issues/{d}/comment">
+        \\<input type="hidden" name="csrf" value="{s}">
+        \\<textarea name="text" required placeholder="Comment (Markdown; issue#3, review#2 and @path:line become links)"></textarea>
+        \\<p><span class="muted">Claude Code reads it with <code>lh issue show {d}</code>.</span><button type="submit" class="btn primary">Comment</button></p>
+        \\</form>
+        \\
+    , .{ idNumber(i.id), site.csrf, idNumber(i.id) });
 }
 
 /// The issue text after the frontmatter and the "# Title" line.

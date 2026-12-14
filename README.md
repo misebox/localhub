@@ -116,7 +116,7 @@ lh serve [--port <n>] [--no-open] [--no-auth]   Issues and reviews in the browse
 --no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,
 loading the library from jsDelivr only on pages that have one. Code blocks with a language,
 and file pages, are colored by shiki from esm.sh the same way. Markdown tables are drawn too.
-An approved review's page has a Merge button that runs `lh review merge`.
+Review pages have verdict and Merge buttons, and issue pages a comment box; they run the lh commands.
 
 References in issues, comments and review findings become links in `lh serve`: issue#3,
 review#2, and files as review#2@main:src/a.zig:10-20. Left-out parts come from where the

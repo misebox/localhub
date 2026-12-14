@@ -759,10 +759,8 @@ ok "$lh" review start
 git switch -q main
 start_serve
 get /reviews/5
-has "Merging needs an approve verdict."
-ok "$lh" review verdict 5 approve
-get /reviews/5
-has '<form method="post" action="/reviews/5/merge">'
+has '<form class="verdict" method="post" action="/reviews/5/verdict">'
+lacks '/reviews/5/merge'
 csrf=$(sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' "$out")
 [ -n "$csrf" ] || fail "no csrf value on the review page"
 # Post a form: post <path> <form> [<origin>].
@@ -775,6 +773,24 @@ post() {
     exec 3<&-
     passed=$((passed + 1))
 }
+# Verdict and comment from the pages.
+post /reviews/5/verdict "csrf=$csrf&verdict=maybe"
+has "HTTP/1.1 404"
+post /reviews/5/verdict "csrf=$csrf&verdict=approve"
+has "HTTP/1.1 303"
+has "location: /reviews/5"
+get /reviews/5
+has '<form method="post" action="/reviews/5/merge">'
+get /issues/5
+has '<form class="comment" method="post" action="/issues/5/comment">'
+post /issues/5/comment "csrf=$csrf&text=From+the+page%0D%0Asecond+line+%26+more"
+has "HTTP/1.1 303"
+has "location: /issues/5"
+contains .localhub/issues/open/005-from-the-browser.md "From the page"
+contains .localhub/issues/open/005-from-the-browser.md "second line & more"
+post /issues/5/comment "csrf=$csrf&text=+"
+has "HTTP/1.1 409"
+has "the comment is empty"
 post /reviews/5/merge "csrf=$csrf" "http://evil.example"
 has "HTTP/1.1 403"
 post /reviews/5/merge "csrf=wrong"

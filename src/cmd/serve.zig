@@ -232,34 +232,100 @@ fn post(arena: std.mem.Allocator, io: Io, req: Request, path: []const u8, state:
     if (!same_origin) return forbidden;
     if (!sameBytes(queryValue(req.form, "csrf") orelse "", csrf)) return forbidden;
 
-    const prefix = "/reviews/";
-    const suffix = "/merge";
-    if (!std.mem.startsWith(u8, path, prefix) or !std.mem.endsWith(u8, path, suffix) or path.len <= prefix.len + suffix.len) return notFound();
-    const id = path[prefix.len .. path.len - suffix.len];
-    for (id) |c| if (!std.ascii.isDigit(c)) return notFound();
-
+    const action = try formAction(arena, path, req.form) orelse return notFound();
     var argv: std.ArrayList([]const u8) = .empty;
-    try argv.appendSlice(arena, &.{ try std.process.executablePathAlloc(io, arena), "review", "merge", id });
-    for ([_]struct { []const u8, []const u8 }{ .{ "squash", "--squash" }, .{ "keep_open", "--keep-open" }, .{ "delete_branch", "--delete-branch" } }) |opt| {
-        if (queryValue(req.form, opt[0]) != null) try argv.append(arena, opt[1]);
-    }
+    try argv.append(arena, try std.process.executablePathAlloc(io, arena));
+    try argv.appendSlice(arena, action.args);
     const result = try std.process.run(arena, io, .{ .argv = argv.items, .cwd = .{ .path = paths.invocation_dir } });
     const ok = switch (result.term) {
         .exited => |code| code == 0,
         else => false,
     };
-    const back = try std.fmt.allocPrint(arena, "/reviews/{s}", .{id});
-    if (ok) return .{ .status = .see_other, .content_type = plain, .body = "", .location = back };
+    if (ok) return .{ .status = .see_other, .content_type = plain, .body = "", .location = action.back };
 
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
-    try html.pageStart(w, "Merge failed", "", .reviews);
-    try w.writeAll("<h1>Merge failed</h1>\n<p>Nothing was merged.</p>\n<pre><code>");
+    try html.pageStart(w, action.failed, "", null);
+    try w.print("<h1>{s}</h1>\n<p>Nothing was changed.</p>\n<pre><code>", .{action.failed});
     try html.escaped(w, result.stdout);
     try html.escaped(w, result.stderr);
-    try w.print("</code></pre>\n<p><a href=\"{s}\">Back to review #{s}</a></p>\n", .{ back, id });
+    try w.print("</code></pre>\n<p><a href=\"{s}\">Back</a></p>\n", .{action.back});
     try html.pageEnd(w);
     return .{ .status = .conflict, .body = aw.written() };
+}
+
+/// The lh command a form post runs, the page to go back to, and the
+/// heading if the command fails.
+const Action = struct {
+    args: []const []const u8,
+    back: []const u8,
+    failed: []const u8,
+};
+
+/// What a post to `path` with `form` does; null if it is not one of:
+/// /reviews/<n>/merge     squash, keep_open, delete_branch: lh review merge
+/// /reviews/<n>/verdict   verdict=approve|request-changes|cancel
+/// /issues/<n>/comment    text: lh issue comment
+fn formAction(arena: std.mem.Allocator, path: []const u8, form: []const u8) !?Action {
+    if (!std.mem.startsWith(u8, path, "/")) return null;
+    var parts = std.mem.splitScalar(u8, path[1..], '/');
+    const kind = parts.next() orelse return null;
+    const id = parts.next() orelse return null;
+    const verb = parts.next() orelse return null;
+    if (parts.next() != null or id.len == 0 or id.len > 9) return null;
+    for (id) |c| if (!std.ascii.isDigit(c)) return null;
+
+    if (std.mem.eql(u8, kind, "reviews")) {
+        const back = try std.fmt.allocPrint(arena, "/reviews/{s}", .{id});
+        if (std.mem.eql(u8, verb, "merge")) {
+            var args: std.ArrayList([]const u8) = .empty;
+            try args.appendSlice(arena, &.{ "review", "merge", id });
+            for ([_]struct { []const u8, []const u8 }{ .{ "squash", "--squash" }, .{ "keep_open", "--keep-open" }, .{ "delete_branch", "--delete-branch" } }) |opt| {
+                if (queryValue(form, opt[0]) != null) try args.append(arena, opt[1]);
+            }
+            return .{ .args = args.items, .back = back, .failed = "Merge failed" };
+        }
+        if (std.mem.eql(u8, verb, "verdict")) {
+            const v = queryValue(form, "verdict") orelse return null;
+            const args: []const []const u8 = if (std.mem.eql(u8, v, "cancel"))
+                try arena.dupe([]const u8, &.{ "review", "cancel", id })
+            else if (std.mem.eql(u8, v, "approve") or std.mem.eql(u8, v, "request-changes"))
+                try arena.dupe([]const u8, &.{ "review", "verdict", id, v })
+            else
+                return null;
+            return .{ .args = args, .back = back, .failed = "The verdict was not set" };
+        }
+    }
+    if (std.mem.eql(u8, kind, "issues") and std.mem.eql(u8, verb, "comment")) {
+        const text = try formText(arena, queryValue(form, "text") orelse "") orelse return null;
+        return .{
+            .args = try arena.dupe([]const u8, &.{ "issue", "comment", id, text }),
+            .back = try std.fmt.allocPrint(arena, "/issues/{s}", .{id}),
+            .failed = "The comment was not added",
+        };
+    }
+    return null;
+}
+
+/// A form field's value: "+" is a space, "%0D%0A" a line break. Null if
+/// it is malformed or holds other control characters.
+fn formText(arena: std.mem.Allocator, raw: []const u8) !?[]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < raw.len) : (i += 1) {
+        var c = raw[i];
+        if (c == '+') {
+            c = ' ';
+        } else if (c == '%') {
+            if (i + 2 >= raw.len) return null;
+            c = std.fmt.parseInt(u8, raw[i + 1 .. i + 3], 16) catch return null;
+            i += 2;
+        }
+        if (c == '\r') continue;
+        if (std.ascii.isControl(c) and c != '\n' and c != '\t') return null;
+        try out.append(arena, c);
+    }
+    return out.items;
 }
 
 fn notFound() Reply {
@@ -364,6 +430,32 @@ test respond {
     const any = try respond(arena, io, .{ .method = .GET, .target = "/auth/old?next=/issues", .host = "localhost:4000", .cookie = "" }, open);
     try std.testing.expectEqual(std.http.Status.see_other, any.status);
     try std.testing.expect(any.set_cookie == null);
+}
+
+test formAction {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const expectArgs = struct {
+        fn f(want: []const []const u8, got: ?Action) !void {
+            const a = got orelse return error.TestUnexpectedResult;
+            try std.testing.expectEqual(want.len, a.args.len);
+            for (want, a.args) |x, y| try std.testing.expectEqualStrings(x, y);
+        }
+    }.f;
+
+    try expectArgs(&.{ "review", "merge", "2", "--squash" }, try formAction(arena, "/reviews/2/merge", "csrf=x&squash=on"));
+    try expectArgs(&.{ "review", "verdict", "2", "request-changes" }, try formAction(arena, "/reviews/2/verdict", "verdict=request-changes"));
+    try expectArgs(&.{ "review", "cancel", "2" }, try formAction(arena, "/reviews/2/verdict", "verdict=cancel"));
+    try expectArgs(&.{ "issue", "comment", "3", "a b\n100%" }, try formAction(arena, "/issues/3/comment", "csrf=x&text=a+b%0D%0A100%25"));
+    try std.testing.expectEqualStrings("/issues/3", (try formAction(arena, "/issues/3/comment", "text=x") orelse return error.TestUnexpectedResult).back);
+
+    try std.testing.expect(try formAction(arena, "/reviews/2/verdict", "verdict=maybe") == null);
+    try std.testing.expect(try formAction(arena, "/issues/3/comment", "text=%00") == null);
+    try std.testing.expect(try formAction(arena, "/issues/3/comment", "text=%4") == null);
+    try std.testing.expect(try formAction(arena, "/issues/3/delete", "") == null);
+    try std.testing.expect(try formAction(arena, "/issues/-1/comment", "text=x") == null);
+    try std.testing.expect(try formAction(arena, "/reviews/2/merge/x", "") == null);
 }
 
 test hostAllowed {
