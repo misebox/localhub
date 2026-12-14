@@ -15,6 +15,16 @@
             "timeout": 3
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lh review-watch record",
+            "timeout": 3
+          }
+        ]
       }
     ],
     "Stop": [
@@ -35,6 +45,15 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.localhub/hooks/check-deny.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lh review-watch check",
+            "timeout": 3
           }
         ]
       }

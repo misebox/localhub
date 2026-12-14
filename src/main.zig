@@ -16,6 +16,7 @@ const uninstall_cmd = @import("cmd/uninstall.zig");
 const log_permission_cmd = @import("cmd/log_permission.zig");
 const config_cmd = @import("cmd/config.zig");
 const guide_cmd = @import("cmd/guide.zig");
+const review_watch_cmd = @import("cmd/review_watch.zig");
 
 pub const version = @import("build_options").version;
 
@@ -34,6 +35,7 @@ const Command = enum {
     @"safe-rm",
     @"check-deny",
     @"log-permission",
+    @"review-watch",
     guide,
     help,
     version,
@@ -68,6 +70,7 @@ const usage =
     \\  flush           Add a summary of edited files to the current branch's issue
     \\  check-deny      Deny destructive Bash commands
     \\  log-permission  Log permission prompts
+    \\  review-watch    Tell a session that a review it started was cancelled
     \\
     \\Other:
     \\  safe-rm    Delete files inside the current directory or /tmp
@@ -138,6 +141,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .issue => issue_cmd.usage,
         .config => config_cmd.usage,
         .guide => guide_cmd.usage,
+        .@"review-watch" => review_watch_cmd.usage,
         .review => review_cmd.usage,
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
@@ -182,7 +186,7 @@ pub fn main(init: std.process.Init) !void {
             }
         },
         // Hooks run in every project; outside a localhub project they do nothing.
-        .track, .flush, .@"log-permission" => if (!try paths.enterProjectRoot(gpa, io)) return,
+        .track, .flush, .@"log-permission", .@"review-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
         .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
     }
 
@@ -208,6 +212,7 @@ fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const 
         .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
         .@"check-deny" => try check_deny_cmd.run(gpa, io, sub_args),
         .@"log-permission" => try log_permission_cmd.run(gpa, io, sub_args),
+        .@"review-watch" => try review_watch_cmd.run(gpa, io, sub_args),
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }
@@ -222,6 +227,7 @@ test {
     _ = @import("cmd/review.zig");
     _ = @import("cmd/review_view.zig");
     _ = @import("lib/diff.zig");
+    _ = @import("cmd/review_watch.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");

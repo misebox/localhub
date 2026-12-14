@@ -11,7 +11,7 @@
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
-├── tmp/                    lock files
+├── tmp/                    lock files, edited files, reviews started per session
 └── cache/
 ```
 
@@ -27,6 +27,7 @@ src/
 │   ├── issue.zig
 │   ├── review.zig
 │   ├── review_view.zig findings placed on diff lines; terminal and HTML output
+│   ├── review_watch.zig hooks that tell a session its review was cancelled
 │   ├── memory.zig
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
@@ -70,5 +71,6 @@ src/
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - Issue frontmatter has `depends`, `branch` and `base`. `branch` and `base` stay empty until `lh issue start` or `lh issue link`; start uses a recorded `branch` before the `feature/issue-<file name>` default, and the Stop hook finds the issue of a branch by that field when the name is not `feature/issue-N-...`; `lh review start` diffs the working tree against the merge base of `base` (or base_branch) and HEAD
+- `lh review-watch record` (PostToolUse on Bash) appends the review id from "Started review #N" to `.localhub/tmp/review-sessions/<session_id>`, and drops it on "Cancelled review #N". `lh review-watch check` (PreToolUse on every tool) drops finished reviews from that file and denies the call once when one of them has `verdict: cancelled`. Both ignore their own errors
 - A perspective file holds one finding per `### <path>:<line>`, `### <path>` or `### (general)` heading; text before the first heading (written by older lh) is read as general findings, one per paragraph. `lh review show --web` writes `review.html` into the review directory
 - `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (issue create, review start, config set)

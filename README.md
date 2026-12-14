@@ -110,6 +110,7 @@ lh config get [<key>] / set <key> <value>   Show or change base_branch and other
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path
 lh flush                           Write edit summary to current issue
+lh review-watch record|check       Tell the Claude Code session that started a review when it is cancelled
 lh generate hooks/commands/prompts Output Claude Code templates
 lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
                                    (never the current directory, its parents, .git or .localhub)

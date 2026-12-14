@@ -192,7 +192,10 @@ Then record findings, and a verdict:
   fixes are in, run `lh review start` again for a fresh diff.
 - A verdict does not close the issue.
 - `lh review cancel 1` finishes a review without a verdict, for example one
-  started with the wrong changes.
+  started with the wrong changes. It can be run from any terminal.
+- If a Claude Code session started that review, its next tool call is
+  refused once with the reason, so Claude stops working on it and reports.
+  Claude is not interrupted while it is thinking; it hears at that call.
 
 To look at reviews:
 

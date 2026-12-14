@@ -97,7 +97,7 @@ ng "$lh" status
 has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
-for cmd in init update uninstall issue review memory status config guide generate safe-rm check-deny track flush; do
+for cmd in init update uninstall issue review memory status config guide generate safe-rm check-deny track flush review-watch; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done
@@ -446,6 +446,36 @@ ok "$lh" review cancel 3
 exists ../../.localhub/reviews/done/003/summary.md
 contains ../../.localhub/reviews/done/003/summary.md "verdict: cancelled"
 ng "$lh" review cancel 3
+
+# A session that started a review is told once, at its next tool call, that it was cancelled.
+hook() {
+    printf '%s' "$2" | "$lh" review-watch "$1" >"$out" 2>&1 || fail "review-watch $1 failed"
+    passed=$((passed + 1))
+}
+started='{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"lh review start"},"tool_response":{"stdout":"Started review #004\n"}}'
+ok "$lh" review start
+has "Started review #004"
+hook record "$started"
+hook check '{"session_id":"s1","tool_name":"Read","tool_input":{}}'
+[ ! -s "$out" ] || fail "told before the review was cancelled"
+ok "$lh" review cancel 4
+hook check '{"session_id":"s2","tool_name":"Read","tool_input":{}}'
+[ ! -s "$out" ] || fail "another session was told"
+hook check '{"session_id":"s1","tool_name":"Read","tool_input":{}}'
+has '"permissionDecision":"deny"'
+has "Review #004 was cancelled"
+hook check '{"session_id":"s1","tool_name":"Read","tool_input":{}}'
+[ ! -s "$out" ] || fail "told twice"
+# A session that cancels its own review is not told.
+ok "$lh" review start
+has "Started review #005"
+hook record '{"session_id":"s3","tool_response":{"stdout":"Started review #005\n"}}'
+ok "$lh" review cancel 5
+hook record '{"session_id":"s3","tool_response":{"stdout":"Cancelled review #005\n"}}'
+hook check '{"session_id":"s3","tool_name":"Read","tool_input":{}}'
+[ ! -s "$out" ] || fail "told about its own cancel"
+hook check 'not json'
+hook check '{"session_id":"../x","tool_name":"Read"}'
 cd ../.. || exit 1
 git worktree remove --force .lh-worktrees/changelog
 ok "$lh" issue close 7
