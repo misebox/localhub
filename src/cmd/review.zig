@@ -5,6 +5,7 @@ const config_mod = @import("../lib/config.zig");
 const date = @import("../lib/date.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const history = @import("../lib/history.zig");
 const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const lock_mod = @import("../lib/lock.zig");
@@ -33,6 +34,8 @@ pub const usage =
             \\                                --at: the file, and line in its new version, it is about
             \\  verdict <id> <approve|request-changes>  Set verdict; approve finishes the review
             \\  cancel <id>                   Finish an open review without a verdict
+            \\  link <id> <issue>             Make the review belong to <issue>
+            \\  unlink <id>                   Make it belong to no issue
             \\  list [--web]                  List reviews
             \\  show <id> [--web]             Findings next to the diff lines they are about
             \\                                (--web: the whole diff with them)
@@ -56,6 +59,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try verdict(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "cancel")) {
         try cancel(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "link")) {
+        try setIssue(allocator, io, rest, true);
+    } else if (std.mem.eql(u8, sub, "unlink")) {
+        try setIssue(allocator, io, rest, false);
     } else if (std.mem.eql(u8, sub, "list")) {
         const parsed = try web.takeOptions(allocator, io, rest);
         defer allocator.free(parsed.rest);
@@ -167,12 +174,16 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = diff_path, .data = diff_output });
     const info_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ review_dir, view.info_file });
     defer allocator.free(info_path);
-    const info = try std.fmt.allocPrint(allocator, "---\nissue: {s}\nbase: {s}\ncreated: {s}\n---\n", .{ issue_norm orelse "", base, &date.today(allocator, io) });
+    // The branch reviewed: file references in findings point into it.
+    const branch = try git.currentBranch(allocator, io);
+    defer if (branch) |b| allocator.free(b);
+    const info = try std.fmt.allocPrint(allocator, "---\nissue: {s}\nbranch: {s}\nbase: {s}\ncreated: {s}\n---\n", .{ issue_norm orelse "", branch orelse "", base, &date.today(allocator, io) });
     defer allocator.free(info);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = info_path, .data = info });
 
     cfg.next_review_id = id + 1;
     try config_mod.write(io, config_path, cfg);
+    if (issue_norm) |iid| try history.record(allocator, io, iid, .review_started, id_str);
 
     if (issue_norm) |iid| {
         try cli.print(io, "Started review #{s} for issue #{s}{s}\n", .{ id_str, iid, if (issue_id == null) " (the current branch's issue)" else "" });
@@ -250,7 +261,77 @@ fn cancel(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
 
     try Io.Dir.cwd().createDirPath(io, done_dir);
     try Io.Dir.rename(.cwd(), review_dir, .cwd(), done_path, io);
+    try recordVerdict(allocator, io, done_path, id_str, "cancelled");
     try cli.print(io, "Cancelled review #{s}\n", .{id_str});
+}
+
+/// Put the verdict in the timeline of the review's issue, if it has one.
+fn recordVerdict(allocator: std.mem.Allocator, io: Io, review_dir: []const u8, id_str: []const u8, verdict_str: []const u8) !void {
+    const issue = try issueOf(allocator, io, review_dir) orelse return;
+    defer allocator.free(issue);
+    const detail = try std.fmt.allocPrint(allocator, "{s} {s}", .{ id_str, verdict_str });
+    defer allocator.free(detail);
+    try history.record(allocator, io, issue, .review_verdict, detail);
+}
+
+/// The issue a review belongs to ("003"), or null. Caller owns the result.
+fn issueOf(allocator: std.mem.Allocator, io: Io, review_dir: []const u8) !?[]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    var dir = try Io.Dir.cwd().openDir(io, review_dir, .{});
+    defer dir.close(io);
+    const info = try view.readInfo(arena_state.allocator(), io, dir);
+    return if (info.issue) |i| try allocator.dupe(u8, i) else null;
+}
+
+/// `lh review link <id> <issue>` and `lh review unlink <id>`: set or clear
+/// the issue a review belongs to.
+fn setIssue(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8, linking: bool) !void {
+    if (linking and args.len != 2) cli.fail(io, "usage: lh review link <id> <issue>", .{});
+    if (!linking and args.len != 1) cli.fail(io, "usage: lh review unlink <id>", .{});
+
+    var lk = try lock_mod.Lock.acquire(io, lh ++ "/tmp/review.lock");
+    defer lk.release();
+
+    const review_dir = try findReviewDir(allocator, io, args[0]);
+    defer allocator.free(review_dir);
+    const id_str = std.fs.path.basename(review_dir);
+
+    var issue_buf: ids.Buf = undefined;
+    const new_issue: []const u8 = if (linking) blk: {
+        const path = issues.find(allocator, io, args[1]) catch cli.fail(io, "invalid issue id: {s}", .{args[1]}) orelse
+            cli.fail(io, "issue #{s} not found", .{args[1]});
+        allocator.free(path);
+        break :blk ids.normalize(&issue_buf, args[1]) catch unreachable; // find checked it
+    } else "";
+
+    const old_issue = try issueOf(allocator, io, review_dir);
+    defer if (old_issue) |o| allocator.free(o);
+    if (std.mem.eql(u8, old_issue orelse "", new_issue)) {
+        if (linking) return cli.print(io, "Review #{s} already belongs to issue #{s}\n", .{ id_str, new_issue });
+        return cli.print(io, "Review #{s} belongs to no issue\n", .{id_str});
+    }
+
+    const info_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ review_dir, view.info_file });
+    defer allocator.free(info_path);
+    const old_info = try files.readOptional(io, allocator, info_path, 1 << 16);
+    defer if (old_info) |o| allocator.free(o);
+    // Reviews from before lh 0.2 have no info file.
+    const updated = if (old_info) |o|
+        try issues.putFrontmatterField(allocator, o, "issue", new_issue) orelse
+            cli.fail(io, "{s} has no frontmatter", .{info_path})
+    else
+        try std.fmt.allocPrint(allocator, "---\nissue: {s}\n---\n", .{new_issue});
+    defer allocator.free(updated);
+    try files.writeAtomic(io, info_path, updated);
+
+    if (old_issue) |o| try history.record(allocator, io, o, .review_unlinked, id_str);
+    if (linking) {
+        try history.record(allocator, io, new_issue, .review_linked, id_str);
+        try cli.print(io, "Review #{s} now belongs to issue #{s}\n", .{ id_str, new_issue });
+    } else {
+        try cli.print(io, "Review #{s} no longer belongs to issue #{s}\n", .{ id_str, old_issue orelse "" });
+    }
 }
 
 fn add(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
@@ -379,6 +460,9 @@ fn verdict(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         if (files.exists(io, done_path)) cli.fail(io, "{s} already exists", .{done_path});
         try Io.Dir.cwd().createDirPath(io, done_dir);
         try Io.Dir.rename(.cwd(), review_dir, .cwd(), done_path, io);
+        try recordVerdict(allocator, io, done_path, id_str, verdict_str);
+    } else {
+        try recordVerdict(allocator, io, review_dir, id_str, verdict_str);
     }
 
     try cli.print(io, "Verdict: {s} for review #{s}\n", .{ verdict_str, id_str });

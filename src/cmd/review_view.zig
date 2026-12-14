@@ -6,6 +6,7 @@ const Io = std.Io;
 const diff = @import("../lib/diff.zig");
 const html = @import("../lib/html.zig");
 const issues = @import("../lib/issues.zig");
+const refs = @import("../lib/refs.zig");
 
 pub const Finding = struct {
     perspective: []const u8,
@@ -36,6 +37,9 @@ pub const Review = struct {
     verdict: ?[]const u8,
     /// The issue it reviews, such as "001", or null.
     issue: ?[]const u8,
+    /// The branch it reviewed; null in reviews older than lh 0.3.
+    branch: ?[]const u8,
+    created: ?[]const u8,
     files: []const diff.File,
     findings: []const Finding,
     places: []const Place,
@@ -163,16 +167,24 @@ pub fn load(arena: std.mem.Allocator, io: Io, review_dir: []const u8, id: []cons
     const places = try arena.alloc(Place, findings.items.len);
     for (findings.items, places) |f, *p| p.* = place(files, f);
 
-    return .{ .id = id, .done = done, .verdict = verdict, .issue = try readIssue(arena, io, dir), .files = files, .findings = findings.items, .places = places };
+    const info = try readInfo(arena, io, dir);
+    return .{ .id = id, .done = done, .verdict = verdict, .issue = info.issue, .branch = info.branch, .created = info.created, .files = files, .findings = findings.items, .places = places };
 }
 
-fn readIssue(arena: std.mem.Allocator, io: Io, dir: Io.Dir) !?[]const u8 {
+pub const Info = struct { issue: ?[]const u8 = null, branch: ?[]const u8 = null, created: ?[]const u8 = null };
+
+/// The review's info file; all null if it has none.
+pub fn readInfo(arena: std.mem.Allocator, io: Io, dir: Io.Dir) !Info {
     const info = dir.readFileAlloc(io, info_file, arena, .limited(1 << 16)) catch |err| switch (err) {
-        error.FileNotFound => return null,
+        error.FileNotFound => return .{},
         else => return err,
     };
-    const issue = issues.frontmatterField(info, "issue") orelse return null;
-    return if (issue.len > 0) issue else null;
+    return .{ .issue = nonEmpty(info, "issue"), .branch = nonEmpty(info, "branch"), .created = nonEmpty(info, "created") };
+}
+
+fn nonEmpty(info: []const u8, field: []const u8) ?[]const u8 {
+    const v = issues.frontmatterField(info, field) orelse return null;
+    return if (v.len > 0) v else null;
 }
 
 /// A review of an issue, without its diff and findings.
@@ -180,6 +192,7 @@ pub const Brief = struct {
     id: []const u8,
     done: bool,
     verdict: ?[]const u8,
+    created: ?[]const u8,
 };
 
 /// The reviews of issue `issue_id` ("001"), oldest first.
@@ -197,13 +210,15 @@ pub fn reviewsOf(arena: std.mem.Allocator, io: Io, issue_id: []const u8) ![]Brie
             if (entry.kind != .directory) continue;
             var dir = pdir.openDir(io, entry.name, .{}) catch continue;
             defer dir.close(io);
-            const issue = try readIssue(arena, io, dir) orelse continue;
+            const info = try readInfo(arena, io, dir);
+            const issue = info.issue orelse continue;
             if (!std.mem.eql(u8, issue, issue_id)) continue;
             const summary = dir.readFileAlloc(io, "summary.md", arena, .limited(1 << 16)) catch null;
             try list.append(arena, .{
                 .id = try arena.dupe(u8, entry.name),
                 .done = std.mem.eql(u8, state, "done"),
                 .verdict = if (summary) |s| issues.frontmatterField(s, "verdict") else null,
+                .created = info.created,
             });
         }
     }
@@ -381,7 +396,8 @@ fn textFinding(w: *Io.Writer, st: Style, f: Finding, with_location: bool) !void 
 
 /// The page content: the whole diff with each finding under its line.
 /// Files with findings are open; the others are folded.
-pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
+/// References in the findings take their left-out parts from `ctx`.
+pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8, ctx: refs.Context) !void {
     try w.print("<h1>Review #{s} ", .{r.id});
     try html.label(w, if (r.done) "done" else "active");
     if (r.verdict) |v| {
@@ -421,7 +437,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
 
     if (countPlaced(r, .general) > 0) {
         try w.writeAll("<section class=\"group\"><h2>General</h2>\n");
-        for (r.findings, r.places) |f, p| if (p == .general) try htmlFinding(w, f, false);
+        for (r.findings, r.places) |f, p| if (p == .general) try htmlFinding(w, f, false, ctx);
         try w.writeAll("</section>\n");
     }
 
@@ -446,7 +462,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
         try w.writeAll("</summary>\n");
 
         for (r.findings, r.places) |f, p| {
-            if (p == .file and p.file == fi) try htmlFinding(w, f, true);
+            if (p == .file and p.file == fi) try htmlFinding(w, f, true, ctx);
         }
         if (file.binary) {
             try w.writeAll("<p class=\"muted\">Binary file</p>\n");
@@ -463,7 +479,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
                     for (r.findings, r.places) |f, p| {
                         if (p == .line and p.line.file == fi and p.line.hunk == hi and p.line.line == li) {
                             try w.writeAll("<tr class=\"note-row\"><td colspan=\"3\">");
-                            try htmlFinding(w, f, false);
+                            try htmlFinding(w, f, false, ctx);
                             try w.writeAll("</td></tr>\n");
                         }
                     }
@@ -476,7 +492,7 @@ pub fn writeHtml(w: *Io.Writer, r: Review, issue_title: ?[]const u8) !void {
 
     if (countPlaced(r, .outside) > 0) {
         try w.writeAll("<section class=\"group\"><h2>Not in the diff</h2>\n");
-        for (r.findings, r.places) |f, p| if (p == .outside) try htmlFinding(w, f, true);
+        for (r.findings, r.places) |f, p| if (p == .outside) try htmlFinding(w, f, true, ctx);
         try w.writeAll("</section>\n");
     }
 }
@@ -497,20 +513,29 @@ fn htmlLine(w: *Io.Writer, l: diff.Line) !void {
     try w.writeAll("</td></tr>\n");
 }
 
-fn htmlFinding(w: *Io.Writer, f: Finding, with_location: bool) !void {
+fn htmlFinding(w: *Io.Writer, f: Finding, with_location: bool, ctx: refs.Context) !void {
     try w.print("<div class=\"finding p{d}\"><span class=\"badge\">", .{std.hash.Fnv1a_32.hash(f.perspective) % 6});
     try escaped(w, f.perspective);
     try w.writeAll("</span>");
     if (with_location and f.path != null) {
-        try w.writeAll(" <span class=\"loc\">");
         var buf: [512]u8 = undefined;
         var fw: Io.Writer = .fixed(&buf);
         location(&fw, f) catch {};
-        try escaped(w, fw.buffered());
-        try w.writeAll("</span>");
+        // The file as it is on the reviewed branch.
+        if (ctx.branch) |branch| {
+            try w.writeAll(" <a class=\"loc\" href=\"");
+            try refs.writeBlobHref(w, branch, f.path orelse "", f.line, f.line);
+            try w.writeAll("\">");
+            try escaped(w, fw.buffered());
+            try w.writeAll("</a>");
+        } else {
+            try w.writeAll(" <span class=\"loc\">");
+            try escaped(w, fw.buffered());
+            try w.writeAll("</span>");
+        }
     }
     try w.writeAll("<div class=\"text\">");
-    try escaped(w, f.text);
+    try html.inline_(w, f.text, ctx);
     try w.writeAll("</div></div>\n");
 }
 

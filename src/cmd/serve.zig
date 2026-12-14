@@ -149,7 +149,7 @@ fn respond(arena: std.mem.Allocator, io: Io, method: std.http.Method, target: []
 }
 
 /// "/<token>/issues.html" -> "issues.html"; "/<token>/" -> "". Null if the
-/// token is missing or wrong.
+/// token is missing or wrong. Only file pages ("blob/...") are below the top.
 fn pageOf(path: []const u8, token: []const u8) ?[]const u8 {
     if (path.len < token.len + 2 or path[0] != '/') return null;
     // Compare every byte, so the time taken does not tell how much matched.
@@ -158,7 +158,7 @@ fn pageOf(path: []const u8, token: []const u8) ?[]const u8 {
     if (diff != 0) return null;
     if (path[1 + token.len] != '/') return null;
     const name = path[token.len + 2 ..];
-    if (std.mem.findScalar(u8, name, '/') != null) return null;
+    if (std.mem.findScalar(u8, name, '/') != null and !std.mem.startsWith(u8, name, "blob/")) return null;
     return name;
 }
 
@@ -169,4 +169,6 @@ test pageOf {
     try std.testing.expect(pageOf("/abc", "abc") == null);
     try std.testing.expect(pageOf("/abc/../x", "abc") == null);
     try std.testing.expect(pageOf("/issues.html", "abc") == null);
+    try std.testing.expectEqualStrings("blob/main/a.zig", pageOf("/abc/blob/main/a.zig", "abc") orelse "x");
+    try std.testing.expect(pageOf("/abc/x/a.zig", "abc") == null);
 }

@@ -7,6 +7,7 @@
 ├── config                  key=value settings (base_branch, next ids)
 ├── issues/{open,closed,blocked}/
 │                           Markdown with YAML frontmatter
+├── issues/log/<id>.log     the issue's events, one "<time>\t<kind>\t<detail>" line each
 ├── reviews/{active,done}/  per-review dirs with perspective files
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
@@ -48,10 +49,12 @@ src/
 │   ├── exclude.zig     .git/info/exclude entries
 │   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
+│   ├── history.zig     issue event log, comments, timeline
 │   ├── ids.zig         zero-padded issue/review ids
 │   ├── issues.zig      issue file lookup
 │   ├── lock.zig        flock wrapper
-│   └── paths.zig       project root lookup
+│   ├── paths.zig       project root lookup
+│   └── refs.zig        issue#3 / review#2@branch:path:lines references
 └── resources/          embedded templates (@embedFile)
     ├── hooks.json
     ├── check-deny.sh
@@ -75,7 +78,9 @@ src/
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - Issue frontmatter has `depends`, `branch` and `base`. `branch` and `base` stay empty until `lh issue start` or `lh issue link`; start uses a recorded `branch` before the `feature/issue-<file name>` default, and the Stop hook finds the issue of a branch by that field when the name is not `feature/issue-N-...`; `lh review start` diffs the working tree against the merge base of `base` (or base_branch) and HEAD
 - `lh review-watch record` (PostToolUse on Bash) appends the review id from "Started review #N" to `.localhub/tmp/review-sessions/<session_id>`, and drops it on "Cancelled review #N". `lh review-watch check` (PreToolUse on every tool) drops finished reviews from that file and denies the call once when one of them has `verdict: cancelled`. Both ignore their own errors
-- A review directory has `info` (frontmatter: `issue`, `base`, `created`), written by `lh review start`; reviews made by older lh have none and belong to no issue. The issue is `--issue`, else the current branch's issue (`issues.findForBranch`), else none
+- A review directory has `info` (frontmatter: `issue`, `branch`, `base`, `created`), written by `lh review start` and changed by `lh review link`/`unlink`; reviews made by older lh have none and belong to no issue. The issue is `--issue`, else the current branch's issue (`issues.findForBranch`), else none
+- An issue's timeline (history.zig) merges its log (created, started, linked, blocked, unblocked, closed, and review started, verdict, linked, unlinked) with its comments, the `### <date> <time>` sections `lh issue comment` appends. Issues and reviews from before the log get their creation from the `created:` dates. Comments are numbered in file order for `lh issue uncomment`
+- References (refs.zig) such as `issue#3`, `review#2` and `review#2@main:src/a.zig:10-20` are links in the pages. A file reference without a branch takes the branch of the issue or review it is written in (the review's `branch:`, else its issue's), else the base branch. It links to `blob/<branch>/<path>#L10-L20`, relative to the site, with no host or token. `lh serve` answers `blob/` by taking the longest leading part of the path that `git rev-parse` resolves to a commit as the branch and reading the file with `git cat-file`
 - `### auto` sections in an issue are written by `lh flush`; `issue show` and the web page take them out (`issues.splitAuto`) and show the listed files once
 - A perspective file holds one finding per `### <path>:<line>`, `### <path>` or `### (general)` heading; text before the first heading (written by older lh) is read as general findings, one per paragraph.
 - `lh serve` builds each page from `.localhub/` per request, one request at a time, closing every connection after its response. `.localhub/tmp/serve` holds `<port> <token>`; the token is reused, and the last port tried first, so open pages survive a restart. Pages poll `_state` (a hash of names, sizes and mtimes under issues/ and reviews/, and the config) every 2 seconds and reload when it changes. Responses send `referrer-policy: no-referrer` so links to other sites do not carry the token. `--web` checks that the server answers before printing or opening a URL

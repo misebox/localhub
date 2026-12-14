@@ -238,6 +238,8 @@ test {
     _ = @import("cmd/web.zig");
     _ = @import("cmd/serve.zig");
     _ = @import("lib/html.zig");
+    _ = @import("lib/refs.zig");
+    _ = @import("lib/history.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");

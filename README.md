@@ -94,12 +94,14 @@ lh issue list [--all|--blocked] [--web]   List issues ("waits for #N" while a de
 lh issue show <id> [--full] [--web]   Show issue and its reviews (--full: the file as is)
 lh issue close <id>                Close issue
 lh issue comment <id> <msg>        Add comment
+lh issue uncomment <id> <n>        Delete comment n (numbered in `lh issue show`)
 lh issue block <id> <reason>       Block issue
 lh issue unblock <id>              Unblock issue
 lh review start [--issue <id> | --no-issue] [--include-untracked]   Start review of an issue (default: the current branch's) and save the diff since the base branch
 lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict
+lh review link <id> <issue> / unlink <id>   Tie a review to an issue, or to none
 lh review show <id> [--web]        Findings next to their diff lines
 lh review list/diff                List reviews / show the saved diff
 lh memory add <pattern> [--context <ctx>]   Record pattern
@@ -111,6 +113,11 @@ lh serve [--port <n>] [--no-open]  Issues and reviews in the browser, always cur
 --web (on status, issue list/show, review list/show) opens that page in the running `lh serve`;
 --no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,
 loading the library from jsDelivr only on pages that have one.
+
+References in issues, comments and review findings become links in `lh serve`: issue#3,
+review#2, and files as review#2@main:src/a.zig:10-20. Left-out parts come from where the
+reference is written: @src/a.zig:10 is a file on the branch of that issue or review. Each
+issue page shows its activity: comments, start, block, close, reviews and their verdicts.
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

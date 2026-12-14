@@ -561,7 +561,50 @@ hook check '{"session_id":"s3","tool_name":"Read","tool_input":{}}'
 [ ! -s "$out" ] || fail "told about its own cancel"
 hook check 'not json'
 hook check '{"session_id":"../x","tool_name":"Read"}'
+
+# ── timeline, comments, review link, references ───────────────────────
+ok "$lh" review link 5 7
+has "Review #005 now belongs to issue #007"
+ok "$lh" review unlink 4
+has "Review #004 no longer belongs to issue #007"
+ng "$lh" review link 5 99
+ok "$lh" issue comment 7 "to be deleted"
+ok "$lh" issue comment 7 "see review#3, issue#8@a.txt and @a.txt:1"
+ok "$lh" issue show 7
+has "Activity:"
+has "linked the branch feature/changelog"
+has "review#3 started"
+has "review#3: cancelled"
+has "review#4 unlinked from this issue"
+has "review#5 linked to this issue"
+has "comment 2:"
+ok "$lh" issue uncomment 7 1
+has "Deleted comment 1"
+ng "$lh" issue uncomment 7 2
+ok "$lh" issue show 7
+lacks "to be deleted"
+has "comment 1:"
+contains ../../.localhub/reviews/done/005/info "issue: 007"
 cd ../.. || exit 1
+start_serve
+get issue-007.html
+has "<h2>Activity</h2>"
+has '<a class="ref" href="review-003.html">review#3</a>'
+# issue#8 has no branch: its file reference uses the base branch.
+has 'href="blob/main/a.txt">issue#8@a.txt</a>'
+has 'href="blob/feature/changelog/a.txt#L1">@a.txt:1</a>'
+get blob/feature/changelog/a.txt
+has "HTTP/1.1 200"
+has '<tr id="L1">'
+has '"@feature/changelog:a.txt"'
+has 'href="../../../index.html"'
+get blob/feature/nope/a.txt
+has "HTTP/1.1 404"
+get blob/feature/changelog/../a.txt
+has "HTTP/1.1 404"
+get blob/a.txt
+has "HTTP/1.1 404"
+stop_serve
 git worktree remove --force .lh-worktrees/changelog
 ok "$lh" issue close 7
 ok "$lh" issue close 8

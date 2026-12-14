@@ -8,8 +8,10 @@ const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const history = @import("../lib/history.zig");
 const html = @import("../lib/html.zig");
 const issues = @import("../lib/issues.zig");
+const refs = @import("../lib/refs.zig");
 const paths = @import("../lib/paths.zig");
 const issue_cmd = @import("issue.zig");
 const view = @import("review_view.zig");
@@ -113,9 +115,12 @@ pub fn isServing(arena: std.mem.Allocator, io: Io, state: State) bool {
 pub fn render(arena: std.mem.Allocator, io: Io, name: []const u8) !?[]const u8 {
     // Freed with the arena.
     const cfg = try config_mod.read(arena, io, config_mod.path);
+    if (std.mem.startsWith(u8, name, "blob/")) return renderBlob(arena, io, cfg.repository_name, name);
     const site: Site = .{
+        .io = io,
         .repository = cfg.repository_name,
         .base_branch = cfg.base_branch,
+        .base = try issues.defaultBase(arena, io, cfg.base_branch),
         .issues = try loadIssues(arena, io),
         .reviews = try loadReviews(arena, io),
     };
@@ -149,7 +154,7 @@ fn idIn(name: []const u8, prefix: []const u8) ?[]const u8 {
 /// pages poll it and reload. Caller owns nothing; uses `arena`.
 pub fn fingerprint(arena: std.mem.Allocator, io: Io) ![]const u8 {
     var h = std.hash.Wyhash.init(0);
-    for ([_][]const u8{ issues.open_dir, issues.blocked_dir, issues.closed_dir, active_dir, done_dir }) |dir_path| {
+    for ([_][]const u8{ issues.open_dir, issues.blocked_dir, issues.closed_dir, history.dir, active_dir, done_dir }) |dir_path| {
         try hashTree(io, &h, dir_path, 2);
     }
     if (Io.Dir.cwd().statFile(io, config_mod.path, .{})) |st| {
@@ -182,10 +187,50 @@ fn hashDir(io: Io, h: *std.hash.Wyhash, dir: Io.Dir, depth: u8) !void {
 }
 
 const Site = struct {
+    io: Io,
     repository: []const u8,
     base_branch: []const u8,
+    /// base_branch, else main or master if there is one.
+    base: ?[]const u8,
     issues: []const Issue,
     reviews: []const view.Review,
+
+    fn issue(self: Site, id: []const u8) ?Issue {
+        for (self.issues) |i| {
+            if (std.mem.eql(u8, i.id, id)) return i;
+        }
+        return null;
+    }
+
+    /// The issue's branch, else the base branch.
+    fn issueBranch(self: Site, i: Issue) ?[]const u8 {
+        const b = issues.frontmatterField(i.content, "branch") orelse "";
+        return if (b.len > 0) b else self.base;
+    }
+
+    /// The branch the review reviewed, else its issue's, else the base branch.
+    fn reviewBranch(self: Site, r: view.Review) ?[]const u8 {
+        if (r.branch) |b| return b;
+        if (r.issue) |id| {
+            if (self.issue(id)) |i| return self.issueBranch(i);
+        }
+        return self.base;
+    }
+
+    fn context(self: *const Site, branch: ?[]const u8) refs.Context {
+        return .{ .branch = branch, .lookup = self, .branchOf = branchOf };
+    }
+
+    fn branchOf(lookup: *const anyopaque, kind: refs.Kind, id: []const u8) ?[]const u8 {
+        const self: *const Site = @ptrCast(@alignCast(lookup));
+        switch (kind) {
+            .issue => if (self.issue(id)) |i| return self.issueBranch(i),
+            .review => for (self.reviews) |r| {
+                if (std.mem.eql(u8, r.id, id)) return self.reviewBranch(r);
+            },
+        }
+        return null;
+    }
 };
 
 const Issue = struct {
@@ -263,9 +308,9 @@ fn idNumber(id: []const u8) u32 {
 fn page(arena: std.mem.Allocator, io: Io, title: []const u8, site: Site, section: html.Section, body: fn (*Io.Writer, std.mem.Allocator, Io, Site) anyerror!void) ![]const u8 {
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
-    try html.pageStart(w, title, site.repository, section);
+    try html.pageStart(w, title, site.repository, section, "");
     try body(w, arena, io, site);
-    try html.pageEnd(w);
+    try html.pageEnd(w, "");
     return aw.written();
 }
 
@@ -273,9 +318,9 @@ fn one(arena: std.mem.Allocator, site: Site, section: html.Section, item: anytyp
     var aw: Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     const title = try std.fmt.allocPrint(arena, "{s} #{s}", .{ if (section == .issues) "Issue" else "Review", item.id });
-    try html.pageStart(w, title, site.repository, section);
+    try html.pageStart(w, title, site.repository, section, "");
     try body(w, arena, site, item);
-    try html.pageEnd(w);
+    try html.pageEnd(w, "");
     return aw.written();
 }
 
@@ -417,21 +462,44 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
     }
     try w.writeAll(if (any) "</table>\n" else "<p class=\"muted\">None yet.</p>\n");
 
-    const split = try issues.splitAuto(arena, issueBody(i.content, i.title));
+    const body = issueBody(i.content, i.title);
+    const ctx = site.context(site.issueBranch(i));
+    const split = try history.splitComments(arena, body);
     try w.writeAll("<div class=\"box\">\n");
-    try html.markdown(w, split.text);
+    try html.markdown(w, split.head, ctx);
     try w.writeAll("</div>\n");
-    if (split.files.len > 0) {
-        try w.print("<details class=\"box\"><summary>Files edited by Claude Code <span class=\"muted\">({d}, recorded automatically)</span></summary>\n<ul>\n", .{split.files.len});
-        for (split.files) |f| {
+    const auto = try issues.splitAuto(arena, body);
+    if (auto.files.len > 0) {
+        try w.print("<details class=\"box\"><summary>Files edited by Claude Code <span class=\"muted\">({d}, recorded automatically)</span></summary>\n<ul>\n", .{auto.files.len});
+        for (auto.files) |f| {
             try w.writeAll("<li><code>");
             try html.escaped(w, f);
             try w.writeAll("</code></li>\n");
         }
         try w.writeAll("</ul>\n</details>\n");
-    } else if (split.sections > 0) {
-        try w.print("<p class=\"muted\">Edit records by Claude Code: {d} (without file names)</p>\n", .{split.sections});
+    } else if (auto.sections > 0) {
+        try w.print("<p class=\"muted\">Edit records by Claude Code: {d} (without file names)</p>\n", .{auto.sections});
     }
+
+    var mine: std.ArrayList(history.ReviewRef) = .empty;
+    for (site.reviews) |r| {
+        if (std.mem.eql(u8, r.issue orelse "", i.id)) try mine.append(arena, .{ .id = r.id, .created = r.created });
+    }
+    const items = try history.timeline(arena, try history.read(arena, site.io, i.id), split.comments, issues.frontmatterField(i.content, "created"), mine.items);
+    try w.writeAll("<h2>Activity</h2>\n<ul class=\"timeline\">\n");
+    for (items) |item| switch (item) {
+        .event => |e| {
+            try w.print("<li><span class=\"when\">{s}</span>", .{&history.shortTime(e.at)});
+            try history.writeEvent(w, e, true);
+            try w.writeAll("</li>\n");
+        },
+        .comment => |c| {
+            try w.print("<li id=\"c{d}\"><span class=\"when\">{s}</span>commented <span class=\"num\">{d}</span>\n<div class=\"box\">\n", .{ c.n, &history.shortTime(c.c.at), c.n });
+            try html.markdown(w, c.c.text, ctx);
+            try w.writeAll("</div></li>\n");
+        },
+    };
+    try w.writeAll("</ul>\n");
 }
 
 /// The issue text after the frontmatter and the "# Title" line.
@@ -485,10 +553,124 @@ fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
 }
 
 fn writeReviewPage(w: *Io.Writer, _: std.mem.Allocator, site: Site, r: view.Review) !void {
-    const title: ?[]const u8 = if (r.issue) |id| for (site.issues) |i| {
-        if (std.mem.eql(u8, i.id, id)) break i.title;
-    } else null else null;
-    try view.writeHtml(w, r, title);
+    const title: ?[]const u8 = if (r.issue) |id| if (site.issue(id)) |i| i.title else null else null;
+    try view.writeHtml(w, r, title, site.context(site.reviewBranch(r)));
+}
+
+// ── files ──────────────────────────────────────────────────────────
+
+/// "blob/<branch>/<path>": the file as committed on the branch (or at a
+/// commit), with numbered lines. A branch name may hold "/", so the longest
+/// leading part that names a commit is the branch. Null if there is no such file.
+fn renderBlob(arena: std.mem.Allocator, io: Io, repository: []const u8, name: []const u8) !?[]const u8 {
+    const decoded = try refs.decode(arena, name["blob/".len..]) orelse return null;
+    var segments = std.mem.splitScalar(u8, decoded, '/');
+    while (segments.next()) |s| {
+        if (s.len == 0 or std.mem.eql(u8, s, ".") or std.mem.eql(u8, s, "..")) return null;
+    }
+
+    var cut = std.mem.findScalarLast(u8, decoded, '/') orelse return null;
+    const found: struct { branch: []const u8, commit: []const u8 } = while (true) {
+        const branch = decoded[0..cut];
+        if (branch[0] != '-') {
+            const spec = try std.fmt.allocPrint(arena, "{s}^{{commit}}", .{branch});
+            if (git.runOrFail(arena, io, &.{ "rev-parse", "--verify", "--quiet", spec })) |out| {
+                break .{ .branch = branch, .commit = std.mem.trim(u8, out, " \r\n") };
+            } else |_| {}
+        }
+        cut = std.mem.findScalarLast(u8, decoded[0..cut], '/') orelse return null;
+    };
+    const path = decoded[found.branch.len + 1 ..];
+    const object = try std.fmt.allocPrint(arena, "{s}:{s}", .{ found.commit, path });
+    const r = try git.run(arena, io, &.{ "cat-file", "blob", object });
+    if (!r.success()) return null;
+    const content = r.stdout;
+
+    // From this page, "../" per directory leads back to the top of the site.
+    const depth = std.mem.count(u8, name, "/");
+    const root = try arena.alloc(u8, depth * 3);
+    for (0..depth) |k| @memcpy(root[k * 3 ..][0..3], "../");
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    const w = &aw.writer;
+    try html.pageStart(w, path, repository, null, root);
+    try w.writeAll("<h1>");
+    try html.escaped(w, path);
+    try w.writeAll("</h1>\n<div class=\"blobbar\"><span>on <code>");
+    try html.escaped(w, found.branch);
+    try w.print("</code> <span class=\"muted\">{s}</span></span><button id=\"copy\" type=\"button\">Copy reference</button></div>\n", .{found.commit[0..@min(found.commit.len, 10)]});
+
+    const binary = std.mem.findScalar(u8, content[0..@min(content.len, 8000)], 0) != null;
+    if (binary) {
+        try w.writeAll("<p class=\"muted\">Binary file</p>\n");
+    } else {
+        try w.writeAll("<table class=\"diff blob\">\n");
+        var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, content, "\n"), '\n');
+        var n: usize = 1;
+        while (lines.next()) |line| : (n += 1) {
+            try w.print("<tr id=\"L{d}\"><td class=\"n\"><a href=\"#L{d}\">{d}</a></td><td class=\"code\">", .{ n, n, n });
+            try html.escaped(w, std.mem.trimEnd(u8, line, "\r"));
+            try w.writeAll("</td></tr>\n");
+        }
+        try w.writeAll("</table>\n");
+    }
+    // The reference to copy is written as in issues: @branch:path:lines.
+    try w.writeAll("<script>\n(() => {\n  const ref = \"@");
+    try jsString(w, found.branch);
+    try w.writeAll(":");
+    try jsString(w, path);
+    try w.writeAll(blob_script);
+    try html.pageEnd(w, root);
+    return aw.written();
+}
+
+/// The rest of the file page's script: select lines with clicks on their
+/// numbers (shift-click for a range) and copy the reference to them.
+const blob_script =
+    \\";
+    \\  const button = document.getElementById("copy");
+    \\  let first = 0;
+    \\  let last = 0;
+    \\  function select() {
+    \\    const m = /^#L(\d+)(?:-L(\d+))?$/.exec(location.hash);
+    \\    first = m ? Number(m[1]) : 0;
+    \\    last = m && m[2] ? Number(m[2]) : first;
+    \\    if (last < first) [first, last] = [last, first];
+    \\    document.querySelectorAll("tr.sel").forEach((tr) => tr.classList.remove("sel"));
+    \\    for (let n = first; n > 0 && n <= last; n++) document.getElementById("L" + n)?.classList.add("sel");
+    \\  }
+    \\  document.querySelectorAll("td.n a").forEach((a) => a.addEventListener("click", (ev) => {
+    \\    ev.preventDefault();
+    \\    const n = Number(a.textContent);
+    \\    const hash = ev.shiftKey && first > 0 ? "#L" + Math.min(first, n) + "-L" + Math.max(first, n) : "#L" + n;
+    \\    history.replaceState(null, "", hash);
+    \\    select();
+    \\  }));
+    \\  button.addEventListener("click", async () => {
+    \\    const lines = first === 0 ? "" : last > first ? ":" + first + "-" + last : ":" + first;
+    \\    try {
+    \\      await navigator.clipboard.writeText(ref + lines);
+    \\      button.textContent = "Copied " + ref + lines;
+    \\    } catch (e) {
+    \\      button.textContent = ref + lines;
+    \\    }
+    \\    setTimeout(() => { button.textContent = "Copy reference"; }, 2000);
+    \\  });
+    \\  addEventListener("hashchange", select);
+    \\  select();
+    \\  if (first > 0) document.getElementById("L" + first)?.scrollIntoView({ block: "center" });
+    \\})();
+    \\</script>
+    \\
+;
+
+/// `s` inside a double-quoted JavaScript string in a <script> element.
+fn jsString(w: *Io.Writer, s: []const u8) !void {
+    for (s) |c| switch (c) {
+        '"', '\\' => try w.print("\\{c}", .{c}),
+        '<' => try w.writeAll("\\u003c"),
+        else => if (c < 0x20) try w.print("\\u{x:0>4}", .{c}) else try w.writeByte(c),
+    };
 }
 
 fn metaRow(w: *Io.Writer, name: []const u8, value: []const u8) !void {

@@ -168,6 +168,24 @@ While working:
     lh issue unblock 1                              # back to open
 
 - Blocked issues are not shown by `lh issue list`; use `--blocked`.
+- `lh issue show 1` lists the issue's activity: comments (numbered),
+  start, block, unblock, close, and its reviews with their verdicts.
+  `lh issue uncomment 1 2` deletes comment 2.
+- Issues, comments and review findings can refer to other things, and
+  in `lh serve` the references are links:
+
+      issue#3                        issue #3
+      review#2                       review #2
+      @src/a.zig:10                  line 10 of a file, on the branch of
+                                     the issue or review it is written in
+      @src/a.zig:10-20               lines 10 to 20
+      @main:src/a.zig                the file on the branch main
+      issue#3@src/a.zig              the file on issue #3's branch
+      review#2@main:src/a.zig:10-20  every part given
+
+  An issue without a branch yet uses the base branch. The file page in
+  the browser numbers the lines; click a number (shift-click for a range)
+  and "Copy reference" copies the reference to paste.
 - When Claude Code finishes a reply on an issue branch, the files it changed
   with its Edit and Write tools are added to that issue.
 
@@ -200,6 +218,8 @@ The review belongs to the issue:
   branch, or one attached with `lh issue link`).
 - `--no-issue` makes a review of no issue. Its diff is against
   `base_branch`.
+- `lh review link 2 1` makes review 2 belong to issue 1;
+  `lh review unlink 2` to none. Both appear in the issues' activity.
 - `lh issue show 1` lists the issue's reviews with their verdicts, and on
   the `--web` pages the issue and its reviews link to each other.
 - After request-changes, fix the code and start a new review of the same

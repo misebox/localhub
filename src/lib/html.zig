@@ -3,6 +3,8 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const ids = @import("ids.zig");
+const refs = @import("refs.zig");
 const Io = std.Io;
 
 pub fn escaped(w: *Io.Writer, s: []const u8) !void {
@@ -34,10 +36,13 @@ pub const Section = enum { home, issues, reviews };
 
 /// Everything up to the page's own content: head, styles and the top bar
 /// with "LocalHub", the repository name and links to the other pages.
-pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, current: Section) !void {
+/// `root` leads from the page to the top of the site: "" for most pages,
+/// "../../" for one two directories down.
+pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, current: ?Section, root: []const u8) !void {
     try w.writeAll("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
     try escaped(w, title);
-    try w.writeAll(" · LocalHub</title>\n<style>" ++ css ++ "</style>\n</head>\n<body>\n<div class=\"topbar\"><div class=\"inner\">\n<a class=\"brand\" href=\"index.html\">LocalHub</a>");
+    try w.writeAll(" · LocalHub</title>\n<style>" ++ css ++ "</style>\n</head>\n<body>\n<div class=\"topbar\"><div class=\"inner\">\n");
+    try w.print("<a class=\"brand\" href=\"{s}index.html\">LocalHub</a>", .{root});
     if (repository.len > 0) {
         try w.writeAll("<span class=\"repo\">");
         try escaped(w, repository);
@@ -49,7 +54,7 @@ pub fn pageStart(w: *Io.Writer, title: []const u8, repository: []const u8, curre
         .{ .issues, "issues.html", "Issues" },
         .{ .reviews, "reviews.html", "Reviews" },
     }) |item| {
-        try w.print("<a href=\"{s}\"{s}>{s}</a>", .{ item[1], if (item[0] == current) " class=\"current\"" else "", item[2] });
+        try w.print("<a href=\"{s}{s}\"{s}>{s}</a>", .{ root, item[1], if (item[0] == current) " class=\"current\"" else "", item[2] });
     }
     try w.writeAll("</nav>\n</div></div>\n<main>\n");
 }
@@ -64,7 +69,7 @@ const rusterd_url = "https://cdn.jsdelivr.net/npm/rusterd@latest/rusterd.js";
 /// block it cannot draw keeps its source and gets the reason below it. It
 /// also asks the server every 2 seconds whether .localhub/ changed, and
 /// reloads the page when it did.
-pub fn pageEnd(w: *Io.Writer) !void {
+pub fn pageEnd(w: *Io.Writer, root: []const u8) !void {
     try w.writeAll(
         \\</main>
         \\<script type="module">
@@ -125,7 +130,11 @@ pub fn pageEnd(w: *Io.Writer) !void {
         \\  let last = null;
         \\  async function poll() {
         \\    try {
-        \\      const res = await fetch("_state", { cache: "no-store" });
+        \\      const res = await fetch("
+    );
+    try w.writeAll(root);
+    try w.writeAll(
+        \\_state", { cache: "no-store" });
         \\      if (res.ok) {
         \\        const now = await res.text();
         \\        if (last !== null && now !== last) location.reload();
@@ -157,9 +166,10 @@ pub fn label(w: *Io.Writer, text: []const u8) !void {
 // ── Markdown ───────────────────────────────────────────────────────
 
 /// Headings, paragraphs (line breaks kept), "-"/"*" and "1." lists, fenced
-/// code, and inline `code`, **bold** and [links](https://...). Everything
-/// else is shown as text; raw HTML is escaped.
-pub fn markdown(w: *Io.Writer, text: []const u8) !void {
+/// code, and inline `code`, **bold**, [links](https://...) and references
+/// such as issue#3 or @src/a.zig:10 (see refs.zig), whose left-out parts
+/// come from `ctx`. Everything else is shown as text; raw HTML is escaped.
+pub fn markdown(w: *Io.Writer, text: []const u8, ctx: refs.Context) !void {
     const List = enum { none, ul, ol };
     var list: List = .none;
     var in_para = false;
@@ -202,7 +212,7 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
         if (headingLevel(trimmed)) |level| {
             try closeBlocks(w, &in_para, &list);
             try w.print("<h{d}>", .{level + 1});
-            try inline_(w, std.mem.trim(u8, trimmed[level + 1 ..], " \t"));
+            try inline_(w, std.mem.trim(u8, trimmed[level + 1 ..], " \t"), ctx);
             try w.print("</h{d}>\n", .{level + 1});
             continue;
         }
@@ -220,7 +230,7 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
                 list = it_[0];
             }
             try w.writeAll("<li>");
-            try inline_(w, it_[1]);
+            try inline_(w, it_[1], ctx);
             try w.writeAll("</li>\n");
             continue;
         }
@@ -231,7 +241,7 @@ pub fn markdown(w: *Io.Writer, text: []const u8) !void {
             try w.writeAll("<p>");
             in_para = true;
         }
-        try inline_(w, trimmed);
+        try inline_(w, trimmed, ctx);
     }
     if (in_code) try w.writeAll(if (in_diagram) "</code></pre></div>\n" else "</code></pre>\n");
     try closeBlocks(w, &in_para, &list);
@@ -270,11 +280,23 @@ fn orderedItem(line: []const u8) ?[]const u8 {
     return line[n + 2 ..];
 }
 
-fn inline_(w: *Io.Writer, s: []const u8) !void {
+/// One line or paragraph of Markdown: `code`, **bold**, [links](...) and references.
+pub fn inline_(w: *Io.Writer, s: []const u8, ctx: refs.Context) !void {
     var i: usize = 0;
     var plain: usize = 0;
     while (i < s.len) {
         const c = s[i];
+        const word_start = i == 0 or !(std.ascii.isAlphanumeric(s[i - 1]) or s[i - 1] == '_');
+        if ((c == 'i' or c == 'r' or c == '@') and word_start) {
+            var id_buf: ids.Buf = undefined;
+            if (refs.parse(s[i..], &id_buf)) |r| {
+                if (try reference(w, s[plain..i], s[i .. i + r.len], r, ctx)) {
+                    i += r.len;
+                    plain = i;
+                    continue;
+                }
+            }
+        }
         if (c == '`') {
             if (std.mem.findScalarPos(u8, s, i + 1, '`')) |end| {
                 try escaped(w, s[plain..i]);
@@ -315,14 +337,59 @@ fn inline_(w: *Io.Writer, s: []const u8) !void {
     try escaped(w, s[plain..]);
 }
 
-/// "[text](https://x)" at the start of `s`. Only http and https URLs.
+/// Write `before` and then `text` as a link to what `r` points at. False,
+/// writing nothing, if no branch is known for a file reference.
+fn reference(w: *Io.Writer, before: []const u8, text: []const u8, r: refs.Ref, ctx: refs.Context) !bool {
+    if (r.path) |path| {
+        const branch = ctx.branchFor(r) orelse return false;
+        try escaped(w, before);
+        try w.writeAll("<a class=\"ref\" href=\"");
+        try refs.writeBlobHref(w, branch, path, r.first, r.last);
+    } else {
+        const kind = r.kind orelse return false;
+        try escaped(w, before);
+        try w.print("<a class=\"ref\" href=\"{s}-{s}.html", .{ @tagName(kind), r.id });
+    }
+    try w.writeAll("\">");
+    try escaped(w, text);
+    try w.writeAll("</a>");
+    return true;
+}
+
+/// "[text](url)" at the start of `s`.
 fn link(s: []const u8) ?struct { text: []const u8, url: []const u8, len: usize } {
     const close = std.mem.find(u8, s, "](") orelse return null;
     const end = std.mem.findScalarPos(u8, s, close + 2, ')') orelse return null;
     const url = s[close + 2 .. end];
-    if (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://")) return null;
+    if (!safeUrl(url)) return null;
     if (std.mem.findScalar(u8, s[1..close], ']') != null) return null;
     return .{ .text = s[1..close], .url = url, .len = end + 1 };
+}
+
+/// http and https URLs, and links relative to the site such as
+/// "blob/main/src/x.zig#L3" or "issue-002.html". These carry no host or
+/// token, so they keep working when lh serve's address changes. Paths
+/// from the server's root ("/x") and other schemes are refused.
+fn safeUrl(url: []const u8) bool {
+    if (std.mem.startsWith(u8, url, "https://") or std.mem.startsWith(u8, url, "http://")) return true;
+    if (url.len == 0 or url[0] == '/' or url[0] == '\\') return false;
+    for (url) |c| switch (c) {
+        ':' => return false,
+        '/', '?', '#' => return true,
+        else => if (std.ascii.isControl(c)) return false,
+    };
+    return true;
+}
+
+test safeUrl {
+    try std.testing.expect(safeUrl("https://example.com"));
+    try std.testing.expect(safeUrl("blob/main/src/a.zig#L3-L5"));
+    try std.testing.expect(safeUrl("issue-002.html"));
+    try std.testing.expect(safeUrl("blob/x/a:b.txt"));
+    try std.testing.expect(!safeUrl("javascript:x"));
+    try std.testing.expect(!safeUrl("/abc/index.html"));
+    try std.testing.expect(!safeUrl("//evil.example"));
+    try std.testing.expect(!safeUrl(""));
 }
 
 test markdown {
@@ -333,9 +400,9 @@ test markdown {
         \\
         \\Line one
         \\line <two> with `a<b` and **bold**
-        \\- item [site](https://example.com)
+        \\- item [site](https://example.com) [a.zig:3](blob/main/a.zig#L3)
         \\- [bad](javascript:x)
-        \\1. first
+        \\1. first, see issue#2 and review#3@src/a.zig:4-6, not myissue#2 or `issue#2`
         \\
         \\```
         \\<raw>
@@ -343,17 +410,17 @@ test markdown {
         \\```mermaid
         \\graph TD; A-->B
         \\```
-    );
+    , .{ .branch = "feature/x" });
     try std.testing.expectEqualStrings(
         \\<h2>Description</h2>
         \\<p>Line one<br>
         \\line &lt;two&gt; with <code>a&lt;b</code> and <strong>bold</strong></p>
         \\<ul>
-        \\<li>item <a href="https://example.com">site</a></li>
+        \\<li>item <a href="https://example.com">site</a> <a href="blob/main/a.zig#L3">a.zig:3</a></li>
         \\<li>[bad](javascript:x)</li>
         \\</ul>
         \\<ol>
-        \\<li>first</li>
+        \\<li>first, see <a class="ref" href="issue-002.html">issue#2</a> and <a class="ref" href="blob/feature/x/src/a.zig#L4-L6">review#3@src/a.zig:4-6</a>, not myissue#2 or <code>issue#2</code></li>
         \\</ol>
         \\<pre><code>&lt;raw&gt;
         \\</code></pre>
@@ -428,4 +495,13 @@ const css =
     \\.loc{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
     \\.text{white-space:pre-wrap;margin-top:4px}
     \\.diagram{overflow:auto;margin:8px 0}.diagram svg{max-width:100%;height:auto}
+    \\a.ref{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+    \\td.n a{color:inherit;text-decoration:none}tr.sel td{background:var(--card)}
+    \\.blobbar{display:flex;align-items:center;gap:12px;margin:8px 0}
+    \\.blobbar button{font:inherit;padding:2px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:inherit;cursor:pointer}
+    \\.timeline{list-style:none;padding:0;margin:8px 0;border-left:2px solid var(--line)}
+    \\.timeline>li{margin:0 0 10px;padding-left:14px}
+    \\.timeline .when{color:var(--muted);font-size:12px;margin-right:8px}
+    \\.timeline .num{color:var(--muted);font-size:12px}
+    \\.timeline .box{margin:4px 0 0}
 ;

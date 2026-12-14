@@ -6,6 +6,7 @@ const date = @import("../lib/date.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const history = @import("../lib/history.zig");
 const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const lock_mod = @import("../lib/lock.zig");
@@ -48,6 +49,7 @@ pub const usage =
             \\  link <id> <branch> [--base <branch>]
             \\                       Make an existing branch the issue's branch
             \\  comment <id> <msg>   Add a comment
+            \\  uncomment <id> <n>   Delete comment n (numbered in `lh issue show`)
             \\  block <id> <reason>  Set an issue aside
             \\  unblock <id>         Make a blocked issue open again
             \\  close <id>           Close an open or blocked issue
@@ -63,6 +65,11 @@ pub const usage =
             \\
             \\Markdown files: the first line "# Title" is the title. Lines right after
             \\it may set "depends: 3,5" and "slug: email-limit"; the rest is the body.
+            \\
+            \\References in issues, comments and review findings become links in
+            \\`lh serve`: issue#3, review#2, and files as
+            \\review#2@main:src/a.zig:10-20. Left-out parts come from where they are
+            \\written: @src/a.zig:10 is on the branch of this issue or review.
             \\
 ;
 
@@ -99,17 +106,17 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             allocator.free(p);
             break :blk issues.blocked_dir;
         } else issues.open_dir;
-        try move(allocator, io, rest[0], from, issues.closed_dir, null);
+        try move(allocator, io, rest[0], from, issues.closed_dir, .closed, "");
     } else if (std.mem.eql(u8, sub, "comment")) {
         try comment(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "uncomment")) {
+        try uncomment(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "block")) {
         if (rest.len < 2) cli.fail(io, "usage: lh issue block <id> <reason>", .{});
-        const note = try std.fmt.allocPrint(allocator, "Blocked: {s}", .{rest[1]});
-        defer allocator.free(note);
-        try move(allocator, io, rest[0], issues.open_dir, issues.blocked_dir, note);
+        try move(allocator, io, rest[0], issues.open_dir, issues.blocked_dir, .blocked, rest[1]);
     } else if (std.mem.eql(u8, sub, "unblock")) {
         if (rest.len == 0) cli.fail(io, "usage: lh issue unblock <id>", .{});
-        try move(allocator, io, rest[0], issues.blocked_dir, issues.open_dir, "Unblocked");
+        try move(allocator, io, rest[0], issues.blocked_dir, issues.open_dir, .unblocked, "");
     } else {
         cli.fail(io, "unknown issue subcommand: {s} (run `lh issue --help`)", .{sub});
     }
@@ -453,6 +460,7 @@ fn addIssue(allocator: std.mem.Allocator, io: Io, cfg: *config_mod.Config, draft
 
     cfg.next_issue_id = id + 1;
     try config_mod.write(io, config_path, cfg.*);
+    try history.record(allocator, io, id_str, .created, "");
 
     try cli.print(io, "Created issue #{s}: {s}\nFile: {s}\n", .{ id_str, title, filename });
     if (depends.len > 0) try cli.print(io, "Depends on: {s}\n", .{depends});
@@ -634,6 +642,7 @@ fn delete(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     const branch = issues.frontmatterField(content, "branch") orelse "";
 
     try Io.Dir.cwd().deleteFile(io, path);
+    try history.remove(allocator, io, id);
     try cli.print(io, "Deleted issue #{s} ({s})\n", .{ id, path });
     if (branch.len > 0) try cli.print(io, "Its branch {s} is kept.\n", .{branch});
 }
@@ -756,6 +765,13 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
 
     // Record the branch and where it came from; lh review start diffs against it.
     try recordBranch(allocator, io, path, content, branch, base);
+    if (recorded.len == 0) try history.record(allocator, io, idOf(path), .started, branch);
+}
+
+/// ".localhub/issues/open/003-x.md" -> "003".
+fn idOf(path: []const u8) []const u8 {
+    const name = std.fs.path.basename(path);
+    return name[0 .. std.mem.findScalar(u8, name, '-') orelse name.len];
 }
 
 /// Put `branch` in a worktree under .lh-worktrees/ (or find the one it is in)
@@ -845,6 +861,7 @@ fn link(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void 
     const content = try Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(content);
     try recordBranch(allocator, io, path, content, branch, base);
+    try history.record(allocator, io, idOf(path), .linked, branch);
     try cli.print(io, "Issue #{s} now uses the branch {s} (base {s})\n", .{ args[0], branch, base });
 }
 
@@ -977,17 +994,38 @@ fn show(allocator: std.mem.Allocator, io: Io, all_args: []const [:0]const u8) !v
     if (full) return cli.write(io, content);
 
     // The edited-file lists lh flush appends are summed up in one line.
-    const split = try issues.splitAuto(arena, content);
+    const auto = try issues.splitAuto(arena, content);
+    const split = try history.splitComments(arena, content);
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
     const w = &fw.interface;
-    try w.writeAll(split.text);
-    if (split.files.len > 0) {
-        try w.print("\n(Files edited by Claude Code: {d}, recorded automatically; --full shows them)\n", .{split.files.len});
-    } else if (split.sections > 0) {
-        try w.print("\n(Edit records by Claude Code: {d}; --full shows them)\n", .{split.sections});
+    try w.writeAll(std.mem.trimEnd(u8, split.head, "\r\n"));
+    try w.writeAll("\n");
+    if (auto.files.len > 0) {
+        try w.print("\n(Files edited by Claude Code: {d}, recorded automatically; --full shows them)\n", .{auto.files.len});
+    } else if (auto.sections > 0) {
+        try w.print("\n(Edit records by Claude Code: {d}; --full shows them)\n", .{auto.sections});
     }
+
     const reviews = try view.reviewsOf(arena, io, id);
+    const refs = try arena.alloc(history.ReviewRef, reviews.len);
+    for (reviews, refs) |r, *ref| ref.* = .{ .id = r.id, .created = r.created };
+    const items = try history.timeline(arena, try history.read(arena, io, id), split.comments, issues.frontmatterField(content, "created"), refs);
+    if (items.len > 0) {
+        try w.writeAll("\nActivity:\n");
+        for (items) |item| switch (item) {
+            .event => |e| {
+                try w.print("  {s}  ", .{&history.shortTime(e.at)});
+                try history.writeEvent(w, e, false);
+                try w.writeAll("\n");
+            },
+            .comment => |c| {
+                try w.print("  {s}  comment {d}:\n", .{ &history.shortTime(c.c.at), c.n });
+                var lines = std.mem.splitScalar(u8, c.c.text, '\n');
+                while (lines.next()) |line| try w.print("      {s}\n", .{line});
+            },
+        };
+    }
     if (reviews.len > 0) {
         try w.writeAll("\nReviews:\n");
         for (reviews) |r| {
@@ -1007,8 +1045,8 @@ fn findIssue(allocator: std.mem.Allocator, io: Io, id_text: []const u8) ![]u8 {
 }
 
 /// Move an issue between open/, blocked/ and closed/, set its status to the
-/// destination directory name, and optionally append a dated note.
-fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const u8, to: []const u8, note: ?[]const u8) !void {
+/// destination directory name, and record `event` in its timeline.
+fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const u8, to: []const u8, event: history.Kind, detail: []const u8) !void {
     var lk = try lock_mod.Lock.acquire(io, lock_path);
     defer lk.release();
 
@@ -1031,25 +1069,50 @@ fn move(allocator: std.mem.Allocator, io: Io, id_text: []const u8, from: []const
         try files.writeAtomic(io, dest_path, updated);
     }
 
-    if (note) |text| try appendComment(allocator, io, dest_path, text);
+    try history.record(allocator, io, idOf(dest_path), event, detail);
 
     try cli.print(io, "Moved issue #{s} to {s}\n", .{ id_text, dest_path });
 }
 
 fn comment(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len < 2) cli.fail(io, "usage: lh issue comment <id> <message>", .{});
+    if (args.len != 2) cli.fail(io, "usage: lh issue comment <id> <message>", .{});
+    const text = std.mem.trim(u8, args[1], " \t\r\n");
+    if (text.len == 0) cli.fail(io, "the comment is empty", .{});
 
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
     const path = try findIssue(allocator, io, args[0]);
     defer allocator.free(path);
 
-    try appendComment(allocator, io, path, args[1]);
+    // "### 2026-12-15 10:32:05": the timeline orders comments by it.
+    const stamp = date.timestamp(allocator, io);
+    const entry = try std.fmt.allocPrint(allocator, "\n### {s} {s}\n\n{s}\n", .{ stamp[0..10], stamp[11..], text });
+    defer allocator.free(entry);
+    try files.append(io, path, entry);
     try cli.print(io, "Added comment to issue #{s}\n", .{args[0]});
 }
 
-fn appendComment(allocator: std.mem.Allocator, io: Io, path: []const u8, text: []const u8) !void {
-    const entry = try std.fmt.allocPrint(allocator, "\n### {s}\n\n{s}\n", .{ &date.today(allocator, io), text });
-    defer allocator.free(entry);
-    try files.append(io, path, entry);
+fn uncomment(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const uncomment_usage = "usage: lh issue uncomment <id> <n> (n: the comment's number in `lh issue show`)";
+    if (args.len != 2) cli.fail(io, "{s}", .{uncomment_usage});
+    const n = std.fmt.parseInt(usize, args[1], 10) catch cli.fail(io, "{s}", .{uncomment_usage});
+
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+    const path = try findIssue(allocator, io, args[0]);
+    defer allocator.free(path);
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const content = try Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(16 << 20));
+    const split = try history.splitComments(arena, content);
+    if (n == 0 or n > split.comments.len) {
+        cli.fail(io, "issue #{s} has no comment {d} (it has {d})", .{ args[0], n, split.comments.len });
+    }
+    const c = split.comments[n - 1];
+    try files.writeAtomic(io, path, try std.mem.concat(arena, u8, &.{ content[0..c.start], content[c.end..] }));
+    try cli.print(io, "Deleted comment {d} ({s}) of issue #{s}\n", .{ n, c.at, args[0] });
 }
 
 // ── helpers ────────────────────────────────────────────────────────
