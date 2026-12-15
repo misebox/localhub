@@ -44,6 +44,12 @@ pub const usage =
             \\                                --keep-open: leave the issues open.
             \\                                --delete-branch: then delete the branch (and its
             \\                                worktree under .lh-worktrees/)
+            \\  resolve <id> <finding>... [--in <review>] [--note <text>]
+            \\                                Mark findings of review <id>, such as security.2
+            \\                                (as `show` names them), handled. --in: the review
+            \\                                that checked it; --note: how, added as a reply
+            \\  unresolve <id> <finding>...   Open them again
+            \\  reply <id> <finding> <text>   Reply to a finding, for example why it stays
             \\  list [--web]                  List reviews
             \\  show <id> [--web]             Findings next to the diff lines they are about
             \\                                (--web: the whole diff with them)
@@ -73,6 +79,12 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         try setIssue(allocator, io, rest, false);
     } else if (std.mem.eql(u8, sub, "merge")) {
         try merge(allocator, io, rest);
+    } else if (std.mem.eql(u8, sub, "resolve")) {
+        try resolve(allocator, io, rest, true);
+    } else if (std.mem.eql(u8, sub, "unresolve")) {
+        try resolve(allocator, io, rest, false);
+    } else if (std.mem.eql(u8, sub, "reply")) {
+        try reply(allocator, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
         const parsed = try web.takeOptions(allocator, io, rest);
         defer allocator.free(parsed.rest);
@@ -206,6 +218,18 @@ fn start(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void
     }
     try cli.print(io, "Diff saved: {s} (changes since {s})\n", .{ diff_path, base });
     if (diff_output.len == 0) cli.warn(io, "the diff is empty", .{});
+    if (issue_norm != null) {
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const open = try openFindings(arena_state.allocator(), io, id_str);
+        if (open.earlier.len > 0) {
+            var buf: [4096]u8 = undefined;
+            var fw = cli.stdoutWriter(io, &buf);
+            try fw.interface.print("Unresolved findings of earlier reviews ({d}); check them in this one:\n", .{open.earlier.len});
+            try view.writeOpenList(&fw.interface, open.earlier);
+            try fw.interface.flush();
+        }
+    }
 
     if (untracked.len > 0) {
         if (include_untracked) {
@@ -631,6 +655,14 @@ fn verdict(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     const summary_path = try std.fmt.allocPrint(allocator, "{s}/summary.md", .{review_dir});
     defer allocator.free(summary_path);
 
+    if (std.mem.eql(u8, verdict_str, "approve")) {
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const open = try openFindings(arena_state.allocator(), io, id_str);
+        const n = open.own + open.earlier.len;
+        if (n > 0) cli.warn(io, "approving with {d} unresolved finding{s} (`lh review show {s}` lists them)", .{ n, if (n == 1) "" else "s", id_str });
+    }
+
     const summary = try std.fmt.allocPrint(allocator, "---\ndate: {s}\nverdict: {s}\n---\n\n# Review Summary #{s}\n\nVerdict: **{s}**\n", .{ &date.today(allocator, io), verdict_str, id_str, verdict_str });
     defer allocator.free(summary);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = summary_path, .data = summary });
@@ -678,10 +710,12 @@ fn showReview(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
-    const review = try view.load(arena_state.allocator(), io, review_dir, id, std.mem.startsWith(u8, review_dir, done_dir));
+    const arena = arena_state.allocator();
+    const review = try view.load(arena, io, review_dir, id, std.mem.startsWith(u8, review_dir, done_dir));
+    const open = try openFindings(arena, io, id);
     var buf: [8192]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
-    try view.writeText(&fw.interface, review, try Io.File.stdout().isTty(io));
+    try view.writeText(&fw.interface, review, open.earlier, try Io.File.stdout().isTty(io));
     try fw.interface.flush();
 }
 
@@ -737,6 +771,127 @@ test writeColoredDiff {
     var w: Io.Writer = .fixed(&buf);
     try writeColoredDiff(&w, "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n c\n");
     try std.testing.expectEqualStrings("\x1b[1mdiff --git a/x b/x\x1b[0m\n\x1b[1m--- a/x\x1b[0m\n\x1b[1m+++ b/x\x1b[0m\n\x1b[36m@@ -1 +1 @@\x1b[0m\n\x1b[31m-a\x1b[0m\n\x1b[32m+b\x1b[0m\n c\n", w.buffered());
+}
+
+/// `lh review resolve` (`on`) and `unresolve`: rewrite the review's
+/// `resolved` file, one line per resolved finding.
+fn resolve(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8, on: bool) !void {
+    const resolve_usage = if (on)
+        "usage: lh review resolve <id> <finding>... [--in <review>] [--note <text>]"
+    else
+        "usage: lh review unresolve <id> <finding>...";
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var positional: std.ArrayList([]const u8) = .empty;
+    var in: []const u8 = "";
+    var note: []const u8 = "";
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const a: []const u8 = args[i];
+        const is_in = std.mem.eql(u8, a, "--in");
+        if (on and (is_in or std.mem.eql(u8, a, "--note"))) {
+            if (i + 1 >= args.len) cli.fail(io, "{s} needs a value ({s})", .{ a, resolve_usage });
+            i += 1;
+            if (is_in) {
+                var buf: ids.Buf = undefined;
+                in = try arena.dupe(u8, ids.normalize(&buf, args[i]) catch cli.fail(io, "invalid review id: {s}", .{args[i]}));
+                _ = try findReviewDir(arena, io, in);
+            } else {
+                note = std.mem.trim(u8, args[i], " \t\r\n");
+            }
+        } else {
+            try positional.append(arena, a);
+        }
+    }
+    if (positional.items.len < 2) cli.fail(io, "{s}", .{resolve_usage});
+    const targets = positional.items[1..];
+
+    const review_dir = try findReviewDir(arena, io, positional.items[0]);
+    const id = std.fs.path.basename(review_dir);
+    const r = try view.load(arena, io, review_dir, id, std.mem.startsWith(u8, review_dir, done_dir));
+    for (targets) |t| try requireFinding(arena, io, r, t);
+
+    const lock_path = try std.fmt.allocPrint(arena, "{s}/tmp/review-{s}.lock", .{ lh, id });
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+    if (note.len > 0) {
+        for (targets) |t| try appendReply(arena, io, review_dir, t, note);
+    }
+
+    const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ review_dir, view.resolved_file });
+    const old = try files.readOptional(io, arena, path, 1 << 20) orelse "";
+    var out: Io.Writer.Allocating = .init(arena);
+    var lines = std.mem.splitScalar(u8, old, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const fid = line[0 .. std.mem.findScalar(u8, line, '\t') orelse line.len];
+        const replaced = for (targets) |t| {
+            if (std.mem.eql(u8, t, fid)) break true;
+        } else false;
+        if (!replaced) try out.writer.print("{s}\n", .{line});
+    }
+    if (on) {
+        for (targets) |t| try out.writer.print("{s}\t{s}\t{s}\n", .{ t, &date.today(allocator, io), in });
+    }
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.written() });
+
+    for (targets) |t| try cli.print(io, "{s} {s} of review #{s}\n", .{ if (on) "Resolved" else "Reopened", t, id });
+}
+
+/// `lh review reply <id> <finding> <text>`.
+fn reply(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    if (args.len != 3) cli.fail(io, "usage: lh review reply <id> <finding> <text>", .{});
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const review_dir = try findReviewDir(arena, io, args[0]);
+    const id = std.fs.path.basename(review_dir);
+    const r = try view.load(arena, io, review_dir, id, std.mem.startsWith(u8, review_dir, done_dir));
+    try requireFinding(arena, io, r, args[1]);
+    const text = std.mem.trim(u8, args[2], " \t\r\n");
+    if (text.len == 0) cli.fail(io, "the reply is empty", .{});
+
+    const lock_path = try std.fmt.allocPrint(arena, "{s}/tmp/review-{s}.lock", .{ lh, id });
+    var lk = try lock_mod.Lock.acquire(io, lock_path);
+    defer lk.release();
+    try appendReply(arena, io, review_dir, args[1], text);
+    try cli.print(io, "Replied to {s} of review #{s}\n", .{ args[1], id });
+}
+
+fn requireFinding(arena: std.mem.Allocator, io: Io, r: view.Review, fid: []const u8) !void {
+    for (r.findings) |f| {
+        if (std.mem.eql(u8, try f.id(arena), fid)) return;
+    }
+    cli.fail(io, "review #{s} has no finding {s} (`lh review show {s}` names them)", .{ r.id, fid, r.id });
+}
+
+/// Append a reply to the review's `replies` file; the caller holds its lock.
+/// A text line that would start a new reply is indented by a space.
+fn appendReply(arena: std.mem.Allocator, io: Io, review_dir: []const u8, fid: []const u8, text: []const u8) !void {
+    const stamp = date.timestamp(arena, io);
+    var out: Io.Writer.Allocating = .init(arena);
+    try out.writer.print("### {s} {s} {s}\n\n", .{ fid, stamp[0..10], stamp[11..] });
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "### ")) try out.writer.writeByte(' ');
+        try out.writer.print("{s}\n", .{line});
+    }
+    try out.writer.writeAll("\n");
+    const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ review_dir, view.replies_file });
+    try files.appendOrCreate(io, path, out.written());
+}
+
+/// Unresolved findings of review `id` (how many) and of the earlier reviews
+/// of its issues.
+fn openFindings(arena: std.mem.Allocator, io: Io, id: []const u8) !struct { own: usize, earlier: []const view.Finding } {
+    const all = try view.loadAll(arena, io);
+    for (all) |r| {
+        if (std.mem.eql(u8, r.id, id)) return .{ .own = view.openCount(r), .earlier = try view.earlierOpen(arena, all, r) };
+    }
+    return .{ .own = 0, .earlier = &.{} };
 }
 
 // --- helpers ---

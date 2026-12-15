@@ -291,11 +291,11 @@ ng "$lh" review add 1 style "bad line" --at login.txt:0
 ng "$lh" review add 1 style "outside" --at ../x.txt:1
 ok "$lh" review show 1
 has "== General =="
-has ">> [security] looks fine"
+has ">> [security.1] looks fine"
 has "    2 + more"
-has ">> [security] <b>check</b> this"
+has ">> [security.2] <b>check</b> this"
 has "== Not in the diff =="
-has ">> [style] other.txt:1  elsewhere"
+has ">> [style.1] other.txt:1  elsewhere"
 # ── lh serve ──────────────────────────────────────────────────────────
 ng "$lh" review show 1 --web --no-open
 has "lh serve is not running"
@@ -332,7 +332,7 @@ has "HTTP/1.1 200"
 has "referrer-policy: same-origin"
 has "&lt;b&gt;check&lt;/b&gt; this"
 has '<details id="f0" class="file" open>'
-has '<a class="brand" href="/">LocalHub</a>'
+has '<a class="brand" href="/"><span class="mark"></span>LocalHub</a>'
 has 'fetch("/_state"'
 get /reviews
 has 'href="/reviews/1"'
@@ -761,7 +761,7 @@ start_serve
 get /reviews/5
 has '<form class="verdict" method="post" action="/reviews/5/verdict">'
 lacks '/reviews/5/merge'
-csrf=$(sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' "$out")
+csrf=$(sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' "$out" | head -n 1)
 [ -n "$csrf" ] || fail "no csrf value on the review page"
 # Post a form: post <path> <form> [<origin>].
 post() {
@@ -773,7 +773,67 @@ post() {
     exec 3<&-
     passed=$((passed + 1))
 }
-# Verdict and comment from the pages.
+# Comments, verdict and merge from the pages.
+has '<form class="composer" method="post" action="/reviews/5/finding">'
+has '<button type="button" class="addc" data-at="f.txt:1"'
+post /reviews/5/finding "csrf=$csrf&at=f.txt%3A1&perspective=human&text=Why+%2A%2Af%2A%2A%3F"
+has "HTTP/1.1 303"
+has "location: /reviews/5"
+contains .localhub/reviews/active/005/human.md "Why **f**?"
+contains .localhub/reviews/active/005/human.md "f.txt"
+post /reviews/5/finding "csrf=$csrf&at=&perspective=no+spaces&text=x"
+has "HTTP/1.1 409"
+has "perspective must use only"
+# A later review of the issue lists the earlier review's open findings,
+# and resolves them.
+ok "$lh" review show 5
+has "[human.1]"
+git switch -q feature/issue-005-from-the-browser
+ok "$lh" review start
+has "Unresolved findings of earlier reviews (1)"
+has "review#005 human.1  f.txt:1  Why **f**?"
+git switch -q main
+ok "$lh" review verdict 6 approve
+has "approving with 1 unresolved finding"
+get /reviews/6
+has "Unresolved from earlier reviews"
+has 'action="/reviews/5/resolve"'
+post /reviews/5/resolve "csrf=$csrf&finding=human.1&in=006&do=resolve"
+has "HTTP/1.1 303"
+has "location: /reviews/006"
+contains .localhub/reviews/active/005/resolved "human.1"
+get /reviews/6
+lacks "Unresolved from earlier reviews"
+get /reviews/5
+has '<span class="label s-approve">resolved</span>'
+post /reviews/5/resolve "csrf=$csrf&finding=human.1&in=006&do=unresolve"
+has "HTTP/1.1 303"
+get /reviews/6
+has "Unresolved from earlier reviews"
+ng "$lh" review resolve 5 human.9
+has "has no finding human.9"
+ok "$lh" review resolve 5 human.1 --in 6 --note "Fixed in f.txt"
+ok "$lh" review show 5
+has "(resolved in review#006)"
+has "  Fixed in f.txt"
+# Replies to findings.
+ng "$lh" review reply 5 human.9 "x"
+ng "$lh" review reply 5 human.1 " "
+has "the reply is empty"
+ok "$lh" review reply 5 human.1 "$(printf 'Kept on purpose\n### not a heading')"
+ok "$lh" review show 5
+has "   |   "
+has "Kept on purpose"
+has " ### not a heading"
+post /reviews/5/reply "csrf=$csrf&finding=human.1&in=006&text=From+the+page"
+has "HTTP/1.1 303"
+has "location: /reviews/006"
+get /reviews/6
+lacks "Unresolved from earlier reviews"
+get /reviews/5
+has '<ul class="replies">'
+has "From the page"
+has 'action="/reviews/5/reply"'
 post /reviews/5/verdict "csrf=$csrf&verdict=maybe"
 has "HTTP/1.1 404"
 post /reviews/5/verdict "csrf=$csrf&verdict=approve"
@@ -782,7 +842,7 @@ has "location: /reviews/5"
 get /reviews/5
 has '<form method="post" action="/reviews/5/merge">'
 get /issues/5
-has '<form class="comment" method="post" action="/issues/5/comment">'
+has '<form class="composer" method="post" action="/issues/5/comment">'
 post /issues/5/comment "csrf=$csrf&text=From+the+page%0D%0Asecond+line+%26+more"
 has "HTTP/1.1 303"
 has "location: /issues/5"
@@ -805,8 +865,9 @@ exists .localhub/issues/closed/005-from-the-browser.md
 exists f.txt
 git rev-parse --verify --quiet feature/issue-005-from-the-browser >/dev/null && fail "the branch was not deleted"
 get /reviews/5
-has '<span class="label l-merged">merged</span>'
+has '<span class="label s-merged">merged</span>'
 lacks '<form method="post"'
+lacks 'class="addc"'
 stop_serve
 cd "$p1" || exit 1
 

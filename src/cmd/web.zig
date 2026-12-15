@@ -162,7 +162,7 @@ pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8, query: []const
         .base_branch = cfg.base_branch,
         .base = try issues.defaultBase(arena, io, cfg.base_branch),
         .issues = try loadIssues(arena, io),
-        .reviews = try loadReviews(arena, io),
+        .reviews = try view.loadAll(arena, io),
         .query = query,
         .csrf = csrf,
     };
@@ -378,30 +378,6 @@ fn loadIssues(arena: std.mem.Allocator, io: Io) ![]Issue {
     return list.items;
 }
 
-fn loadReviews(arena: std.mem.Allocator, io: Io) ![]view.Review {
-    var list: std.ArrayList(view.Review) = .empty;
-    for ([_][]const u8{ active_dir, done_dir }) |parent| {
-        var dir = Io.Dir.cwd().openDir(io, parent, .{ .iterate = true }) catch |err| switch (err) {
-            error.FileNotFound => continue,
-            else => return err,
-        };
-        defer dir.close(io);
-        var iter = dir.iterate();
-        while (try iter.next(io)) |entry| {
-            if (entry.kind != .directory) continue;
-            const id = try arena.dupe(u8, entry.name);
-            const review_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ parent, id });
-            try list.append(arena, try view.load(arena, io, review_dir, id, std.mem.eql(u8, parent, done_dir)));
-        }
-    }
-    std.mem.sort(view.Review, list.items, {}, struct {
-        fn lt(_: void, a: view.Review, b: view.Review) bool {
-            return idNumber(a.id) < idNumber(b.id);
-        }
-    }.lt);
-    return list.items;
-}
-
 fn idNumber(id: []const u8) u32 {
     return std.fmt.parseInt(u32, id, 10) catch 0;
 }
@@ -428,27 +404,27 @@ fn one(arena: std.mem.Allocator, site: Site, section: html.Section, item: anytyp
 // ── pages ──────────────────────────────────────────────────────────
 
 fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void {
-    try w.writeAll("<h1>Overview</h1>\n<table class=\"meta\">\n");
+    try w.writeAll("<h1>Overview</h1>\n<dl class=\"meta\">\n");
     try metaRow(w, "Repository", site.repository);
     if (site.base_branch.len > 0) try metaBranch(w, "Base branch", site.base_branch);
     if (git.runOrFail(arena, io, &.{ "branch", "--show-current" })) |out| {
         const branch = std.mem.trim(u8, out, " \r\n");
         if (branch.len > 0) try metaBranch(w, "Current branch", branch);
     } else |_| {}
-    try w.writeAll("</table>\n<div class=\"stats\">\n");
+    try w.writeAll("</dl>\n<div class=\"stats\">\n");
     for ([_][]const u8{ "open", "blocked", "closed" }) |status| {
         var n: usize = 0;
         for (site.issues) |i| {
             if (std.mem.eql(u8, i.status, status)) n += 1;
         }
-        try w.print("<a class=\"stat\" href=\"/issues?status={s}\"><b>{d}</b>{s} issues</a>\n", .{ status, n, status });
+        try w.print("<a class=\"stat s-{s}\" href=\"/issues?status={s}\"><b>{d}</b>{s} issues</a>\n", .{ status, status, n, status });
     }
     var active: usize = 0;
     for (site.reviews) |r| {
         if (!r.done) active += 1;
     }
-    try w.print("<a class=\"stat\" href=\"/reviews?state=active\"><b>{d}</b>active reviews</a>\n", .{active});
-    try w.print("<a class=\"stat\" href=\"/reviews?state=done\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
+    try w.print("<a class=\"stat s-active\" href=\"/reviews?state=active\"><b>{d}</b>active reviews</a>\n", .{active});
+    try w.print("<a class=\"stat s-done\" href=\"/reviews?state=done\"><b>{d}</b>finished reviews</a>\n", .{site.reviews.len - active});
     try w.writeAll("</div>\n");
 
     try w.writeAll("<h2>Open and blocked issues</h2>\n");
@@ -562,6 +538,14 @@ fn number(value: ?[]const u8, default: usize, max: usize) usize {
 }
 
 /// The links between states, each with how many items it has.
+/// The state tabs, then the filters, on one line.
+fn writeListBar(w: *Io.Writer, lq: ListQuery, states: []const []const u8, counts: []const usize) !void {
+    try w.writeAll("<div class=\"listbar\">");
+    try writeTabs(w, lq, states, counts);
+    try writeFilterForm(w, lq);
+    try w.writeAll("</div>\n");
+}
+
 fn writeTabs(w: *Io.Writer, lq: ListQuery, states: []const []const u8, counts: []const usize) !void {
     try w.writeAll("<nav class=\"tabs\">");
     for (states, counts) |s, n| {
@@ -657,8 +641,7 @@ fn writeIssueList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !v
         }
         if (std.mem.eql(u8, lq.state, "all") or std.mem.eql(u8, lq.state, i.status)) try shown.append(arena, i);
     }
-    try writeTabs(w, lq, &issue_statuses, &counts);
-    try writeFilterForm(w, lq);
+    try writeListBar(w, lq, &issue_statuses, &counts);
     const s = slice(lq, shown.items.len);
     try issueTable(w, shown.items[s.start..s.end], &issue_statuses);
     try writePager(w, lq, s, shown.items.len, "issues");
@@ -683,7 +666,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
     for (all) |i| {
         const shown = Match.f(i, statuses);
         if (!shown) continue;
-        try w.print("<tr><td><a href=\"/issues/{d}\">#{s}</a></td><td><a href=\"/issues/{d}\">", .{ idNumber(i.id), i.id, idNumber(i.id) });
+        try w.print("<tr class=\"r s-{s}\"><td><a href=\"/issues/{d}\">#{s}</a></td><td><a href=\"/issues/{d}\">", .{ i.status, idNumber(i.id), i.id, idNumber(i.id) });
         try html.escaped(w, i.title);
         try w.writeAll("</a>");
         if (i.waiting.len > 0) {
@@ -704,54 +687,14 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
 }
 
 fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue) !void {
-    try w.print("<h1><span class=\"muted\">#{s}</span> ", .{i.id});
+    const created = issues.frontmatterField(i.content, "created") orelse "";
+    try w.print("<div class=\"head s-{s}\"><h1><span class=\"id\">#{s}</span>", .{ i.status, i.id });
     try html.escaped(w, i.title);
-    try w.writeAll(" ");
+    try w.writeAll("</h1>\n<p class=\"sub\">");
     try html.label(w, i.status);
-    try w.writeAll("</h1>\n<table class=\"meta\">\n");
-    try metaRow(w, "Created", issues.frontmatterField(i.content, "created") orelse "");
-
-    const depends = issues.frontmatterField(i.content, "depends") orelse "";
-    if (depends.len > 0) {
-        try w.writeAll("<tr><td>Depends on</td><td>");
-        var it = std.mem.splitScalar(u8, depends, ',');
-        var first = true;
-        while (it.next()) |raw| {
-            const id = std.mem.trim(u8, raw, " \t");
-            if (id.len == 0) continue;
-            if (!first) try w.writeAll(", ");
-            first = false;
-            try w.print("<a href=\"/issues/{d}\">#", .{idNumber(id)});
-            try html.escaped(w, id);
-            try w.writeAll("</a>");
-        }
-        if (i.waiting.len > 0) {
-            try w.writeAll(" <span class=\"muted\">(waits for ");
-            try html.escaped(w, i.waiting);
-            try w.writeAll(")</span>");
-        }
-        try w.writeAll("</td></tr>\n");
-    }
-    const branch = issues.frontmatterField(i.content, "branch") orelse "";
-    if (branch.len > 0) try metaBranch(w, "Branch", branch);
-    const base = issues.frontmatterField(i.content, "base") orelse "";
-    if (base.len > 0) try metaBranch(w, "Base", base);
-    try metaCode(w, "File", i.path);
-    try w.writeAll("</table>\n");
-
-    // Reviews of this issue, newest first.
-    try w.writeAll("<h2>Reviews</h2>\n");
-    var any = false;
-    var k = site.reviews.len;
-    while (k > 0) {
-        k -= 1;
-        const r = site.reviews[k];
-        if (!r.has(i.id)) continue;
-        if (!any) try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
-        any = true;
-        try reviewRow(w, r, false);
-    }
-    try w.writeAll(if (any) "</table>\n" else "<p class=\"muted\">None yet.</p>\n");
+    try w.writeAll("<span>Created ");
+    try html.escaped(w, created);
+    try w.writeAll("</span></p></div>\n<div class=\"cols\"><div>\n");
 
     const body = issueBody(i.content, i.title);
     const ctx = site.context(site.issueBranch(i));
@@ -785,7 +728,7 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
             try w.writeAll("</li>\n");
         },
         .comment => |c| {
-            try w.print("<li id=\"c{d}\"><span class=\"when\">{s}</span>commented <span class=\"num\">{d}</span>\n<div class=\"box\">\n", .{ c.n, &history.displayTime(c.c.at), c.n });
+            try w.print("<li id=\"c{d}\" class=\"k-comment\"><span class=\"when\">{s}</span>commented <span class=\"num\">{d}</span>\n<div class=\"box\">\n", .{ c.n, &history.displayTime(c.c.at), c.n });
             try html.markdown(w, c.c.text, ctx);
             try w.writeAll("</div></li>\n");
         },
@@ -793,13 +736,61 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
     try w.writeAll("</ul>\n");
     // `lh issue comment`, from the page.
     try w.print(
-        \\<form class="comment" method="post" action="/issues/{d}/comment">
+        \\<form class="composer" method="post" action="/issues/{d}/comment">
         \\<input type="hidden" name="csrf" value="{s}">
-        \\<textarea name="text" required placeholder="Comment (Markdown; issue#3, review#2 and @path:line become links)"></textarea>
-        \\<p><span class="muted">Claude Code reads it with <code>lh issue show {d}</code>.</span><button type="submit" class="btn primary">Comment</button></p>
+        \\<textarea name="text" required aria-label="Comment" placeholder="Comment (Markdown; issue#3, review#2 and @path:line become links)"></textarea>
+        \\<div class="row"><span class="muted">Claude Code reads it with <code>lh issue show {d}</code>.</span><button type="submit" class="btn primary">Comment</button></div>
         \\</form>
+        \\</div>
+        \\<aside class="side"><section><h2>Details</h2><dl class="meta">
         \\
     , .{ idNumber(i.id), site.csrf, idNumber(i.id) });
+
+    const depends = issues.frontmatterField(i.content, "depends") orelse "";
+    if (depends.len > 0) {
+        try w.writeAll("<dt>Depends on</dt><dd>");
+        var it = std.mem.splitScalar(u8, depends, ',');
+        var first = true;
+        while (it.next()) |raw| {
+            const id = std.mem.trim(u8, raw, " \t");
+            if (id.len == 0) continue;
+            if (!first) try w.writeAll(", ");
+            first = false;
+            try w.print("<a href=\"/issues/{d}\">#", .{idNumber(id)});
+            try html.escaped(w, id);
+            try w.writeAll("</a>");
+        }
+        if (i.waiting.len > 0) {
+            try w.writeAll(" <span class=\"muted\">(waits for ");
+            try html.escaped(w, i.waiting);
+            try w.writeAll(")</span>");
+        }
+        try w.writeAll("</dd>\n");
+    }
+    const branch = issues.frontmatterField(i.content, "branch") orelse "";
+    if (branch.len > 0) try metaBranch(w, "Branch", branch);
+    const base = issues.frontmatterField(i.content, "base") orelse "";
+    if (base.len > 0) try metaBranch(w, "Base", base);
+    try metaCode(w, "File", i.path);
+    try w.writeAll("</dl></section>\n");
+
+    // Reviews of this issue, newest first.
+    try w.writeAll("<section><h2>Reviews</h2>\n");
+    var any = false;
+    var k = site.reviews.len;
+    while (k > 0) {
+        k -= 1;
+        const r = site.reviews[k];
+        if (!r.has(i.id)) continue;
+        if (!any) try w.writeAll("<ul class=\"mini\">\n");
+        any = true;
+        try w.print("<li><a href=\"/reviews/{d}\">review#{s}</a>", .{ idNumber(r.id), r.id });
+        try html.label(w, stateWord(r));
+        if (r.verdict) |v| try html.label(w, v);
+        try w.print("<span class=\"muted\">{d} findings</span></li>\n", .{r.findings.len});
+    }
+    try w.writeAll(if (any) "</ul></section>\n" else "<p class=\"muted\">None yet.</p></section>\n");
+    try w.writeAll("</aside></div>\n");
 }
 
 /// The issue text after the frontmatter and the "# Title" line.
@@ -849,8 +840,7 @@ fn writeReviewList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !
         }
         if (reviewState(r, lq.state)) try shown.append(arena, r);
     }
-    try writeTabs(w, lq, &review_states, &counts);
-    try writeFilterForm(w, lq);
+    try writeListBar(w, lq, &review_states, &counts);
     const s = slice(lq, shown.items.len);
     if (s.start == s.end) {
         try w.writeAll("<p class=\"muted\">None.</p>\n");
@@ -865,23 +855,23 @@ fn reviewTable(w: *Io.Writer, list: []const view.Review, active_only: bool) !voi
     try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Issue</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
     for (list) |r| {
         if (active_only and r.done) continue;
-        try reviewRow(w, r, true);
+        try reviewRow(w, r);
     }
     try w.writeAll("</table>\n");
 }
 
-fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
-    try w.print("<tr><td><a href=\"/reviews/{d}\">#{s}</a></td>", .{ idNumber(r.id), r.id });
-    if (with_issue) {
-        try w.writeAll("<td>");
-        for (r.issues, 0..) |id, n| {
-            if (n > 0) try w.writeAll(" ");
-            try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
-        }
-        try w.writeAll("</td>");
+fn stateWord(r: view.Review) []const u8 {
+    return if (r.merged != null) "merged" else if (r.done) "done" else "active";
+}
+
+fn reviewRow(w: *Io.Writer, r: view.Review) !void {
+    try w.print("<tr class=\"r s-{s}\"><td><a href=\"/reviews/{d}\">#{s}</a></td><td>", .{ r.verdict orelse stateWord(r), idNumber(r.id), r.id });
+    for (r.issues, 0..) |id, n| {
+        if (n > 0) try w.writeAll(" ");
+        try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
     }
-    try w.writeAll("<td>");
-    try html.label(w, if (r.merged != null) "merged" else if (r.done) "done" else "active");
+    try w.writeAll("</td><td>");
+    try html.label(w, stateWord(r));
     try w.writeAll("</td><td>");
     if (r.verdict) |v| try html.label(w, v);
     try w.print("</td><td>{d}</td><td>{d}</td></tr>\n", .{ r.findings.len, r.files.len });
@@ -890,7 +880,7 @@ fn reviewRow(w: *Io.Writer, r: view.Review, with_issue: bool) !void {
 fn writeReviewPage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
     const titles = try arena.alloc(?[]const u8, r.issues.len);
     for (r.issues, titles) |id, *t| t.* = if (site.issue(id)) |i| i.title else null;
-    try view.writeHtml(arena, w, r, titles, site.context(site.reviewBranch(r)), site.csrf);
+    try view.writeHtml(arena, w, r, try view.earlierOpen(arena, site.reviews, r), titles, site.context(site.reviewBranch(r)), site.csrf);
 }
 
 // ── files ──────────────────────────────────────────────────────────
@@ -1117,21 +1107,21 @@ fn jsString(w: *Io.Writer, s: []const u8) !void {
 }
 
 fn metaRow(w: *Io.Writer, name: []const u8, value: []const u8) !void {
-    try w.print("<tr><td>{s}</td><td>", .{name});
+    try w.print("<dt>{s}</dt><dd>", .{name});
     try html.escaped(w, value);
-    try w.writeAll("</td></tr>\n");
+    try w.writeAll("</dd>\n");
 }
 
 fn metaBranch(w: *Io.Writer, name: []const u8, branch: []const u8) !void {
-    try w.print("<tr><td>{s}</td><td>", .{name});
+    try w.print("<dt>{s}</dt><dd>", .{name});
     try html.branchLink(w, branch);
-    try w.writeAll("</td></tr>\n");
+    try w.writeAll("</dd>\n");
 }
 
 fn metaCode(w: *Io.Writer, name: []const u8, value: []const u8) !void {
-    try w.print("<tr><td>{s}</td><td><code>", .{name});
+    try w.print("<dt>{s}</dt><dd><code>", .{name});
     try html.escaped(w, value);
-    try w.writeAll("</code></td></tr>\n");
+    try w.writeAll("</code></dd>\n");
 }
 
 test listQuery {

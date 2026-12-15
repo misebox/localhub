@@ -102,6 +102,8 @@ lh review start [--issue <id> | --no-issue] [--include-untracked]   Start review
 lh review add <id> <persp> <msg> [--at <path>[:<line>]]   Add finding (concurrent-safe)
 lh review verdict <id> <verdict>   Set verdict
 lh review cancel <id>              Finish a review without a verdict
+lh review resolve <id> <finding>... [--in <review>] [--note <text>] / unresolve <id> <finding>...   Mark findings (such as security.2) handled, or open them again; later reviews of the issue list the unresolved ones
+lh review reply <id> <finding> <text>   Reply to a finding
 lh review link <id> <issue>... / unlink <id> [<issue>...]   Tie a review to issues, or untie it
 lh review merge <id> [--squash] [--keep-open] [--delete-branch]   Merge an approved review's branch, as reviewed, into its base and close its issues
 lh review show <id> [--web]        Findings next to their diff lines
@@ -116,7 +118,7 @@ lh serve [--port <n>] [--no-open] [--no-auth]   Issues and reviews in the browse
 --no-open prints its URL. ```mermaid and ```erd (rusterd) blocks are drawn as diagrams,
 loading the library from jsDelivr only on pages that have one. Code blocks with a language,
 and file pages, are colored by shiki from esm.sh the same way. Markdown tables are drawn too.
-Review pages have verdict and Merge buttons, and issue pages a comment box; they run the lh commands.
+Review pages have verdict and Merge buttons and take comments on the review or on a line (as findings); issue pages have a comment box. They run the lh commands.
 
 References in issues, comments and review findings become links in `lh serve`: issue#3,
 review#2, and files as review#2@main:src/a.zig:10-20. Left-out parts come from where the

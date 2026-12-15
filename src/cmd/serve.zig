@@ -236,7 +236,8 @@ fn post(arena: std.mem.Allocator, io: Io, req: Request, path: []const u8, state:
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.append(arena, try std.process.executablePathAlloc(io, arena));
     try argv.appendSlice(arena, action.args);
-    const result = try std.process.run(arena, io, .{ .argv = argv.items, .cwd = .{ .path = paths.invocation_dir } });
+    // In the project root, the server's cwd, where the diff's paths resolve.
+    const result = try std.process.run(arena, io, .{ .argv = argv.items });
     const ok = switch (result.term) {
         .exited => |code| code == 0,
         else => false,
@@ -294,6 +295,38 @@ fn formAction(arena: std.mem.Allocator, path: []const u8, form: []const u8) !?Ac
             else
                 return null;
             return .{ .args = args, .back = back, .failed = "The verdict was not set" };
+        }
+        if (std.mem.eql(u8, verb, "finding")) {
+            const perspective = try formText(arena, queryValue(form, "perspective") orelse "") orelse return null;
+            const text = try formText(arena, queryValue(form, "text") orelse "") orelse return null;
+            var args: std.ArrayList([]const u8) = .empty;
+            try args.appendSlice(arena, &.{ "review", "add", id, perspective, text });
+            if (queryValue(form, "at")) |raw| {
+                const at = try formText(arena, raw) orelse return null;
+                if (at.len > 0) try args.appendSlice(arena, &.{ "--at", at });
+            }
+            return .{ .args = args.items, .back = back, .failed = "The comment was not added" };
+        }
+        if (std.mem.eql(u8, verb, "resolve") or std.mem.eql(u8, verb, "reply")) {
+            const finding = try formText(arena, queryValue(form, "finding") orelse "") orelse return null;
+            const in = queryValue(form, "in") orelse "";
+            if (finding.len == 0 or in.len > 9) return null;
+            for (in) |c| if (!std.ascii.isDigit(c)) return null;
+            // Back to the page the button was on.
+            const page = try std.fmt.allocPrint(arena, "/reviews/{s}", .{if (in.len > 0) in else id});
+            if (std.mem.eql(u8, verb, "reply")) {
+                const text = try formText(arena, queryValue(form, "text") orelse "") orelse return null;
+                return .{ .args = try arena.dupe([]const u8, &.{ "review", "reply", id, finding, text }), .back = page, .failed = "The reply was not added" };
+            }
+            const do = queryValue(form, "do") orelse return null;
+            if (std.mem.eql(u8, do, "unresolve")) {
+                return .{ .args = try arena.dupe([]const u8, &.{ "review", "unresolve", id, finding }), .back = page, .failed = "The finding was not reopened" };
+            }
+            if (!std.mem.eql(u8, do, "resolve")) return null;
+            var args: std.ArrayList([]const u8) = .empty;
+            try args.appendSlice(arena, &.{ "review", "resolve", id, finding });
+            if (in.len > 0) try args.appendSlice(arena, &.{ "--in", in });
+            return .{ .args = args.items, .back = page, .failed = "The finding was not resolved" };
         }
     }
     if (std.mem.eql(u8, kind, "issues") and std.mem.eql(u8, verb, "comment")) {
@@ -449,6 +482,15 @@ test formAction {
     try expectArgs(&.{ "review", "cancel", "2" }, try formAction(arena, "/reviews/2/verdict", "verdict=cancel"));
     try expectArgs(&.{ "issue", "comment", "3", "a b\n100%" }, try formAction(arena, "/issues/3/comment", "csrf=x&text=a+b%0D%0A100%25"));
     try std.testing.expectEqualStrings("/issues/3", (try formAction(arena, "/issues/3/comment", "text=x") orelse return error.TestUnexpectedResult).back);
+    try expectArgs(&.{ "review", "add", "2", "human", "why?", "--at", "src/a.zig:12" }, try formAction(arena, "/reviews/2/finding", "perspective=human&text=why%3F&at=src%2Fa.zig%3A12"));
+    try expectArgs(&.{ "review", "add", "2", "human", "ok" }, try formAction(arena, "/reviews/2/finding", "perspective=human&text=ok&at="));
+    const res = try formAction(arena, "/reviews/1/resolve", "finding=security.2&in=003&do=resolve");
+    try expectArgs(&.{ "review", "resolve", "1", "security.2", "--in", "003" }, res);
+    try std.testing.expectEqualStrings("/reviews/003", (res orelse return error.TestUnexpectedResult).back);
+    try expectArgs(&.{ "review", "unresolve", "1", "style.1" }, try formAction(arena, "/reviews/1/resolve", "finding=style.1&in=&do=unresolve"));
+    try std.testing.expect(try formAction(arena, "/reviews/1/resolve", "finding=style.1&in=x&do=resolve") == null);
+    try expectArgs(&.{ "review", "reply", "1", "style.1", "on purpose" }, try formAction(arena, "/reviews/1/reply", "finding=style.1&in=2&text=on+purpose"));
+    try std.testing.expect(try formAction(arena, "/reviews/1/resolve", "finding=style.1&do=drop") == null);
 
     try std.testing.expect(try formAction(arena, "/reviews/2/verdict", "verdict=maybe") == null);
     try std.testing.expect(try formAction(arena, "/issues/3/comment", "text=%00") == null);

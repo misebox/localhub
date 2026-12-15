@@ -24,7 +24,8 @@
 ### レビューフロー
 1. `lh review start` でレビュー開始 (diff 保存)
 2. `lh review add <id> security "指摘内容"` で各視点の指摘を追加
-3. `lh review verdict <id> approve` で完了
+3. 前の review の未解決の指摘（start と `lh review show` が出す）が直っていれば `lh review resolve <前の id> <指摘 ID> --in <id>`
+4. `lh review verdict <id> approve` で完了
 
 ### メモリ
 - 学んだパターンは `lh memory add "パターン" --context "文脈"` で記録

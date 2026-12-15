@@ -140,8 +140,11 @@ To read issues and reviews in a browser, run in a terminal of its own:
   spaces are shown as such.
 - An open review's page has Approve, Request changes and Cancel review
   buttons, an approved one's a Merge button with the options of
-  `lh review merge`, and an issue's page a comment box. Each runs the lh
-  command, and shows its error if it stops.
+  `lh review merge`, and an issue's page a comment box. An open review
+  also takes comments on the whole review, and on a line through the "+"
+  by its number; they are added as findings (`lh review add`, perspective
+  `human` unless changed). Each runs the lh command, and shows its error
+  if it stops.
 - While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
   `lh review list` and `lh review show` opens that page. `--no-open`
   prints the URL instead, for example over SSH.
@@ -275,6 +278,19 @@ Then record findings, and a verdict:
 - approve finishes the review.
 - After request-changes the review stays open for more findings. Once the
   fixes are in, run `lh review start` again for a fresh diff.
+- `lh review show` names each finding by its perspective and number, such
+  as `security.2`. Once one is handled, resolve it:
+
+      lh review resolve 1 security.2 --in 2 --note "Checked in parse()"
+      lh review unresolve 1 security.2      # open it again
+      lh review reply 1 style.1 "Kept: the name matches the API"
+
+  `--in` is the review that checked it; `--note` is added as a reply.
+  Replies show under the finding, in `lh review show` and on the page,
+  where each finding has a Reply button. A new review of the same issue,
+  and its `lh review start` and `lh review show`, list the earlier reviews'
+  unresolved findings; on the page each has a Resolve button. approve
+  with unresolved findings left is allowed, with a warning.
 - A verdict does not close the issue.
 - `lh review cancel 1` finishes a review without a verdict, for example one
   started with the wrong changes. It can be run from any terminal.
