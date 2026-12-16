@@ -843,6 +843,7 @@ get /reviews/5
 has '<form method="post" action="/reviews/5/merge">'
 get /issues/5
 has '<form class="composer" method="post" action="/issues/5/comment">'
+has 'e.target.form.requestSubmit()'
 post /issues/5/comment "csrf=$csrf&text=From+the+page%0D%0Asecond+line+%26+more"
 has "HTTP/1.1 303"
 has "location: /issues/5"

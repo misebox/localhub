@@ -193,6 +193,13 @@ pub fn pageEnd(w: *Io.Writer) !void {
         \\  }
         \\  poll();
         \\})();
+        \\// Cmd+Enter or Ctrl+Enter posts the form; not while an IME converts.
+        \\document.addEventListener("keydown", (e) => {
+        \\  if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing || e.repeat) return;
+        \\  if (!e.target.matches("form.composer textarea")) return;
+        \\  e.preventDefault();
+        \\  e.target.form.requestSubmit();
+        \\});
         \\</script>
         \\</body>
         \\</html>
