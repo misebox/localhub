@@ -9,8 +9,27 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+export function getJson<T>(path: string): Promise<T> {
+  return request<T>(path);
+}
+
+export function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (body === undefined) return request<T>(path, { method });
+  const headers = { "Content-Type": "application/json" };
+  return request<T>(path, { method, headers, body: JSON.stringify(body) });
+}
+
+export function sendFile<T>(path: string, file: File): Promise<T> {
+  const headers = { "Content-Type": file.type || "application/octet-stream" };
+  return request<T>(path, { method: "POST", headers, body: file });
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
   if (response.ok) return (await response.json()) as T;
   throw await readError(response);
 }

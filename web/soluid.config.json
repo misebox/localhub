@@ -10,7 +10,9 @@
     "Pagination",
     "EmptyState",
     "Alert",
-    "Skeleton"
+    "Skeleton",
+    "Dialog",
+    "TextArea"
   ],
   "componentsVersion": "0.3.0"
 }

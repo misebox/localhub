@@ -1,0 +1,64 @@
+import { createContext, createProjection, refresh, useContext, type Accessor } from "solid-js";
+import { getJson, sendFile, sendJson } from "../api/client.ts";
+import { RevisionContext } from "../api/revision.ts";
+import type { Attachment, Author, Item, Repository } from "../api/types.ts";
+import { shrinkImage } from "./webp.ts";
+
+export interface ItemSession {
+  item: Item;
+  /** Sends a change to `/api/items/<id><path>`, then reads the item again. */
+  send: (method: string, path: string, body?: unknown) => Promise<void>;
+  attach: (file: File) => Promise<Attachment>;
+  detach: (attachment: Attachment) => Promise<void>;
+  /** Whether the user of these pages wrote it, and so can edit and delete it. */
+  isOwn: (author: Author) => boolean;
+}
+
+export const ItemContext = createContext<ItemSession>();
+
+export function useItem(): ItemSession {
+  return useContext(ItemContext);
+}
+
+export function createItemSession(id: Accessor<string>): ItemSession {
+  const revision = useContext(RevisionContext);
+  const item = createProjection<Item>(
+    () => {
+      revision();
+      return getJson<Item>(`/api/items/${id()}`);
+    },
+    {} as Item,
+    { key: entryKey },
+  );
+  const repository = createProjection<Repository>(
+    () => getJson<Repository>("/api/repository"),
+    {} as Repository,
+  );
+
+  return {
+    item,
+    async send(method, path, body) {
+      await sendJson(method, `/api/items/${id()}${path}`, body);
+      refresh(item);
+    },
+    async attach(original) {
+      const file = await shrinkImage(original);
+      const path = `/api/items/${id()}/attachments?name=${encodeURIComponent(file.name)}`;
+      const { attachments } = await sendFile<Item>(path, file);
+      refresh(item);
+      const added = attachments.at(-1);
+      if (!added) throw new Error(`${file.name} was not attached`);
+      return added;
+    },
+    async detach(attachment) {
+      await sendJson("DELETE", `/api/attachments/${attachment.id}`);
+      refresh(item);
+    },
+    isOwn: (author) => author.kind === "human" && author.name === repository.userName,
+  };
+}
+
+/** Comments have a number, branches a name and everything else an id. */
+function entryKey(entry: { id?: number; number?: number; name?: string }) {
+  return entry.id ?? entry.number ?? entry.name;
+}

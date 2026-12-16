@@ -1,89 +1,326 @@
-import type { IssueSummary, ProposalSummary } from "../src/api/types.ts";
-import { ITEMS } from "./data.ts";
+import type { Author, ItemEvent } from "../src/api/types.ts";
+import {
+  createItems,
+  newEvent,
+  USER,
+  type CommentRecord,
+  type ItemRecord,
+  type RevisionRecord,
+} from "./data.ts";
+import { listItems } from "./list.ts";
+import { escapeHtml, renderMarkdown } from "./markdown.ts";
+import { viewItem, viewSummary } from "./views.ts";
 
-type Item = IssueSummary | ProposalSummary;
-interface Reply {
-  status: number;
-  body: unknown;
-}
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
-const DEFAULT_PER_PAGE = 50;
-const ACTIVE_STATES: readonly string[] = ["open", "blocked", "draft"];
-
-export function handleApi(method: string, url: URL): Reply {
-  if (method === "GET") {
-    switch (url.pathname) {
-      case "/api/repository":
-        return ok({ name: "example", baseBranch: "main", userName: "user" });
-      case "/api/revision":
-        return ok({ revision: "1" });
-      case "/api/items":
-        return ok(listItems(url.searchParams));
-    }
+class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: string[] = [],
+  ) {
+    super(message);
   }
-  return {
-    status: 404,
-    body: { error: { code: "not_found", message: `No such page: ${url.pathname}`, details: [] } },
+}
+
+type Body = Record<string, unknown>;
+
+/** The API of docs/design.md over data in memory. */
+export function createMockApi(): (request: Request) => Promise<Response> {
+  const items = createItems();
+  let revision = 1;
+  let nextAttachmentId = 100;
+
+  const findItem = (id: number): ItemRecord => {
+    const item = items.find((i) => i.id === id);
+    if (!item) throw new RequestError(404, "not_found", `There is no #${id}`);
+    return item;
   };
-}
 
-function ok(body: unknown): Reply {
-  return { status: 200, body };
-}
-
-function listItems(params: URLSearchParams) {
-  const state = params.get("state") ?? "all";
-  const page = Number(params.get("page") ?? 1);
-  const perPage = Number(params.get("perPage") ?? DEFAULT_PER_PAGE);
-
-  const matching = ITEMS.filter(
-    (item) =>
-      item.kind === params.get("kind") &&
-      item.title.toLowerCase().includes((params.get("q") ?? "").toLowerCase()) &&
-      hasVerdict(item, params.get("verdict") ?? ""),
-  );
-  const inState = matching.filter((item) => isInState(item, state));
-  const sorted = sortItems(inState, params.get("sort") ?? "id", params.get("dir") === "asc");
-  return {
-    items: sorted.slice((page - 1) * perPage, page * perPage),
-    page,
-    perPage,
-    total: inState.length,
-    counts: countStates(matching),
+  const findAttachment = (id: number) => {
+    for (const item of items) {
+      const attachment = item.attachments.find((a) => a.id === id);
+      if (attachment) return { item, attachment };
+    }
+    throw new RequestError(404, "not_found", `There is no attachment ${id}`);
   };
-}
 
-function hasVerdict(item: Item, verdict: string): boolean {
-  if (verdict === "" || item.kind === "issue") return true;
-  return (item.verdict ?? "none") === verdict;
-}
+  const saved = (item: ItemRecord): Response => {
+    item.updatedAt = now();
+    revision++;
+    return Response.json(viewItem(item, items));
+  };
 
-function isInState(item: Item, state: string): boolean {
-  if (state === "all") return true;
-  if (state === "active") return ACTIVE_STATES.includes(item.state);
-  return item.state === state;
-}
+  function editItem(item: ItemRecord, body: Body): Response {
+    checkEditable(item, item.author, item.isDeleted);
+    checkRevision(item, null, body);
+    const title = requireText(body, "title");
+    item.revisions.push(snapshot(item, null));
+    item.title = title;
+    item.body = typeof body.body === "string" ? body.body : item.body;
+    return saved(item);
+  }
 
-function countStates(items: readonly Item[]): Record<string, number> {
-  const counts: Record<string, number> = { all: items.length };
-  for (const { state } of items) counts[state] = (counts[state] ?? 0) + 1;
-  return counts;
-}
+  function deleteItem(item: ItemRecord): Response {
+    checkEditable(item, item.author, item.isDeleted);
+    const dependents = items.filter((i) => !i.isDeleted && i.dependsOn.includes(item.id));
+    if (dependents.length > 0) {
+      const ids = dependents.map((i) => `#${i.id}`);
+      const message = `${ids.join(", ")} depends on #${item.id}`;
+      throw new RequestError(409, "has_dependents", message, ids);
+    }
+    item.revisions.push(snapshot(item, null));
+    if (item.state !== "merged" && item.state !== "closed") close(item);
+    item.isDeleted = true;
+    item.events.push(newEvent("deleted", now()));
+    return saved(item);
+  }
 
-/** Equal items stay newest first; items without a value go last either way. */
-function sortItems(items: readonly Item[], column: string, isAscending: boolean): Item[] {
-  const valueOf = (item: Item) => Object.entries(item).find(([key]) => key === column)?.[1];
-  const sign = isAscending ? 1 : -1;
-  return items
-    .toSorted((a, b) => b.id - a.id)
-    .toSorted((a, b) => {
-      const [x, y] = [valueOf(a) ?? null, valueOf(b) ?? null];
-      if (x === null || y === null) return Number(x === null) - Number(y === null);
-      return sign * compare(x, y);
+  function changeState(item: ItemRecord, body: Body): Response {
+    checkNotDeleted(item);
+    if (item.kind !== "issue" || body.state === item.state) throw invalidState(item, body.state);
+    if (body.state === "closed") {
+      close(item);
+    } else if (body.state === "blocked" && item.state === "open") {
+      const reason = requireText(body, "reason");
+      item.state = "blocked";
+      item.blockedReason = reason;
+      item.events.push(newEvent("blocked", now(), { detail: reason }));
+    } else if (body.state === "open") {
+      item.events.push(newEvent(item.state === "closed" ? "reopened" : "unblocked", now()));
+      item.state = "open";
+      item.blockedReason = null;
+    } else {
+      throw invalidState(item, body.state);
+    }
+    return saved(item);
+  }
+
+  function addComment(item: ItemRecord, body: Body): Response {
+    checkNotDeleted(item);
+    const text = requireText(body, "body");
+    const target = typeof body.parent === "number" ? findComment(item, body.parent) : null;
+    item.comments.push({
+      number: item.comments.length + 1,
+      parent: target && (target.parent ?? target.number),
+      category: null,
+      body: text,
+      isResolved: false,
+      author: USER,
+      revision: 0,
+      isDeleted: false,
+      createdAt: now(),
     });
+    return saved(item);
+  }
+
+  function editComment(item: ItemRecord, comment: CommentRecord, body: Body): Response {
+    checkEditable(item, comment.author, comment.isDeleted);
+    checkRevision(item, comment, body);
+    const text = requireText(body, "body");
+    item.revisions.push(snapshot(item, comment));
+    comment.body = text;
+    comment.revision++;
+    return saved(item);
+  }
+
+  function deleteComment(item: ItemRecord, comment: CommentRecord): Response {
+    checkEditable(item, comment.author, comment.isDeleted);
+    item.revisions.push(snapshot(item, comment));
+    comment.isDeleted = true;
+    item.events.push(newEvent("deleted", now(), { comment: comment.number }));
+    return saved(item);
+  }
+
+  function resolveComment(item: ItemRecord, comment: CommentRecord, body: Body): Response {
+    checkNotDeleted(item);
+    if (comment.parent !== null || typeof body.resolved !== "boolean") {
+      throw new RequestError(400, "invalid_request", "Only a whole thread can be resolved");
+    }
+    comment.isResolved = body.resolved;
+    const kind = body.resolved ? "resolved" : "unresolved";
+    item.events.push(newEvent(kind, now(), { comment: comment.number }));
+    return saved(item);
+  }
+
+  async function attach(item: ItemRecord, url: URL, request: Request): Promise<Response> {
+    checkNotDeleted(item);
+    const content = new Uint8Array(await request.arrayBuffer());
+    if (content.length > MAX_FILE_BYTES) {
+      throw new RequestError(413, "file_too_large", "A file can be 100 MB at most");
+    }
+    item.attachments.push({
+      id: nextAttachmentId++,
+      name: url.searchParams.get("name") ?? "file",
+      mediaType: request.headers.get("Content-Type") ?? "application/octet-stream",
+      size: content.length,
+      author: USER,
+      content,
+    });
+    return saved(item);
+  }
+
+  function detach(id: number): Response {
+    const { item, attachment } = findAttachment(id);
+    checkAuthor(attachment.author);
+    item.attachments = item.attachments.filter((a) => a.id !== id);
+    return saved(item);
+  }
+
+  function previewAttachment(id: number): Response {
+    const { attachment } = findAttachment(id);
+    const source = new TextDecoder().decode(attachment.content);
+    const isMarkdown = attachment.mediaType === "text/markdown";
+    return Response.json({
+      sourceHtml: escapeHtml(source),
+      bodyHtml: isMarkdown ? renderMarkdown(source) : null,
+    });
+  }
+
+  function sendFile(id: number, url: URL): Response {
+    const { attachment } = findAttachment(id);
+    const headers = new Headers({
+      "Content-Type": attachment.mediaType,
+      "X-Content-Type-Options": "nosniff",
+    });
+    if (attachment.mediaType !== "application/pdf") {
+      headers.set("Content-Security-Policy", "sandbox");
+    }
+    if (url.searchParams.has("download")) headers.set("Content-Disposition", "attachment");
+    return new Response(attachment.content, { headers });
+  }
+
+  async function route(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const [root, resource, id, part, number, action] = url.pathname.split("/").slice(1);
+    if (root === "files" && request.method === "GET") return sendFile(Number(resource), url);
+
+    switch (`${request.method} ${resource}`) {
+      case "GET repository":
+        return Response.json({ name: "example", baseBranch: "main", userName: USER.name });
+      case "GET revision":
+        return Response.json({ revision: String(revision) });
+      case "GET attachments":
+        return previewAttachment(Number(id));
+      case "DELETE attachments":
+        return detach(Number(id));
+    }
+    if (resource !== "items") throw noSuchPage(url);
+    if (!id) {
+      const summaries = items.filter((i) => !i.isDeleted).map((i) => viewSummary(i, items));
+      return Response.json(listItems(summaries, url.searchParams));
+    }
+
+    const item = findItem(Number(id));
+    if (request.method === "POST" && part === "attachments") return attach(item, url, request);
+    const readBody = async () => (await request.json()) as Body;
+    const name = [request.method, part, number && ":number", action].filter(Boolean).join(" ");
+    switch (name) {
+      case "GET":
+        return Response.json(viewItem(item, items));
+      case "PATCH":
+        return editItem(item, await readBody());
+      case "DELETE":
+        return deleteItem(item);
+      case "PUT state":
+        return changeState(item, await readBody());
+      case "GET revisions":
+        return Response.json({ revisions: listRevisions(item, url.searchParams.get("comment")) });
+      case "POST comments":
+        return addComment(item, await readBody());
+      case "PATCH comments :number":
+        return editComment(item, findComment(item, Number(number)), await readBody());
+      case "DELETE comments :number":
+        return deleteComment(item, findComment(item, Number(number)));
+      case "PUT comments :number resolved":
+        return resolveComment(item, findComment(item, Number(number)), await readBody());
+    }
+    throw noSuchPage(url);
+  }
+
+  return async (request) => {
+    try {
+      return await route(request);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      const { code, message, details } = error;
+      return Response.json({ error: { code, message, details } }, { status: error.status });
+    }
+  };
 }
 
-function compare(a: unknown, b: unknown): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return String(a).localeCompare(String(b), "en", { sensitivity: "base" });
+function close(item: ItemRecord): void {
+  item.events.push(newEvent("closed", now(), { detail: item.state }));
+  item.state = "closed";
+  item.blockedReason = null;
+}
+
+function findComment(item: ItemRecord, number: number): CommentRecord {
+  const comment = item.comments.find((c) => c.number === number);
+  if (!comment) throw new RequestError(404, "not_found", `There is no #${item.id}.${number}`);
+  return comment;
+}
+
+function listRevisions(
+  item: ItemRecord,
+  comment: string | null,
+): Omit<RevisionRecord, "comment">[] {
+  const number = comment === null ? null : Number(comment);
+  return item.revisions
+    .filter((r) => r.comment === number)
+    .map(({ title, body, replacedAt }) => ({ title, body, replacedAt }));
+}
+
+function snapshot(item: ItemRecord, comment: CommentRecord | null): RevisionRecord {
+  if (comment) {
+    return { comment: comment.number, title: null, body: comment.body, replacedAt: now() };
+  }
+  return { comment: null, title: item.title, body: item.body, replacedAt: now() };
+}
+
+function checkRevision(item: ItemRecord, comment: CommentRecord | null, body: Body): void {
+  const current =
+    comment?.revision ?? item.revisions.filter((revision) => revision.comment === null).length;
+  if (body.revision !== current) {
+    throw new RequestError(409, "edit_conflict", "The text was changed after you opened it");
+  }
+}
+
+function checkEditable(item: ItemRecord, author: Author, isDeleted: boolean): void {
+  checkNotDeleted(item);
+  if (isDeleted) throw new RequestError(409, "invalid_state", "It is deleted");
+  checkAuthor(author);
+}
+
+function checkNotDeleted(item: ItemRecord): void {
+  if (item.isDeleted) throw new RequestError(409, "invalid_state", `#${item.id} is deleted`);
+}
+
+function checkAuthor(author: Author): void {
+  if (author.kind !== USER.kind || author.name !== USER.name) {
+    throw new RequestError(403, "not_author", `Only ${author.name} can change it`);
+  }
+}
+
+function requireText(body: Body, key: string): string {
+  const text = body[key];
+  if (typeof text === "string" && text.trim() !== "") return text;
+  throw new RequestError(400, "invalid_request", `The ${key} is empty`);
+}
+
+function invalidState(item: ItemRecord, state: unknown): RequestError {
+  return new RequestError(
+    409,
+    "invalid_state",
+    `#${item.id} cannot go from ${item.state} to ${state}`,
+  );
+}
+
+function noSuchPage(url: URL): RequestError {
+  return new RequestError(404, "not_found", `No such page: ${url.pathname}`);
+}
+
+function now(): ItemEvent["createdAt"] {
+  return new Date().toISOString().replace(/\.\d+Z$/, "Z");
 }

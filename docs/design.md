@@ -143,6 +143,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 ## コメント
 
+- スレッドは、基本的には最初のコメントについて話す場所である。
 - 返信は 1 段だけ。返信への返信は、同じスレッドの末尾に付く。
 - resolve はスレッドの先頭のコメントに付く。issue のコメントも resolve できる。
 - AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
@@ -486,13 +487,14 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
-| `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴 |
-| `PUT /api/items/13/state` | `{ "state": "closed" }` |
-| `POST /api/items/13/comments` | コメントと返信 |
+| `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
+| `PUT /api/items/13/state` | `{ "state": "closed" }`。`blocked` には `reason` が要る |
+| `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
+| `GET /api/attachments/5/preview` | `{ "sourceHtml": "…", "bodyHtml": null }`。コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
 | `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
 | `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff |
@@ -582,10 +584,10 @@ proposal の応答:
     }
   ],
   "events": [
-    { "kind": "changes_requested", "comment": null, "commit": "a1b2c3…", "author": { "kind": "human", "name": "user" }, "createdAt": "2026-01-31T09:20:00Z" }
+    { "id": 41, "kind": "changes_requested", "comment": null, "commit": "a1b2c3…", "detail": null, "author": { "kind": "human", "name": "user" }, "createdAt": "2026-01-31T09:20:00Z" }
   ],
   "attachments": [
-    { "id": 5, "name": "login.webp", "mediaType": "image/webp", "size": 48213, "url": "/files/5/login.webp" }
+    { "id": 5, "name": "login.webp", "mediaType": "image/webp", "size": 48213, "url": "/files/5/login.webp", "author": { "kind": "human", "name": "user" } }
   ],
   "author": { "kind": "agent", "name": "claude-code" },
   "revision": 0,
@@ -594,6 +596,22 @@ proposal の応答:
   "updatedAt": "2026-01-31T10:02:00Z"
 }
 ```
+
+イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態。
+
+issue の応答は、`branch`、`baseBranch`、`headCommit`、`issues`、`approval`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。
+
+```json
+{
+  "blockedReason": null,
+  "branches": [{ "name": "feature/issue-3-login", "baseBranch": "main" }],
+  "proposals": [{ "id": 13, "title": "Add login page", "state": "open" }],
+  "dependsOn": [{ "id": 2, "title": "Add sessions", "state": "open" }],
+  "dependents": []
+}
+```
+
+item を削除すると、`body` と `bodyHtml` が `null` になる。`title` は残る。
 
 Markdown とリンク、シンタックスハイライト、diff の解析は Zig で行い、`bodyHtml` と解析済みの diff を返す。`bodyHtml` は生の HTML をエスケープしてある。時系列の並べ替えは画面の関数で行う。
 
@@ -616,7 +634,9 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
+- コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
+- resolve 済みのスレッドは折りたたみ、番号と本文の先頭を出す。移動先になると開く。
 - proposal のページは Conversation、Commits、Files のタブを持つ。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。

@@ -1,19 +1,36 @@
+import { Readable } from "node:stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { handleApi } from "./api.ts";
+import { createMockApi } from "./api.ts";
 
-/** Answers `/api/` in `vite dev` with the mock data. */
+/** Answers `/api/` and `/files/` in `vite dev` with the mock data. */
 export function mockApi(): Plugin {
   return {
     name: "mock-api",
     apply: "serve",
     configureServer(server) {
+      const handle = createMockApi();
+      const answer = async (req: IncomingMessage, res: ServerResponse) => {
+        const response = await handle(await toRequest(req));
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        res.end(new Uint8Array(await response.arrayBuffer()));
+      };
       server.middlewares.use((req, res, next) => {
-        const url = new URL(req.url ?? "/", "http://localhost");
-        if (!url.pathname.startsWith("/api/")) return next();
-        const { status, body } = handleApi(req.method ?? "GET", url);
-        res.writeHead(status, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(body));
+        if (!/^\/(api|files)\//.test(req.url ?? "")) return next();
+        answer(req, res).catch(next);
       });
     },
   };
+}
+
+async function toRequest(req: IncomingMessage): Promise<Request> {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const method = req.method ?? "GET";
+  const headers = { "Content-Type": req.headers["content-type"] ?? "application/octet-stream" };
+  if (method === "GET") return new Request(url, { headers });
+  return new Request(url, {
+    method,
+    headers,
+    body: Buffer.concat(await Readable.from(req).toArray()),
+  });
 }

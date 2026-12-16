@@ -1,0 +1,100 @@
+import type {
+  Comment,
+  IssueState,
+  IssueSummary,
+  Item,
+  ItemRef,
+  ProposalState,
+  ProposalSummary,
+} from "../src/api/types.ts";
+import type { CommentRecord, ItemRecord } from "./data.ts";
+import { renderMarkdown } from "./markdown.ts";
+
+export function viewSummary(
+  item: ItemRecord,
+  all: readonly ItemRecord[],
+): IssueSummary | ProposalSummary {
+  const base = {
+    id: item.id,
+    title: item.title,
+    commentCount: item.comments.filter((comment) => !comment.isDeleted).length,
+    unresolvedCount: item.comments.filter(isUnresolved).length,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+  if (item.kind === "issue") {
+    return {
+      ...base,
+      kind: "issue",
+      state: item.state as IssueState,
+      branches: item.branches,
+      waitsFor: item.dependsOn.filter((id) => all.find((i) => i.id === id)?.state !== "closed"),
+    };
+  }
+  return {
+    ...base,
+    kind: "proposal",
+    state: item.state as ProposalState,
+    branch: item.branch,
+    issues: item.issues,
+    verdict: item.verdict,
+    mergeability: item.mergeability,
+  };
+}
+
+export function viewItem(item: ItemRecord, all: readonly ItemRecord[]): Item {
+  const refs = (isIncluded: (other: ItemRecord) => boolean): ItemRef[] =>
+    all
+      .filter((other) => !other.isDeleted && isIncluded(other))
+      .map(({ id, title, state }) => ({ id, title, state }));
+  const base = {
+    id: item.id,
+    title: item.title,
+    body: item.isDeleted ? null : item.body,
+    bodyHtml: item.isDeleted ? null : renderMarkdown(item.body),
+    comments: item.comments.map(viewComment),
+    events: item.events,
+    attachments: item.attachments.map(({ id, name, mediaType, size, author }) => ({
+      id,
+      name,
+      mediaType,
+      size,
+      author,
+      url: `/files/${id}/${encodeURIComponent(name)}`,
+    })),
+    author: item.author,
+    revision: item.revisions.filter((r) => r.comment === null).length,
+    isDeleted: item.isDeleted,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+  if (item.kind === "issue") {
+    return {
+      ...base,
+      kind: "issue",
+      state: item.state as IssueState,
+      blockedReason: item.blockedReason,
+      branches: item.branches.map((name) => ({ name, baseBranch: "main" })),
+      proposals: refs((other) => other.issues.includes(item.id)),
+      dependsOn: refs((other) => item.dependsOn.includes(other.id)),
+      dependents: refs((other) => other.dependsOn.includes(item.id)),
+    };
+  }
+  return {
+    ...base,
+    kind: "proposal",
+    state: item.state as ProposalState,
+    branch: item.branch,
+    baseBranch: "main",
+    issues: refs((other) => item.issues.includes(other.id)),
+  };
+}
+
+function viewComment(comment: CommentRecord): Comment {
+  if (comment.isDeleted) return { ...comment, body: null, bodyHtml: null };
+  return { ...comment, bodyHtml: renderMarkdown(comment.body) };
+}
+
+function isUnresolved(comment: CommentRecord): boolean {
+  return comment.parent === null && !comment.isResolved && !comment.isDeleted;
+}

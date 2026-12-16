@@ -1,0 +1,101 @@
+import type { JSX } from "@solidjs/web";
+import { createSignal, Show } from "solid-js";
+import type { Comment } from "../api/types.ts";
+import { AuthorName } from "../components/AuthorName.tsx";
+import { Time } from "../components/Time.tsx";
+import { Button } from "../ui";
+import { Composer } from "./Composer.tsx";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { HistoryButton } from "./HistoryButton.tsx";
+import { useItem } from "./ItemContext.ts";
+
+interface CommentCardProps {
+  comment: Comment;
+  isTarget: boolean;
+  /** Buttons after Edit and Delete. */
+  actions?: JSX.Element;
+}
+
+export function CommentCard(props: CommentCardProps) {
+  const session = useItem();
+  // What the text was when editing began, so that a newer one is not lost.
+  const [edited, setEdited] = createSignal<{ body: string; revision: number } | null>(null);
+  const [isDeleting, setIsDeleting] = createSignal(false);
+  const path = () => `/comments/${props.comment.number}`;
+  const canChange = () =>
+    !props.comment.isDeleted && !session.item.isDeleted && session.isOwn(props.comment.author);
+
+  return (
+    <article class={["comment", { "is-target": props.isTarget }]} id={String(props.comment.number)}>
+      <header>
+        <AuthorName author={props.comment.author} />
+        <a class="permalink" href={`/${session.item.id}#${props.comment.number}`} noscroll>
+          #{session.item.id}.{props.comment.number}
+        </a>
+        <Time at={props.comment.createdAt} />
+        <Show when={props.comment.category}>
+          <span class="tag">{props.comment.category}</span>
+        </Show>
+        <Show when={props.comment.revision > 0 && !props.comment.isDeleted}>
+          <HistoryButton label="edited" comment={props.comment.number} />
+        </Show>
+        <span class="actions">
+          <Show when={canChange() && !edited()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                setEdited({ body: props.comment.body ?? "", revision: props.comment.revision })
+              }
+            >
+              Edit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
+              Delete
+            </Button>
+          </Show>
+          {props.actions}
+        </span>
+      </header>
+      <Show
+        when={edited()}
+        fallback={
+          <Show
+            when={!props.comment.isDeleted}
+            fallback={
+              <p class="muted">
+                This comment is <HistoryButton label="deleted" comment={props.comment.number} />.
+              </p>
+            }
+          >
+            <div class="prose" innerHTML={props.comment.bodyHtml ?? ""} />
+          </Show>
+        }
+      >
+        {(start) => (
+          <Composer
+            label="Edit the comment"
+            submitLabel="Save"
+            text={start().body}
+            autofocus
+            onSubmit={async (body) => {
+              await session.send("PATCH", path(), { body, revision: start().revision });
+              setEdited(null);
+            }}
+            onCancel={() => setEdited(null)}
+          />
+        )}
+      </Show>
+      <ConfirmDialog
+        open={isDeleting()}
+        title="Delete the comment?"
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => session.send("DELETE", path())}
+        onClose={() => setIsDeleting(false)}
+      >
+        <p>Its text stays in the history. Replies are kept.</p>
+      </ConfirmDialog>
+    </article>
+  );
+}

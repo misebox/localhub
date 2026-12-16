@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import type { IssueSummary, ProposalSummary } from "../api/types.ts";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
-import { formatMinute } from "../format.ts";
+import { Time } from "../components/Time.tsx";
 import type { Column } from "../ui";
 
 type Summary = IssueSummary | ProposalSummary;
@@ -19,7 +19,7 @@ const updatedColumn: Column<Summary> = {
   header: "Last updated",
   align: "end",
   nowrap: true,
-  render: (_, item) => <time datetime={item.updatedAt}>{formatMinute(item.updatedAt)}</time>,
+  render: (_, item) => <Time at={item.updatedAt} />,
 };
 
 function TitleLink(props: { item: Summary }) {

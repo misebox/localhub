@@ -1,108 +1,248 @@
-import type { IssueSummary, ProposalSummary } from "../src/api/types.ts";
+import type {
+  Attachment,
+  Author,
+  Comment,
+  IssueState,
+  ItemEvent,
+  ItemKind,
+  Mergeability,
+  ProposalState,
+  Revision,
+  Verdict,
+} from "../src/api/types.ts";
 
-const issue = (
-  id: number,
-  title: string,
-  rest: Partial<Omit<IssueSummary, "id" | "title" | "kind">> = {},
-): IssueSummary => ({
-  kind: "issue",
-  id,
-  title,
-  state: "open",
-  branches: [],
-  waitsFor: [],
-  commentCount: 0,
-  unresolvedCount: 0,
-  createdAt: minutesAfterStart(id * 600),
-  updatedAt: minutesAfterStart(id * 600 + 45),
-  ...rest,
-});
+export const USER: Author = { kind: "human", name: "user" };
+export const AGENT: Author = { kind: "agent", name: "claude-code" };
 
-const proposal = (
-  id: number,
-  title: string,
-  rest: Partial<Omit<ProposalSummary, "id" | "title" | "kind">> = {},
-): ProposalSummary => ({
-  kind: "proposal",
+export type CommentRecord = Omit<Comment, "bodyHtml" | "body"> & { body: string };
+export type RevisionRecord = Revision & { comment: number | null };
+export type AttachmentRecord = Omit<Attachment, "url"> & { content: Uint8Array<ArrayBuffer> };
+
+/** An issue or a proposal; parts of the other kind stay at their default. */
+export interface ItemRecord {
+  id: number;
+  kind: ItemKind;
+  title: string;
+  body: string;
+  state: IssueState | ProposalState;
+  author: Author;
+  isDeleted: boolean;
+  comments: CommentRecord[];
+  events: ItemEvent[];
+  attachments: AttachmentRecord[];
+  revisions: RevisionRecord[];
+  createdAt: string;
+  updatedAt: string;
+  blockedReason: string | null;
+  branches: string[];
+  dependsOn: number[];
+  branch: string | null;
+  issues: number[];
+  verdict: Verdict | null;
+  mergeability: Mergeability;
+}
+
+type Draft = Partial<Omit<ItemRecord, "id" | "kind" | "title">>;
+
+const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRecord => ({
   id,
+  kind,
   title,
+  body: "",
   state: "open",
-  branch: `feature/proposal-${id}`,
-  issues: [],
-  verdict: null,
-  mergeability: "mergeable",
-  commentCount: 0,
-  unresolvedCount: 0,
+  author: USER,
+  isDeleted: false,
+  comments: [],
+  events: [],
+  attachments: [],
+  revisions: [],
   createdAt: minutesAfterStart(id * 600),
   updatedAt: minutesAfterStart(id * 600 + 90),
-  ...rest,
+  blockedReason: null,
+  branches: [],
+  dependsOn: [],
+  branch: null,
+  issues: [],
+  verdict: null,
+  mergeability: "unknown",
+  ...draft,
 });
 
+const issue = (id: number, title: string, draft: Draft = {}) => record(id, "issue", title, draft);
+
+const proposal = (id: number, title: string, draft: Draft = {}) =>
+  record(id, "proposal", title, { author: AGENT, mergeability: "mergeable", ...draft });
+
 function minutesAfterStart(minutes: number): string {
-  const start = Date.UTC(2026, 10, 1);
+  const start = Date.UTC(2026, 7, 1);
   return new Date(start + minutes * 60_000).toISOString().replace(".000Z", "Z");
+}
+
+/** Comments numbered from 1, ten minutes apart. */
+function comments(itemId: number, drafts: Partial<CommentRecord>[]): CommentRecord[] {
+  return drafts.map((draft, i) => ({
+    number: i + 1,
+    parent: null,
+    category: null,
+    body: "",
+    isResolved: false,
+    author: USER,
+    revision: 0,
+    isDeleted: false,
+    createdAt: minutesAfterStart(itemId * 600 + (i + 1) * 10),
+    ...draft,
+  }));
+}
+
+let nextEventId = 1;
+
+export function newEvent(
+  kind: ItemEvent["kind"],
+  createdAt: string,
+  rest: Partial<ItemEvent> = {},
+): ItemEvent {
+  return { id: nextEventId++, kind, comment: null, detail: null, author: USER, createdAt, ...rest };
 }
 
 const FINISHED_PAIRS = 55;
 
-const finishedItems = Array.from({ length: FINISHED_PAIRS }, (_, i) => {
-  const issueId = i * 2 + 1;
-  return [
-    issue(issueId, `Finished task ${i + 1}`, {
-      state: "closed",
-      branches: [`feature/issue-${issueId}`],
-    }),
-    proposal(issueId + 1, `Finish task ${i + 1}`, {
-      state: i % 9 === 0 ? "closed" : "merged",
-      branch: `feature/issue-${issueId}`,
-      issues: [issueId],
-      verdict: i % 9 === 0 ? "changes_requested" : "approved",
-      mergeability: "unknown",
-      commentCount: i % 5,
-    }),
-  ];
-}).flat();
+const finishedItems = () =>
+  Array.from({ length: FINISHED_PAIRS }, (_, i) => {
+    const issueId = i * 2 + 1;
+    const isRejected = i % 9 === 0;
+    return [
+      issue(issueId, `Finished task ${i + 1}`, {
+        state: "closed",
+        branches: [`feature/issue-${issueId}`],
+        events: [newEvent("closed", minutesAfterStart(issueId * 600 + 80))],
+      }),
+      proposal(issueId + 1, `Finish task ${i + 1}`, {
+        state: isRejected ? "closed" : "merged",
+        branch: `feature/issue-${issueId}`,
+        issues: [issueId],
+        verdict: isRejected ? "changes_requested" : "approved",
+        mergeability: "unknown",
+        comments: comments(
+          issueId + 1,
+          Array.from({ length: i % 5 }, (__, n) => ({ body: `Note ${n + 1}`, isResolved: true })),
+        ),
+      }),
+    ];
+  }).flat();
 
-export const ITEMS: readonly (IssueSummary | ProposalSummary)[] = [
-  ...finishedItems,
-  issue(111, "Add a login page", {
-    branches: ["feature/issue-111-login", "feature/issue-111-login-api"],
-    commentCount: 2,
-    unresolvedCount: 1,
-  }),
-  issue(112, "ログイン画面の入力チェックを直す", { waitsFor: [111] }),
-  proposal(113, "Add the login form", {
-    branch: "feature/issue-111-login",
-    issues: [111],
-    verdict: "changes_requested",
-    commentCount: 5,
-    unresolvedCount: 2,
-  }),
-  proposal(114, "Add the login API", {
-    branch: "feature/issue-111-login-api",
-    issues: [111],
-    verdict: "approved",
-    mergeability: "conflicting",
-    commentCount: 1,
-  }),
-  issue(115, "Wait for the new certificate", {
-    state: "blocked",
-    branches: ["feature/issue-115-certificate"],
-  }),
-  proposal(116, "Session storage: which store to use", {
-    state: "draft",
-    branch: null,
-    mergeability: "unknown",
-    commentCount: 3,
-    unresolvedCount: 3,
-  }),
-  issue(117, "Escape <script> & friends in titles"),
-  proposal(
-    118,
-    "Read the base branch from the config when the repository has neither main nor master",
-    {
-      branch: "feature/issue-117-a-rather-long-branch-name-for-narrow-screens",
-      issues: [111, 117],
-    },
-  ),
-];
+const LOGIN_PAGE_BODY = `Users cannot sign in yet. Add a page with a form.
+
+- Ask for an email address and a password
+- Show the error next to its field
+- Keep the session for 30 days
+
+The session store is discussed in #116.
+
+\`\`\`ts
+const session = await signIn({ email, password });
+\`\`\``;
+
+const SKETCH = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+<rect width="320" height="180" fill="#f5f6fa"/>
+<rect x="60" y="40" width="200" height="26" rx="6" fill="#fff" stroke="#cfd3e0"/>
+<rect x="60" y="78" width="200" height="26" rx="6" fill="#fff" stroke="#cfd3e0"/>
+<rect x="60" y="116" width="200" height="26" rx="6" fill="#3a45d6"/>
+</svg>
+`;
+
+const attachment = (id: number, name: string, mediaType: string, text: string) => {
+  const content = new TextEncoder().encode(text);
+  return { id, name, mediaType, size: content.length, author: USER, content };
+};
+
+/** A new copy each time, so that tests do not share changes. */
+export function createItems(): ItemRecord[] {
+  return [
+    ...finishedItems(),
+    issue(111, "Add a login page", {
+      body: LOGIN_PAGE_BODY,
+      branches: ["feature/issue-111-login", "feature/issue-111-login-api"],
+      comments: comments(111, [
+        { body: "Should the form also offer a sign-up link?" },
+        { body: "Not yet. Sign-up is a separate issue.", parent: 1, author: AGENT },
+        { body: "Use the same error text for both fields, see #113.1.", isResolved: true },
+        { body: "ログイン後は元のページに戻す。", author: AGENT, revision: 1 },
+        { body: "Wrong issue", isDeleted: true },
+      ]),
+      events: [
+        newEvent("branch_started", minutesAfterStart(111 * 600 + 5), {
+          detail: "feature/issue-111-login",
+          author: AGENT,
+        }),
+        newEvent("blocked", minutesAfterStart(111 * 600 + 12), {
+          detail: "Waiting for the design",
+        }),
+        newEvent("unblocked", minutesAfterStart(111 * 600 + 25)),
+        newEvent("resolved", minutesAfterStart(111 * 600 + 45), { comment: 3 }),
+        newEvent("deleted", minutesAfterStart(111 * 600 + 55), { comment: 5 }),
+      ],
+      attachments: [
+        attachment(1, "sketch.svg", "image/svg+xml", SKETCH),
+        attachment(2, "notes.md", "text/markdown", "## Fields\n\n- Email\n- Password\n"),
+        attachment(3, "login.ts", "text/plain", "export function signIn() {\n  return null;\n}\n"),
+      ],
+      revisions: [
+        {
+          comment: 4,
+          title: null,
+          body: "ログイン後はトップに移動する。",
+          replacedAt: minutesAfterStart(111 * 600 + 50),
+        },
+        {
+          comment: 5,
+          title: null,
+          body: "Wrong issue",
+          replacedAt: minutesAfterStart(111 * 600 + 55),
+        },
+      ],
+    }),
+    issue(112, "ログイン画面の入力チェックを直す", {
+      body: "空のメールアドレスで送信できてしまう。",
+      dependsOn: [111],
+    }),
+    proposal(113, "Add the login form", {
+      body: "Adds the form of #111.",
+      branch: "feature/issue-111-login",
+      issues: [111],
+      verdict: "changes_requested",
+      comments: comments(113, [
+        { body: "No input check", category: "security", author: AGENT },
+        { body: "Added in the next commit.", parent: 1 },
+        { body: "The name is hard to understand", category: "style", author: AGENT },
+      ]),
+    }),
+    proposal(114, "Add the login API", {
+      branch: "feature/issue-111-login-api",
+      issues: [111],
+      verdict: "approved",
+      mergeability: "conflicting",
+    }),
+    issue(115, "Wait for the new certificate", {
+      state: "blocked",
+      blockedReason: "The certificate arrives on Monday",
+      branches: ["feature/issue-115-certificate"],
+      author: AGENT,
+    }),
+    proposal(116, "Session storage: which store to use", {
+      state: "draft",
+      mergeability: "unknown",
+      comments: comments(116, [{ body: "Cookies?" }, { body: "A table?" }, { body: "Redis?" }]),
+    }),
+    issue(117, "Escape <script> & friends in titles", {
+      body: "<script>console.log('raw HTML must not run')</script>",
+    }),
+    proposal(
+      118,
+      "Read the base branch from the config when the repository has neither main nor master",
+      {
+        branch: "feature/issue-117-a-rather-long-branch-name-for-narrow-screens",
+        issues: [111, 117],
+      },
+    ),
+  ];
+}

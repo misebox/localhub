@@ -304,6 +304,302 @@ tbody a:not(.row-link) {
   text-align: center;
 }
 
+/* Item */
+.item-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 56px;
+  align-items: start;
+}
+.item-header {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.item-header .id {
+  font-weight: 400;
+}
+.item-meta,
+.comment > header,
+.resolved-bar,
+.attachment-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.push-end {
+  margin-left: auto;
+}
+.item-editor {
+  margin-bottom: 24px;
+}
+.item-editor .composer {
+  margin-top: 12px;
+}
+.tag {
+  padding: 1px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.error-text {
+  margin: 8px 0;
+  color: var(--danger);
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.side {
+  position: sticky;
+  top: 88px;
+  font-size: 14px;
+}
+.side h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.side section {
+  margin-bottom: 28px;
+}
+.side ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.side li {
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.side li a {
+  display: block;
+}
+.side .branch {
+  display: block;
+  margin-bottom: 6px;
+}
+
+/* Text written by people, as HTML from the server */
+.prose {
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+.prose blockquote {
+  margin: 12px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--edge);
+  color: var(--muted);
+}
+.prose blockquote > :first-child {
+  margin-top: 0;
+}
+.prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+.prose img {
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.prose pre,
+.source,
+.revisions pre {
+  overflow-x: auto;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--soft);
+  font: 13px/1.6 var(--mono);
+}
+.prose pre code,
+.source code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.revisions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.revisions pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Attachments */
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 32px;
+}
+.section-bar h2 {
+  margin: 0;
+}
+.attachments > ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.attachments > ul > li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.attachment-name {
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.preview {
+  margin: 8px 0;
+}
+.preview img,
+.preview video {
+  max-width: 100%;
+  max-height: 70vh;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.preview iframe {
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.preview .prose {
+  margin-top: 12px;
+}
+
+/* Conversation */
+.timeline {
+  margin: 32px 0 24px;
+}
+.thread {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.thread.is-resolved {
+  border-color: var(--rule);
+}
+.thread.is-current {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 1px var(--signal);
+}
+.excerpt {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resolved-bar + .comment {
+  margin-top: 8px;
+}
+.comment > header {
+  min-height: 32px;
+  font-size: 14px;
+}
+.comment > .prose,
+.comment > .composer {
+  margin-top: 6px;
+}
+.permalink {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.replies {
+  margin: 12px 0 8px;
+}
+.replies .comment {
+  position: relative;
+  padding: 8px 8px 12px 36px;
+  border-top: 1px solid var(--rule);
+}
+/* The elbow from the comment above to the reply's author. */
+.replies .comment::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 14px;
+  height: 12px;
+  border: solid var(--muted);
+  border-width: 0 0 1.5px 1.5px;
+  border-bottom-left-radius: 6px;
+}
+.replies .comment.is-target {
+  background: color-mix(in srgb, var(--signal) 8%, transparent);
+}
+.event {
+  margin: 0 0 16px;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.event b {
+  color: var(--ink);
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.composer-bar > :first-of-type {
+  margin-right: auto;
+}
+.comment-nav {
+  position: fixed;
+  right: 24px;
+  bottom: 20px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: 0 4px 16px rgb(22 26 43 / 14%);
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .item-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .side {
+    position: static;
+    grid-row: 2;
+  }
+}
 @media (max-width: 640px) {
   header.top .inner,
   main {
