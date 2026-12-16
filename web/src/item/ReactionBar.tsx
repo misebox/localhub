@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { Reaction, ReactionKind } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { createTask } from "./createTask.ts";
@@ -18,6 +18,23 @@ export function ReactionBar(props: ReactionBarProps) {
   const [isPicking, setIsPicking] = createSignal(false);
   const isOn = (kind: ReactionKind) => hasReacted(props.reactions, kind, isOwn);
 
+  let picker: HTMLElement | undefined;
+  const closeFromOutside = ({ target }: PointerEvent): void => {
+    if (!(target instanceof Node && picker?.contains(target))) setIsPicking(false);
+  };
+  const closeOnEscape = ({ key }: KeyboardEvent): void => {
+    if (key === "Escape") setIsPicking(false);
+  };
+  createEffect(isPicking, (isOpen) => {
+    if (!isOpen) return undefined;
+    document.addEventListener("pointerdown", closeFromOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeFromOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  });
+
   async function toggle(kind: ReactionKind): Promise<void> {
     const method = isOn(kind) ? "DELETE" : "PUT";
     if (await change.run(() => send(method, `${props.path}/reactions/${kind}`))) {
@@ -29,23 +46,29 @@ export function ReactionBar(props: ReactionBarProps) {
     <div class="reaction-bar">
       <div class="reactions">
         <Show when={!item.isDeleted}>
-          <button
-            type="button"
-            class="reaction-icon"
-            aria-label="Reactions"
-            aria-expanded={isPicking() ? "true" : "false"}
-            onClick={() => setIsPicking((open) => !open)}
-          >
-            <FaceIcon />
-          </button>
-        </Show>
-        <Show when={isPicking()}>
-          <span class="reaction-choices">
-            <For each={REACTIONS}>
-              {({ kind }) => (
-                <ReactionButton kind={kind} isOn={isOn(kind)} onClick={() => void toggle(kind)} />
-              )}
-            </For>
+          <span class="reaction-picker" ref={(element) => (picker = element)}>
+            <button
+              type="button"
+              class="reaction-icon"
+              aria-label="Reactions"
+              aria-expanded={isPicking() ? "true" : "false"}
+              onClick={() => setIsPicking((open) => !open)}
+            >
+              <FaceIcon />
+            </button>
+            <Show when={isPicking()}>
+              <span class="reaction-choices">
+                <For each={REACTIONS}>
+                  {({ kind }) => (
+                    <ReactionButton
+                      kind={kind}
+                      isOn={isOn(kind)}
+                      onClick={() => void toggle(kind)}
+                    />
+                  )}
+                </For>
+              </span>
+            </Show>
           </span>
         </Show>
         <For each={props.reactions}>

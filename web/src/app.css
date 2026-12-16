@@ -468,6 +468,11 @@ tbody a:not(.row-link) {
   align-items: center;
   gap: 6px;
 }
+.reaction-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .reaction-icon {
   display: inline-flex;
   margin-left: -4px;
