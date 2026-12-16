@@ -1,0 +1,652 @@
+# lh 設計書: proposal、DB、Web 画面
+
+`lh` は、1 台のマシンで開発する人と AI のための、ローカルの issue / proposal 管理ツールである。データは `.localhub/` に置き、外部に送らない。
+
+## 用語
+
+| 用語 | 意味 |
+|---|---|
+| issue | やること。0 個以上のブランチと proposal がつながる |
+| proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、判定、添付を持つ。`pr` とも書ける |
+| item | issue と proposal の総称 |
+| コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
+| 判定 | proposal への `approve` または `request-changes` |
+
+## 番号
+
+- issue と proposal は通し番号を共有する。`#13` は常に 1 つの item を指す。0 で埋めない。
+- コメントは item ごとに番号を持ち、`#13.2` と書く。返信も同じ並びの番号を使う。
+- 削除した番号は再利用しない。
+- 本文とコメントの中の `#13`、`#13.2`、`#13@src/a.zig:10` は画面でリンクになる。`issue#13` と `proposal#13` も同じ意味で使える。
+
+## proposal
+
+### 状態
+
+```mermaid
+%%{init: {'theme': 'neutral'}}%%
+stateDiagram-v2
+    [*] --> draft
+    [*] --> open
+    draft --> open: ready
+    open --> draft: draft
+    open --> merged: merge
+    draft --> closed: close
+    open --> closed: close
+    closed --> open: reopen
+    merged --> [*]
+```
+
+- **draft:** マージするつもりのないもの、まだ途中のもの。コメントはできる。判定とマージはできない。ブランチなしでも作れる。
+- **open:** 判定とマージができる。ブランチが必要。
+- `reopen` は、閉じる前の状態が draft なら draft に、open なら open に戻す。
+
+### ブランチとの関係
+
+- 1 つのブランチが持てる draft / open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。merged か closed になれば、同じブランチで新しく作れる。
+- 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
+- proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、判定の際に警告する。
+
+### commit とコメント
+
+コメント、resolve、判定は、その時点のブランチの先頭 commit を記録する。画面は commit を時系列に並べ、それぞれの下に、その commit に対するコメント、resolve、判定を時刻順に置く。
+
+```
+● a1b2c3  Add login form
+  ├ #13.1  login.ts:12  入力チェックがない
+  └ #13.2  login.ts:30  名前が分かりにくい
+● d4e5f6  Validate input
+  ├ #13.1  resolved
+  ├ #13.3  login.ts:15  空文字も弾きたい
+  └ request-changes
+```
+
+行コメントは、最新の diff に次のように表示する。
+
+| その後の変更 | 表示 |
+|---|---|
+| その行は変わっていない | 今の行番号に合わせて、その行の下 |
+| その行が変わった、または消えた | `outdated` を付け、当時のコードと一緒に時系列にだけ表示 |
+
+位置は、コメントの commit と先頭 commit の `git diff` から求める。ファイル名の変更も追う。`outdated` になっても resolve はしない。
+
+rebase や amend で履歴から外れた commit は、`replaced` を付けて commit 時刻の位置に残す。
+
+### commit の保存
+
+コメントか判定が付いた commit と、マージまたは close した時点の先頭 commit を、`refs/lh/<番号>/<commit>` という ref で残す。ブランチの削除や rebase の後も、proposal の diff と当時のファイルを表示できる。通常の `git push` はこの ref を送らない。
+
+### 判定
+
+- 最後の判定が `approve` で、その commit がブランチの先頭と同じときだけ、approve 済みとする。新しい commit が増えると、もう一度判定が必要になる。
+- `require_resolved` が `true` のプロジェクトでは、未解決のコメントがあると approve とマージができない。`false` なら警告だけを出す。
+
+### コンフリクト
+
+ブランチとベースブランチの先頭を `git merge-tree` で合成し、コンフリクトを調べる。作業中のファイルには触れない。結果は 2 つの commit の組ごとにメモリに持ち、どちらかのブランチが進んだら調べ直す。
+
+proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル名付き）、`unknown`（ブランチがない）のどれかを出す。一覧は `conflicting` の proposal に印を付ける。コンフリクトがあっても approve はできる。
+
+`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でその箇所を変えた commit も出し、その画面にリンクする。`lh show 13` も、ファイル名と行番号を出す。
+
+どちらかを取り込むだけでは直らないもの（両方の変更に合わせて別の箇所も直す場合など）は、この表示を見て、ブランチに解消用の commit を足す。commit すると自動で調べ直し、`mergeable` になれば表示が消える。解消のしかたは問わない。普通の commit でも、次の 2 つの方法で作る merge commit でもよい。
+
+**画面:** `conflicting` のときに Resolve conflicts ボタンを出す。コンフリクトした箇所ごとに選ぶ。
+
+| コンフリクト | 選べるもの |
+|---|---|
+| テキストの同じ箇所の変更 | ブランチ側、ベース側、両方、その箇所かファイル全体の直接編集 |
+| 片方が変更、片方が削除 | 変更を残す、削除する |
+| バイナリ | ブランチ側、ベース側 |
+| ファイル名の変更が関わるもの、サブモジュール | 画面では解決できない。`lh pr update` を案内する |
+
+すべて選ぶと、解決後の diff を表示し、Commit merge ボタンを押せるようにする。lh は選んだ内容で tree を作り、merge commit をブランチに足す。
+
+- ブランチの worktree に未 commit の変更があれば止める。なければ、worktree のファイルも新しい commit に進める。
+- 開いた後にどちらかのブランチが進んでいたら止め、画面を読み直す。
+
+**CLI:** `lh pr update 13` は、ブランチの worktree でベースブランチを `git merge` する。コンフリクトがなければ commit まで行う。あれば、コンフリクトの印をファイルに残してファイル名を表示する。人か AI がファイルを直して commit する。ブランチがどの worktree にもなければ、先に `git switch` するよう表示する。画面には、このコマンドを含む AI への依頼文をコピーするボタンも置く。
+
+どの方法でも新しい commit が増えるので、判定はもう一度必要になる。
+
+### マージ
+
+条件は次のとおり。
+
+- approve 済みである
+- コンフリクトがない
+- ブランチとベースブランチの worktree に未 commit の変更がない
+
+マージした後の処理は次のとおり。
+
+1. proposal を merged にする。
+2. つながっている issue のうち、ほかに open の proposal がないものを閉じる。draft は数えない。`--keep-open` を付けると閉じない。
+3. `delete_branch_on_merge` が `true` なら、ブランチを削除する。`--keep-branch` と `--delete-branch` で 1 回だけ変えられる。
+
+ブランチの削除は次の規則に従う。
+
+| 場合 | 動作 |
+|---|---|
+| `.lh-worktrees/` の worktree にある | worktree も削除する |
+| メインの worktree で使っている | ベースブランチに切り替えてから削除する |
+| それ以外の worktree で使っている、または切り替えや worktree の削除に失敗した | ブランチを残し、理由を表示する |
+| 別の draft / open の proposal のベースになっている | ブランチを残し、理由を表示する |
+| マージした commit から先に進んでいる | ブランチを残し、理由を表示する |
+
+ブランチの削除に失敗しても、マージは成功とする。削除したブランチのファイル一覧は画面から見られなくなる。proposal の diff と当時のファイルは見られる。
+
+## コメント
+
+- 返信は 1 段だけ。返信への返信は、同じスレッドの末尾に付く。
+- resolve はスレッドの先頭のコメントに付く。issue のコメントも resolve できる。
+- AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
+
+## 書いた人
+
+アカウントは持たず、種類（`human` / `agent`）と名前だけを記録する。
+
+| 書いた場所 | 種類 | 名前 |
+|---|---|---|
+| 画面 | `human` | `~/.config/lh/config` の `user_name` |
+| CLI、`LH_AGENT` がある | `agent` | `LH_AGENT` の値 |
+| CLI、`CLAUDECODE` がある | `agent` | `claude-code` |
+| CLI、その他 | `human` | `user_name` |
+
+`user_name` がなければ git の `user.name` を使う。
+
+## 編集と削除
+
+issue、proposal、コメントは、書いた人だけが編集と削除をできる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、判定、リンクなど、文章を変えない操作は誰でもできる。
+
+- **編集:** タイトルと本文を変えられる。前の文章を履歴に残し、画面では `edited` を付ける。
+- **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。
+- **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open、blocked、draft なら同時に closed にする。git のブランチは残す。
+- ほかの issue が依存している issue は削除できない。
+- 削除したものは編集できず、コメントも付けられない。
+
+履歴は `edited` / `deleted` のクリックと `lh history` で見られる。編集前と削除前の文章をすべて表示する。
+
+## 添付
+
+- 本体は `.localhub/files/<SHA-256>` に置く。同じ内容は 1 つだけ保存する。DB には名前、種類、サイズを入れる。
+- 1 ファイル 100 MB まで。
+- 本文には `![画面](/files/5/login.webp)` の形で入る。
+- 添付を付けた人だけが削除できる。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
+
+### 画像の変換
+
+| 入れ方 | 変換 |
+|---|---|
+| 画面（選択、ドラッグ、貼り付け） | ブラウザで WebP にする |
+| CLI | `cwebp` があれば WebP にする |
+
+PNG と JPEG が対象。変換後のほうが小さいときだけ置き換える。ブラウザが WebP への変換に対応していないときと `cwebp` がないときは、元のまま保存する。`--original` を付けると変換しない。
+
+### 表示
+
+| 種類 | 表示 |
+|---|---|
+| 画像（SVG を含む） | `<img>` |
+| 動画、音声 | ブラウザのプレーヤー |
+| PDF | ブラウザのビューアー |
+| Markdown | 整形表示とソースの切り替え |
+| コード、テキスト、HTML | ソース |
+| その他 | 名前とサイズ |
+
+すべてダウンロードできる。`/files/` の応答には `X-Content-Type-Options: nosniff` と `Content-Security-Policy: sandbox` を付け、SVG と HTML のスクリプトを実行させない。PDF だけは、ビューアーが動くように `sandbox` を付けない。動画のシークのため `Range` に対応する。
+
+## 設定
+
+`.localhub/config` に置き、`lh config` で変える。
+
+| キー | 初期値 | 意味 |
+|---|---|---|
+| `repository_name` | ディレクトリ名 | 画面に出す名前 |
+| `base_branch` | `main` か `master` | ブランチの作成元とマージ先 |
+| `require_resolved` | `false` | 未解決のコメントがあれば approve とマージを止める |
+| `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
+| `version` | | ファイルを書いた lh のバージョン（読み取り専用） |
+
+## CLI
+
+item の種類を問わない操作は、番号だけを受け取る。
+
+```
+lh show 13 [--json] [--web]
+lh edit 13 [--title <t>] [--body <text>]
+lh comment 13 <text> [--at <path>[:<line>]] [--category <name>]
+lh reply 13.2 <text>
+lh edit 13.2 --body <text>
+lh delete 13
+lh delete 13.2
+lh history 13
+lh history 13.2
+lh resolve 13.2... [--note <text>]
+lh unresolve 13.2...
+lh attach 13 <file>... [--original]
+lh close 13
+lh reopen 13
+```
+
+種類が決まっている操作は、`lh issue` と `lh proposal`（短縮形 `lh pr`）に置く。
+
+```
+lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>]
+lh issue import [--dry-run] <file>...
+lh issue list [--all | --blocked] [--json] [--web]
+lh issue start 3 [--branch <name>] [--from <branch>] [--worktree]
+lh issue link 3 <branch> [--base <branch>]
+lh issue depends 3 <ids>
+lh issue block 3 <reason>
+lh issue unblock 3
+
+lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue]
+             [--branch <name>] [--base <branch>] [--draft]
+lh pr list [--all] [--json] [--web]
+lh pr ready 13
+lh pr draft 13
+lh pr diff 13 [--from <commit>] [--to <commit>]
+lh pr approve 13
+lh pr request-changes 13
+lh pr update 13
+lh pr merge 13 [--squash] [--keep-open] [--keep-branch | --delete-branch]
+lh pr link 13 <issue>...
+lh pr unlink 13 <issue>...
+```
+
+- `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
+- `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
+- `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
+- `--json` は API と同じ形を出す。
+
+## DB
+
+`.localhub/lh.db` に、sqbyte で SQLite 3 形式のファイルとして保存する。
+
+- 接続のたびに `PRAGMA foreign_keys = ON` を実行する。
+- 書き込みは lh のロックを取り、`BEGIN IMMEDIATE` で 1 つのトランザクションにまとめる。git の操作を伴うときも、同じロックの中で行う。
+- 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
+- スキーマのバージョンは `PRAGMA user_version` に入れる。
+- DB を読み書きするコードは `src/lib/db.zig` だけに置く。
+- `config`、`memory/`、`hooks/` はファイルのまま。
+
+```mermaid
+%%{init: {'theme': 'neutral'}}%%
+erDiagram
+    items ||--o| issues : "kind = issue"
+    items ||--o| proposals : "kind = proposal"
+    items ||--o{ comments : ""
+    items ||--o{ events : ""
+    items ||--o{ attachments : ""
+    issues ||--o{ issue_branches : ""
+    issues ||--o{ issue_dependencies : ""
+    issues ||--o{ edited_files : ""
+    issues ||--o{ proposal_issues : ""
+    proposals ||--o{ proposal_issues : ""
+    proposals ||--o{ legacy_reviews : ""
+    items ||--o{ revisions : ""
+    comments ||--o{ revisions : ""
+    comments ||--o{ comments : "reply"
+    comments ||--o{ events : ""
+```
+
+```sql
+CREATE TABLE items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('issue', 'proposal')),
+  title TEXT NOT NULL CHECK (title <> ''),
+  body TEXT NOT NULL DEFAULT '',
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
+  author TEXT NOT NULL,
+  next_comment_number INTEGER NOT NULL DEFAULT 1,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX items_kind_updated_at ON items (kind, updated_at);
+
+CREATE TABLE issues (
+  item_id INTEGER PRIMARY KEY REFERENCES items (id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('open', 'blocked', 'closed')),
+  blocked_reason TEXT,
+  slug TEXT NOT NULL,
+  closed_at TEXT,
+  CHECK ((status = 'blocked') = (blocked_reason IS NOT NULL)),
+  CHECK ((status = 'closed') = (closed_at IS NOT NULL))
+) STRICT;
+
+CREATE TABLE issue_branches (
+  id INTEGER PRIMARY KEY,
+  issue_id INTEGER NOT NULL REFERENCES issues (item_id) ON DELETE CASCADE,
+  branch TEXT NOT NULL UNIQUE,
+  base_branch TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX issue_branches_issue_id ON issue_branches (issue_id);
+
+CREATE TABLE issue_dependencies (
+  issue_id INTEGER NOT NULL REFERENCES issues (item_id) ON DELETE CASCADE,
+  depends_on_id INTEGER NOT NULL REFERENCES issues (item_id) ON DELETE RESTRICT,
+  PRIMARY KEY (issue_id, depends_on_id),
+  CHECK (issue_id <> depends_on_id)
+) STRICT;
+CREATE INDEX issue_dependencies_depends_on_id ON issue_dependencies (depends_on_id);
+
+CREATE TABLE edited_files (
+  issue_id INTEGER NOT NULL REFERENCES issues (item_id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  edit_count INTEGER NOT NULL,
+  last_edited_at TEXT NOT NULL,
+  PRIMARY KEY (issue_id, path)
+) STRICT;
+
+CREATE TABLE proposals (
+  item_id INTEGER PRIMARY KEY REFERENCES items (id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('draft', 'open', 'merged', 'closed')),
+  branch TEXT,
+  base_branch TEXT NOT NULL,
+  base_commit TEXT,
+  head_commit TEXT,
+  merge_commit TEXT,
+  finished_at TEXT,
+  CHECK (state IN ('draft', 'closed') OR branch IS NOT NULL),
+  CHECK ((state = 'merged') = (merge_commit IS NOT NULL)),
+  CHECK ((state IN ('merged', 'closed')) = (finished_at IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX proposals_active_branch ON proposals (branch) WHERE state IN ('draft', 'open');
+
+CREATE TABLE proposal_issues (
+  proposal_id INTEGER NOT NULL REFERENCES proposals (item_id) ON DELETE CASCADE,
+  issue_id INTEGER NOT NULL REFERENCES issues (item_id) ON DELETE CASCADE,
+  PRIMARY KEY (proposal_id, issue_id)
+) STRICT;
+CREATE INDEX proposal_issues_issue_id ON proposal_issues (issue_id);
+
+CREATE TABLE comments (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  parent_id INTEGER REFERENCES comments (id) ON DELETE NO ACTION,
+  category TEXT,
+  body TEXT NOT NULL CHECK (body <> ''),
+  commit_hash TEXT,
+  path TEXT,
+  line INTEGER CHECK (line > 0),
+  is_resolved INTEGER NOT NULL DEFAULT 0 CHECK (is_resolved IN (0, 1)),
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
+  author TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (item_id, number),
+  CHECK (line IS NULL OR path IS NOT NULL),
+  CHECK (path IS NULL OR commit_hash IS NOT NULL),
+  CHECK (parent_id IS NULL OR (is_resolved = 0 AND path IS NULL AND category IS NULL))
+) STRICT;
+CREATE INDEX comments_parent_id ON comments (parent_id);
+
+CREATE TABLE revisions (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  comment_id INTEGER REFERENCES comments (id) ON DELETE CASCADE,
+  title TEXT,
+  body TEXT NOT NULL,
+  replaced_at TEXT NOT NULL,
+  CHECK ((comment_id IS NULL) = (title IS NOT NULL))
+) STRICT;
+CREATE INDEX revisions_item_id ON revisions (item_id);
+CREATE INDEX revisions_comment_id ON revisions (comment_id);
+
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN (
+    'approved', 'changes_requested', 'resolved', 'unresolved',
+    'blocked', 'unblocked', 'closed', 'reopened', 'readied', 'drafted',
+    'merged', 'branch_started', 'branch_deleted', 'deleted'
+  )),
+  comment_id INTEGER REFERENCES comments (id) ON DELETE CASCADE,
+  commit_hash TEXT,
+  detail TEXT,
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
+  author TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK (kind = 'deleted' OR (kind IN ('resolved', 'unresolved')) = (comment_id IS NOT NULL)),
+  CHECK (kind NOT IN ('approved', 'changes_requested') OR commit_hash IS NOT NULL)
+) STRICT;
+CREATE INDEX events_item_id ON events (item_id);
+CREATE INDEX events_comment_id ON events (comment_id);
+
+CREATE TABLE attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
+  author TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX attachments_item_id ON attachments (item_id);
+CREATE INDEX attachments_sha256 ON attachments (sha256);
+
+CREATE TABLE legacy_reviews (
+  review_id INTEGER PRIMARY KEY,
+  proposal_id INTEGER NOT NULL REFERENCES proposals (item_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
+```
+
+- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit では変わらない。
+- `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
+- 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
+- `closed` のイベントの `detail` に、閉じる前の状態を入れる。`reopen` はこれを使う。
+- `proposals.base_commit` と `head_commit` は、マージまたは close の時点で書く。draft と open の間は git から求める。
+
+## API
+
+`lh serve` が `/api/` で返す。画面は `lh` と同じバイナリに入っているので、API にバージョンは付けない。
+
+### 共通
+
+- `127.0.0.1` だけで待ち受け、起動ごとのトークンを cookie で確かめる。GET 以外では `Origin` も確かめる。
+- JSON のキーは camelCase。
+- GET 以外の JSON の応答は、変更後の item 全体を返す。
+- 編集は、読み込んだときの `revision`（編集した回数）を送る。保存されている値と違えば 409 `edit_conflict` を返す。
+- 削除したコメントは `isDeleted` が `true` で、`body` と `bodyHtml` が `null` になる。
+
+エラーの形:
+
+```json
+{ "error": { "code": "unresolved_comments", "message": "2 comments are unresolved", "details": ["13.1", "13.3"] } }
+```
+
+| HTTP | `code` |
+|---|---|
+| 400 | `invalid_request` |
+| 401 | `unauthorized` |
+| 403 | `forbidden_origin`、`not_author` |
+| 404 | `not_found` |
+| 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes` |
+| 413 | `file_too_large` |
+
+### エンドポイント
+
+| メソッドとパス | 内容 |
+|---|---|
+| `GET /api/repository` | 名前、設定、ブランチ、件数、`userName` |
+| `GET /api/revision` | DB と ref が変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/items?kind=&state=&q=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
+| `GET /api/items/13` | item とコメント、時系列 |
+| `PATCH /api/items/13` | タイトルと本文 |
+| `DELETE /api/items/13` | 削除 |
+| `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴 |
+| `PUT /api/items/13/state` | `{ "state": "closed" }` |
+| `POST /api/items/13/comments` | コメントと返信 |
+| `PATCH /api/items/13/comments/2` | 本文 |
+| `DELETE /api/items/13/comments/2` | 削除 |
+| `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
+| `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
+| `DELETE /api/attachments/5` | 削除 |
+| `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
+| `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff |
+| `POST /api/proposals/13/verdicts` | `{ "verdict": "approve", "commit": "d4e5f6…" }` |
+| `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
+| `POST /api/proposals/13/conflicts/resolution` | 2 つの commit と、ファイルごとの解決後の内容か削除。merge commit を作る |
+| `POST /api/proposals/13/merge` | `{ "commit": "d4e5f6…", "squash": false, "keepOpen": false, "deleteBranch": true }` |
+| `GET /api/commits?ref=&page=&perPage=` | ブランチの commit。ベースブランチにないものと、あるものを分ける |
+| `GET /api/commits/d4e5f6` | commit のメッセージと解析済みの diff |
+| `GET /api/tree?ref=&path=` | ファイル一覧 |
+| `GET /api/blob?ref=&path=` | ファイルの中身 |
+
+判定、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
+
+一覧の応答:
+
+```json
+{
+  "items": [
+    {
+      "id": 13,
+      "kind": "proposal",
+      "title": "Add login page",
+      "state": "open",
+      "branch": "feature/issue-3-login",
+      "issues": [3],
+      "verdict": "changes_requested",
+      "mergeability": "mergeable",
+      "unresolvedCount": 2,
+      "commentCount": 5,
+      "createdAt": "2026-01-31T09:15:00Z",
+      "updatedAt": "2026-01-31T10:02:00Z"
+    }
+  ],
+  "page": 1,
+  "perPage": 50,
+  "total": 1
+}
+```
+
+proposal の応答:
+
+```json
+{
+  "id": 13,
+  "kind": "proposal",
+  "title": "Add login page",
+  "body": "Adds the form.",
+  "bodyHtml": "<p>Adds the form.</p>",
+  "state": "open",
+  "branch": "feature/issue-3-login",
+  "baseBranch": "main",
+  "headCommit": "d4e5f6…",
+  "issues": [{ "id": 3, "title": "Login", "state": "open" }],
+  "approval": { "isApproved": false, "blockers": ["unresolved_comments"] },
+  "mergeability": { "status": "conflicting", "baseCommit": "c0ffee…", "paths": ["login.ts"] },
+  "commits": [
+    { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
+  ],
+  "comments": [
+    {
+      "number": 1,
+      "parent": null,
+      "category": "security",
+      "body": "No input check",
+      "bodyHtml": "<p>No input check</p>",
+      "commit": "a1b2c3…",
+      "position": { "path": "login.ts", "line": 12, "currentPath": "login.ts", "currentLine": 14, "isOutdated": false },
+      "isResolved": false,
+      "author": { "kind": "agent", "name": "claude-code" },
+      "revision": 0,
+      "isDeleted": false,
+      "createdAt": "2026-01-31T09:15:00Z"
+    }
+  ],
+  "events": [
+    { "kind": "changes_requested", "comment": null, "commit": "a1b2c3…", "author": { "kind": "human", "name": "user" }, "createdAt": "2026-01-31T09:20:00Z" }
+  ],
+  "attachments": [
+    { "id": 5, "name": "login.webp", "mediaType": "image/webp", "size": 48213, "url": "/files/5/login.webp" }
+  ],
+  "author": { "kind": "agent", "name": "claude-code" },
+  "revision": 0,
+  "isDeleted": false,
+  "createdAt": "2026-01-31T09:15:00Z",
+  "updatedAt": "2026-01-31T10:02:00Z"
+}
+```
+
+Markdown とリンク、シンタックスハイライト、diff の解析は Zig で行い、`bodyHtml` と解析済みの diff を返す。`bodyHtml` は生の HTML をエスケープしてある。時系列の並べ替えは画面の関数で行う。
+
+## Web 画面
+
+`web/` に置く。Bun、TypeScript、Solid 2.0.5、soluid 0.3.0、Vite を使う。
+
+| パス | 画面 |
+|---|---|
+| `/` | 進行中の issue と proposal |
+| `/issues`、`/proposals` | 一覧。見出しのクリックでソート |
+| `/13` | item。`/13#2` はコメント 2 |
+| `/13/files` | proposal の diff |
+| `/13/conflicts` | コンフリクトの解決 |
+| `/13/commits` | proposal の commit 履歴 |
+| `/commits/<branch>` | ブランチの commit 履歴。ベースブランチにないものを先に分けて出す。ブランチ名のリンク先 |
+| `/commit/<hash>` | commit のメッセージと、展開した diff |
+| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル |
+
+`/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
+
+- コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
+- コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
+- proposal のページは Conversation、Commits、Files のタブを持つ。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
+- proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
+- ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。
+
+### ビルド
+
+`zig build` が `web/` のビルドを実行し、`dist` を `lh` に埋め込む。`dist` は commit しない。
+
+- `web/` のファイルが変わったときだけ Bun を実行する。
+- Bun がなければ、入れ方を表示してビルドを止める。
+- Zig と Bun は `mise.toml` で揃える。
+- `lh` の実行に Bun は要らない。
+
+## テスト
+
+| 対象 | 方法 |
+|---|---|
+| DB、Markdown、diff、行の位置合わせ | Zig のユニットテスト |
+| CLI と git の操作、API | `scripts/e2e.sh` |
+| 時系列、次の未解決コメント、ソート、コンフリクトの選択から内容を作る処理 | `bun test` |
+| 一覧を開く、コメント、resolve、approve | Lightpanda |
+
+Lightpanda は描画しないので、スクロール位置と見た目は自動テストの対象にしない。
+
+## データの移行
+
+`lh update` が、`.localhub/` のファイルから `lh.db` を作る。
+
+1. `lh.db.new` に全件を書き、件数と `PRAGMA integrity_check` を確かめてから `lh.db` に名前を変える。失敗したら `lh.db.new` を消し、元のファイルのまま終了する。
+2. 元の `issues/` と `reviews/` を `.localhub/backup/` に移す。
+
+| 移行元 | 移行先 |
+|---|---|
+| issue | 同じ番号の issue |
+| 同じブランチの review | 1 つの proposal。`next_issue_id` から順に番号を付ける。merged の review で区切り、その後の review は次の proposal にする |
+| ブランチの記録がない review | 1 件ずつ、closed の proposal |
+| 指摘と返信 | その review の commit へのコメントと返信。分類は視点の名前 |
+| 判定 | `approved` / `changes_requested` のイベント |
+| `diff.patch` | 添付ファイル `review-<番号>.patch` |
+| `review#2` という表記 | 本文は変えず、`legacy_reviews` で対応する proposal にリンクする |
+
+書いた人の記録がないものは、視点が `human` の指摘と issue を `human`（`user_name`）、ほかの指摘と proposal を `agent`（`claude-code`）にする。返信と issue のコメントは `human` にする。
+
+proposal の状態は最後の review で決める。マージ済みなら merged、cancel 済みかブランチがなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
+
+commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体へのコメントにする。
+
+## 実装の順番
+
+1. `web/` の画面。この文書の JSON を返す仮の API で動かす。
+2. `src/lib/db.zig`、CLI、API、移行。sqbyte の公開後に行う。
+3. 画面を API につなぎ、Zig の HTML 生成を消す。
