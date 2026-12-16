@@ -482,7 +482,7 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 |---|---|
 | `GET /api/repository` | 名前、設定、ブランチ、件数、`userName` |
 | `GET /api/revision` | DB と ref が変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
-| `GET /api/items?kind=&state=&q=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
+| `GET /api/items?kind=&state=&q=&verdict=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
@@ -529,9 +529,22 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
   ],
   "page": 1,
   "perPage": 50,
-  "total": 1
+  "total": 1,
+  "counts": { "open": 1, "merged": 4, "all": 5 }
 }
 ```
+
+issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`waitsFor` は、依存先のうち閉じていない issue。
+
+```json
+{ "branches": ["feature/issue-3-login"], "waitsFor": [2] }
+```
+
+- `state` は状態の名前か、`active`（closed と merged 以外）か、`all`。
+- `q` はタイトルの一部。大文字と小文字を区別しない。
+- `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
+- `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
+- `counts` は、`state` 以外の条件に合う item の状態ごとの件数。0 件の状態は省く。
 
 proposal の応答:
 
@@ -591,7 +604,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | パス | 画面 |
 |---|---|
 | `/` | 進行中の issue と proposal |
-| `/issues`、`/proposals` | 一覧。見出しのクリックでソート |
+| `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff |
 | `/13/conflicts` | コンフリクトの解決 |
