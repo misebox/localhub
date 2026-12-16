@@ -162,10 +162,9 @@ issue と proposal の本文、コメント、返信に付けられる。短い�
 | ❗ What?! | `what` | 驚いた。思っていたのと違う |
 | ✅ Done | `done` | やった。確認してほしい |
 
-- 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、もう一度選ぶと外れる。ほかの場所を押すか Esc で閉じる。
+- 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、同じものをもう一度選ぶと外れる。ほかの場所を押すか Esc で閉じる。
 - 付いたものは、絵文字と付けた人の名前を並べて表示する。文字はホバーしたときに出す。
-- 同じ人が同じものに付けられるのは、1 種類につき 1 つ。付けた人だけが外せる。
-- `ok` と `not-sure` は、片方を付けるともう片方が外れる。ほかは同時に付けられる。
+- 1 つの本文やコメントに付けられるのは、1 人 1 つ。別のものを選ぶと入れ替わる。付けた人だけが外せる。
 - 判定、resolve、未解決の数、Last updated は変えない。
 - 削除したものには付けられない。
 
@@ -457,8 +456,8 @@ CREATE TABLE reactions (
   author TEXT NOT NULL,
   created_at TEXT NOT NULL
 ) STRICT;
-CREATE UNIQUE INDEX reactions_item ON reactions (item_id, kind, author_kind, author) WHERE comment_id IS NULL;
-CREATE UNIQUE INDEX reactions_comment ON reactions (comment_id, kind, author_kind, author) WHERE comment_id IS NOT NULL;
+CREATE UNIQUE INDEX reactions_item ON reactions (item_id, author_kind, author) WHERE comment_id IS NULL;
+CREATE UNIQUE INDEX reactions_comment ON reactions (comment_id, author_kind, author) WHERE comment_id IS NOT NULL;
 CREATE INDEX reactions_item_id ON reactions (item_id);
 
 CREATE TABLE attachments (
@@ -532,7 +531,7 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
-| `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。付いていても成功する |
+| `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。自分の前のリアクションと入れ替わる |
 | `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分のリアクションを外す |
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
 | `GET /api/attachments/5/preview` | `{ "sourceHtml": "…", "bodyHtml": null }`。コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |

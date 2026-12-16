@@ -1,4 +1,4 @@
-import type { Author, ItemEvent, ReactionKind } from "../src/api/types.ts";
+import type { Author, ItemEvent } from "../src/api/types.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
 import {
   createItems,
@@ -27,12 +27,6 @@ class RequestError extends Error {
 }
 
 type Body = Record<string, unknown>;
-
-/** What a new reaction takes the place of. */
-const REPLACED: Partial<Record<ReactionKind, ReactionKind[]>> = {
-  ok: ["not_sure"],
-  not_sure: ["ok"],
-};
 
 /** The API of docs/design.md over data in memory. */
 export function createMockApi({ requireResolved = false } = {}): (
@@ -247,9 +241,8 @@ export function createMockApi({ requireResolved = false } = {}): (
     const kind = REACTIONS.find((reaction) => reaction.kind === name)?.kind;
     if (!kind) throw new RequestError(400, "invalid_request", `There is no reaction ${name}`);
     const target = comment?.number ?? null;
-    const removed = [kind, ...(isOn ? (REPLACED[kind] ?? []) : [])];
     item.reactions = item.reactions.filter(
-      (r) => r.comment !== target || !isUser(r.author) || !removed.includes(r.kind),
+      (r) => r.comment !== target || !isUser(r.author) || (!isOn && r.kind !== kind),
     );
     if (isOn) item.reactions.push({ comment: target, kind, author: USER });
     return changed(item);
