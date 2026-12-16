@@ -278,6 +278,9 @@ tbody a:not(.row-link) {
   position: relative;
   z-index: 1;
 }
+.next-step {
+  font-weight: 560;
+}
 .item-links {
   display: inline-flex;
   flex-wrap: wrap;
@@ -833,7 +836,53 @@ tbody a:not(.row-link) {
   align-items: center;
   gap: 4px 12px;
   padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--page);
   cursor: pointer;
+}
+/* Under the top bar, so the name stays while its changes scroll. */
+.diff-file[open] > summary {
+  position: sticky;
+  top: 57px;
+  z-index: 3;
+  border-radius: 10px 10px 0 0;
+}
+.diff-file .actions {
+  gap: 4px 16px;
+}
+.viewed-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.viewed-button::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+}
+.viewed-button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.viewed-button[aria-pressed="true"]::before {
+  border-color: transparent;
+  border-radius: 0;
+  background: var(--open);
+  mask: var(--g-check) center / 16px no-repeat border-box;
+}
+.file-notes {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.file-notes .thread:last-child {
+  margin-bottom: 0;
 }
 .diff-file[open] > summary {
   border-bottom: 1px solid var(--rule);
@@ -1089,22 +1138,62 @@ tbody a:not(.row-link) {
 .composer-bar > :first-of-type {
   margin-right: auto;
 }
-.comment-nav {
+.floating-bar {
   position: fixed;
   right: 24px;
   bottom: 20px;
   z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 6px;
   border: 1px solid var(--edge);
   border-radius: 12px;
   background: var(--page);
   box-shadow: 0 4px 16px rgb(22 26 43 / 14%);
+}
+.comment-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+/* Stays in sight at the bottom of the window while the diff scrolls. */
+.review-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 24px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: 0 4px 16px rgb(22 26 43 / 14%);
+  font-size: 14px;
+}
+.review-bar:not(:has(*)) {
+  display: none;
+}
+.review-bar p {
+  margin: 0;
+}
+.review-bar .panel {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.review-bar .panel-buttons {
+  order: 1;
+  margin: 0;
 }
 
 @media (max-width: 900px) {
@@ -1148,5 +1237,13 @@ tbody a:not(.row-link) {
   }
   .branch code {
     white-space: nowrap;
+  }
+  /* The Conversation tab says why a button is off. */
+  .review-bar .panel > .muted {
+    display: none;
+  }
+  .review-bar .panel-buttons {
+    flex: 1;
+    flex-wrap: nowrap;
   }
 }

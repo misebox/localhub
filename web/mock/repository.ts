@@ -103,6 +103,7 @@ export class Repository {
       .map((path) => ({
         ...diffFile(path, path, from.get(path) ?? "", ""),
         change: "deleted" as const,
+        blob: null,
       }));
     return [...files, ...deleted].toSorted((x, y) => x.path.localeCompare(y.path, "en"));
   }
@@ -264,6 +265,7 @@ function diffFile(oldPath: string | null, path: string, before: string, after: s
     path,
     oldPath: isRenamed ? oldPath : null,
     change: oldPath === null ? "added" : isRenamed ? "renamed" : "modified",
+    blob: fakeHash(after),
     isBinary: isBinaryFile,
     addedCount: count("added"),
     removedCount: count("removed"),

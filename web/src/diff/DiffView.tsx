@@ -1,8 +1,9 @@
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { DiffLine, FileDiff } from "../api/types.ts";
 import { formatCount } from "../format.ts";
 import { blobHref } from "../paths.ts";
+import type { ViewedFiles } from "./createViewedFiles.ts";
 
 export interface LinePlace {
   path: string;
@@ -17,24 +18,32 @@ interface DiffViewProps {
   onPickLine?: ((place: LinePlace) => void) | undefined;
   /** Table rows under a line of the new file. */
   below?: ((place: LinePlace) => JSX.Element) | undefined;
+  /** What stands between a file's name and its changes. */
+  top?: ((path: string) => JSX.Element) | undefined;
+  /** Adds a button that marks a file as viewed and folds it. */
+  viewed?: ViewedFiles | undefined;
 }
 
 export function DiffView(props: DiffViewProps) {
   const sum = (key: "addedCount" | "removedCount") =>
     props.files.reduce((total, file) => total + file[key], 0);
+  const viewedCount = () => props.files.filter((file) => props.viewed?.has(file)).length;
   return (
     <div class="diff">
       <div class="diff-summary">
         <p>
           {formatCount(props.files.length, "file")} changed{" "}
           <ChangeCounts added={sum("addedCount")} removed={sum("removedCount")} />
+          <Show when={viewedCount() > 0}>
+            <span class="muted">, {viewedCount()} viewed</span>
+          </Show>
         </p>
         <Show when={props.files.length > 1}>
           <ul>
             <For each={props.files}>
               {(file) => (
                 <li>
-                  <a href={`#${fileId(file)}`}>{file.path}</a>{" "}
+                  <a href={`#${encodeURIComponent(fileId(file))}`}>{file.path}</a>{" "}
                   <ChangeCounts added={file.addedCount} removed={file.removedCount} />
                 </li>
               )}
@@ -49,6 +58,8 @@ export function DiffView(props: DiffViewProps) {
             commit={props.commit}
             onPickLine={props.onPickLine}
             below={props.below}
+            top={props.top}
+            viewed={props.viewed}
           />
         )}
       </For>
@@ -59,8 +70,22 @@ export function DiffView(props: DiffViewProps) {
 type FileViewProps = Omit<DiffViewProps, "files"> & { file: FileDiff };
 
 function FileView(props: FileViewProps) {
+  const isViewed = () => props.viewed?.has(props.file) ?? false;
+  const [isOpen, setIsOpen] = createSignal(() => !isViewed());
+
+  function followToggle(details: HTMLDetailsElement): void {
+    setIsOpen(details.open);
+    // Its name may have been stuck to the top of the window, far below its place.
+    if (!details.open) details.scrollIntoView({ block: "nearest" });
+  }
+
   return (
-    <details class="diff-file" id={fileId(props.file)} open>
+    <details
+      class="diff-file"
+      id={fileId(props.file)}
+      open={isOpen()}
+      onToggle={(event) => followToggle(event.currentTarget)}
+    >
       <summary>
         <span class="diff-path">
           <Show when={props.file.oldPath}>{(oldPath) => <>{oldPath()} → </>}</Show>
@@ -70,14 +95,25 @@ function FileView(props: FileViewProps) {
           <span class="tag">{props.file.change}</span>
         </Show>
         <ChangeCounts added={props.file.addedCount} removed={props.file.removedCount} />
-        <Show when={props.file.change !== "deleted" && props.commit}>
-          {(commit) => (
-            <a class="push-end" href={blobHref(commit(), props.file.path)}>
-              View file
-            </a>
-          )}
-        </Show>
+        <span class="actions">
+          <Show when={props.file.change !== "deleted" && props.commit}>
+            {(commit) => <a href={blobHref(commit(), props.file.path)}>View file</a>}
+          </Show>
+          <Show when={props.viewed}>
+            {(viewed) => (
+              <button
+                type="button"
+                class="viewed-button"
+                aria-pressed={isViewed() ? "true" : "false"}
+                onClick={() => viewed().set(props.file, !isViewed())}
+              >
+                Viewed
+              </button>
+            )}
+          </Show>
+        </span>
       </summary>
+      {props.top?.(props.file.path)}
       <Show when={props.file.isBinary}>
         <p class="muted">A binary file</p>
       </Show>
@@ -149,5 +185,5 @@ function ChangeCounts(props: { added: number; removed: number }) {
 }
 
 function fileId(file: FileDiff): string {
-  return `file-${encodeURIComponent(file.path)}`;
+  return `file-${file.path}`;
 }

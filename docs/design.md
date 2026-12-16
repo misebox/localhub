@@ -669,6 +669,7 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
   "path": "src/settings.ts",
   "oldPath": "src/config.ts",
   "change": "renamed",
+  "blob": "e69de2…",
   "isBinary": false,
   "addedCount": 1,
   "removedCount": 1,
@@ -685,6 +686,7 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
 ```
 
 - `change` は `added`、`modified`、`deleted`、`renamed`。`oldPath` は `renamed` のときだけ。
+- `blob` は変更後のファイルの git のハッシュ。`deleted` では `null`。
 - `html` は、トークンを `<span class="hl-keyword">` のように囲む。種類は `keyword`、`string`、`number`、`comment`。
 
 コンフリクトの応答:
@@ -726,7 +728,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 | パス | 画面 |
 |---|---|
-| `/` | 進行中の issue と proposal |
+| `/` | 進行中の issue と proposal。proposal には次にすることを出す |
 | `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
@@ -743,8 +745,23 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
 - resolve 済みのスレッドは折りたたみ、番号と本文の先頭を出す。移動先になると開く。
 - proposal のページは Conversation、Commits、Files のタブを持つ。コンフリクトがあれば Conflicts も出す。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
+- `/` の Next は、上から順に最初に当てはまるものを出す。押すとその作業の画面を開く。
+
+| 条件 | Next |
+|---|---|
+| open で、変更を依頼した | Waiting for changes（リンクなし） |
+| open で、コンフリクトがある | Resolve conflicts |
+| 未解決のコメントがある | Resolve 2 comments |
+| draft | Finish the draft |
+| approve 済み | Merge |
+| それ以外 | Review |
+
+- `/13#unresolved` は最初の未解決のコメントを開く。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
-- Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。diff の下でも判定とマージができる。
+- Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
+- Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
+- Files の画面の下に、Prev / Next と、判定とマージのボタンを固定する。スクロール中も、見ているファイルの名前を上に固定する。
+- Files の Viewed を押すとファイルをたたむ。印は `blob` と一緒にブラウザの `localStorage` に保存し、`blob` が変わると外れる。
 - 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。
 

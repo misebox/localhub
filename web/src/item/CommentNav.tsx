@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { formatCount } from "../format.ts";
 import { Button } from "../ui";
 import { findThread, isUnresolved, stepThread, type Thread } from "./timeline.ts";
 
@@ -18,19 +18,17 @@ export function CommentNav(props: CommentNavProps) {
   }
 
   return (
-    <Show when={props.threads.length > 1}>
-      <nav class="comment-nav" aria-label="Comments">
-        <Button size="sm" onClick={() => move(-1)}>
-          Prev
-        </Button>
-        <span>
-          {position() > 0 ? `${position()} / ` : ""}
-          {props.threads.length} comments, {unresolved()} unresolved
-        </span>
-        <Button size="sm" onClick={() => move(1)}>
-          Next
-        </Button>
-      </nav>
-    </Show>
+    <nav class="comment-nav" aria-label="Comments">
+      <Button size="sm" onClick={() => move(-1)}>
+        Prev
+      </Button>
+      <span>
+        {position() > 0 ? `${position()} / ` : ""}
+        {formatCount(props.threads.length, "comment")}, {unresolved()} unresolved
+      </span>
+      <Button size="sm" onClick={() => move(1)}>
+        Next
+      </Button>
+    </nav>
   );
 }

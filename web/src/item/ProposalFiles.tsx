@@ -2,58 +2,36 @@ import { useLocation, useNavigate } from "@solidjs/router";
 import { createMemo, createProjection, createSignal, For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { Proposal, ProposalDiff } from "../api/types.ts";
+import { createViewedFiles } from "../diff/createViewedFiles.ts";
 import { DiffView, type LinePlace } from "../diff/DiffView.tsx";
 import { Select, Skeleton, type SelectOption } from "../ui";
+import { CommentNav } from "./CommentNav.tsx";
 import { Composer } from "./Composer.tsx";
+import { createCommentTarget } from "./createCommentTarget.ts";
 import { useItem } from "./ItemContext.ts";
 import { ProposalPanel } from "./ProposalPanel.tsx";
 import { ThreadView } from "./ThreadView.tsx";
-import { listThreads } from "./timeline.ts";
+import { lineKey, placeThreads } from "./threadPlaces.ts";
+import { listThreads, type Thread } from "./timeline.ts";
 
-/** The changes of a proposal. Those of the newest commit take comments. */
+/** The changes of a proposal, and the bar to review them. Those of the newest commit take comments. */
 export function ProposalFiles(props: { proposal: Proposal }) {
-  return (
-    <Show
-      when={props.proposal.headCommit !== null}
-      fallback={<p class="muted">There are no commits yet.</p>}
-    >
-      <ProposalChanges proposal={props.proposal} />
-      <ProposalPanel proposal={props.proposal} />
-    </Show>
-  );
-}
-
-function ProposalChanges(props: { proposal: Proposal }) {
-  const session = useItem();
   const location = useLocation();
   const navigate = useNavigate();
-  const [writingAt, setWritingAt] = createSignal<LinePlace | null>(null);
 
   const range = createMemo(() => {
     const params = new URLSearchParams(location.search);
     return { from: params.get("from") ?? "", to: params.get("to") ?? "" };
   });
-  const show = (change: Partial<CommitRange>) => {
-    setWritingAt(null);
+  const show = (change: Partial<CommitRange>) =>
     navigate(`${location.pathname}?${toSearch({ ...range(), ...change })}`, { scroll: false });
-  };
-  const diff = createRemote<ProposalDiff>(
-    () => `/api/proposals/${props.proposal.id}/diff?${toSearch(range())}`,
-  );
-  const takesComments = () => !props.proposal.isDeleted && diff().to === props.proposal.headCommit;
-
-  const threads = createMemo(() => listThreads(props.proposal));
-  const threadsAt = ({ path, line }: LinePlace) =>
-    diff().to === props.proposal.headCommit
-      ? threads().filter(
-          ({ root }) => root.position?.currentPath === path && root.position.currentLine === line,
-        )
-      : [];
-  const isWritingAt = ({ path, line }: LinePlace) =>
-    writingAt()?.path === path && writingAt()?.line === line;
+  const path = () => `/api/proposals/${props.proposal.id}/diff?${toSearch(range())}`;
 
   return (
-    <>
+    <Show
+      when={props.proposal.headCommit !== null}
+      fallback={<p class="muted">There are no commits yet.</p>}
+    >
       <div class="filters">
         <CommitSelect
           label="From"
@@ -71,24 +49,67 @@ function ProposalChanges(props: { proposal: Proposal }) {
         />
       </div>
       <Loading fallback={<Skeleton height="16rem" />}>
-        <DiffView
-          files={diff().files}
-          commit={diff().to}
-          onPickLine={takesComments() ? setWritingAt : undefined}
-          below={(place) => (
-            <Show when={threadsAt(place).length > 0 || isWritingAt(place)}>
+        <ProposalChanges proposal={props.proposal} path={path()} />
+      </Loading>
+    </Show>
+  );
+}
+
+function ProposalChanges(props: { proposal: Proposal; path: string }) {
+  const session = useItem();
+  const diff = createRemote<ProposalDiff>(() => props.path);
+  const viewed = createViewedFiles(() => `${session.repository.name}:${props.proposal.id}`);
+  const [writingAt, setWritingAt] = createSignal<LinePlace | null>(() => {
+    void props.path;
+    return null;
+  });
+
+  const isNewest = () => diff().to === props.proposal.headCommit;
+  const places = createMemo(() =>
+    placeThreads(listThreads(props.proposal), isNewest() ? diff().files : []),
+  );
+  const { target, goTo, goToNextUnresolved } = createCommentTarget(() => places().shown);
+  const isWritingAt = ({ path, line }: LinePlace) =>
+    writingAt()?.path === path && writingAt()?.line === line;
+
+  function Threads(own: { threads: readonly Thread[]; showsCode: boolean }) {
+    return (
+      <For each={own.threads} keyed={(thread) => thread.root.number}>
+        {(thread) => (
+          <ThreadView
+            thread={thread()}
+            target={target()}
+            showsCode={own.showsCode}
+            onResolved={() => goToNextUnresolved(thread().root.number)}
+          />
+        )}
+      </For>
+    );
+  }
+
+  return (
+    <>
+      <DiffView
+        files={diff().files}
+        commit={diff().to}
+        viewed={viewed}
+        onPickLine={!props.proposal.isDeleted && isNewest() ? setWritingAt : undefined}
+        top={(path) => (
+          <Show when={places().onFile.get(path)}>
+            {(threads) => (
+              <div class="file-notes">
+                <Threads threads={threads()} showsCode />
+              </div>
+            )}
+          </Show>
+        )}
+        below={(place) => {
+          const threads = () => places().onLine.get(lineKey(place.path, place.line)) ?? [];
+          return (
+            <Show when={threads().length > 0 || isWritingAt(place)}>
               <tr class="line-notes">
                 <td colspan="3">
-                  <For each={threadsAt(place)} keyed={(thread) => thread.root.number}>
-                    {(thread) => (
-                      <ThreadView
-                        thread={thread()}
-                        target={null}
-                        showsCode={false}
-                        onResolved={() => {}}
-                      />
-                    )}
-                  </For>
+                  <Threads threads={threads()} showsCode={false} />
                   <Show when={isWritingAt(place)}>
                     <Composer
                       label={`Comment on ${place.path}:${place.line}`}
@@ -106,9 +127,22 @@ function ProposalChanges(props: { proposal: Proposal }) {
                 </td>
               </tr>
             </Show>
+          );
+        }}
+      />
+      <div class="review-bar">
+        <Show when={places().shown.length > 0}>
+          <CommentNav threads={places().shown} target={target()} onMove={goTo} />
+        </Show>
+        <Show when={places().unresolvedElsewhere[0]}>
+          {(first) => (
+            <a href={`/${props.proposal.id}#${first().root.number}`}>
+              {places().unresolvedElsewhere.length} unresolved in Conversation
+            </a>
           )}
-        />
-      </Loading>
+        </Show>
+        <ProposalPanel proposal={props.proposal} isCompact />
+      </div>
     </>
   );
 }

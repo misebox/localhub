@@ -202,6 +202,8 @@ export interface FileDiff {
   /** The name before, if the file was renamed. */
   oldPath: string | null;
   change: "added" | "modified" | "deleted" | "renamed";
+  /** The git hash of the file after the change; null if it was deleted. */
+  blob: string | null;
   isBinary: boolean;
   addedCount: number;
   removedCount: number;

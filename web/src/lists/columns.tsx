@@ -4,6 +4,7 @@ import { BranchLink } from "../components/BranchLink.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
 import type { Column } from "../ui";
+import { nextStep } from "./nextStep.ts";
 
 type Summary = IssueSummary | ProposalSummary;
 
@@ -38,6 +39,19 @@ function ItemLinks(props: { ids: readonly number[] }) {
   );
 }
 
+function Next(props: { item: ProposalSummary }) {
+  const step = () => nextStep(props.item);
+  return (
+    <Show when={step().href} fallback={<span class="muted">{step().label}</span>}>
+      {(href) => (
+        <a class="next-step" href={href()}>
+          {step().label}
+        </a>
+      )}
+    </Show>
+  );
+}
+
 export const ISSUE_COLUMNS: readonly Column<IssueSummary>[] = [
   idColumn,
   {
@@ -65,6 +79,33 @@ export const ISSUE_COLUMNS: readonly Column<IssueSummary>[] = [
       </span>
     ),
   },
+  updatedColumn,
+];
+
+const issuesColumn: Column<ProposalSummary> = {
+  key: "issues",
+  header: "Issues",
+  render: (_, proposal) => <ItemLinks ids={proposal.issues} />,
+};
+
+/** Those of the overview, which only has active proposals. */
+export const ACTIVE_PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
+  idColumn,
+  {
+    key: "title",
+    header: "Title",
+    render: (_, proposal) => (
+      <>
+        <TitleLink item={proposal} />
+        <Show when={proposal.state === "draft"}>
+          {" "}
+          <StateLabel state="draft" />
+        </Show>
+      </>
+    ),
+  },
+  { key: "next", header: "Next", nowrap: true, render: (_, proposal) => <Next item={proposal} /> },
+  issuesColumn,
   updatedColumn,
 ];
 
@@ -105,10 +146,6 @@ export const PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
       </Show>
     ),
   },
-  {
-    key: "issues",
-    header: "Issues",
-    render: (_, proposal) => <ItemLinks ids={proposal.issues} />,
-  },
+  issuesColumn,
   updatedColumn,
 ];

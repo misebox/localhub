@@ -1,7 +1,7 @@
 import { createMemo, Loading, Show } from "solid-js";
 import type { IssueSummary, ProposalSummary } from "../api/types.ts";
 import { PageTitle } from "../components/PageTitle.tsx";
-import { ISSUE_COLUMNS, PROPOSAL_COLUMNS } from "../lists/columns.tsx";
+import { ACTIVE_PROPOSAL_COLUMNS, ISSUE_COLUMNS } from "../lists/columns.tsx";
 import { createItemList } from "../lists/createItemList.ts";
 import { LISTS, type ListQuery } from "../lists/listQuery.ts";
 import { Skeleton, Table, type Column } from "../ui";
@@ -16,7 +16,7 @@ export function OverviewPage() {
   return (
     <>
       <PageTitle text="Overview" />
-      <ActiveItems kind="proposal" title="Proposals" columns={PROPOSAL_COLUMNS} />
+      <ActiveItems kind="proposal" title="Proposals" columns={ACTIVE_PROPOSAL_COLUMNS} />
       <ActiveItems kind="issue" title="Issues" columns={ISSUE_COLUMNS} />
     </>
   );

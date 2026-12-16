@@ -6,13 +6,20 @@ import { ErrorText } from "../components/ErrorText.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { formatCount } from "../format.ts";
 import { Alert, Button } from "../ui";
+import { FIRST_UNRESOLVED } from "./createCommentTarget.ts";
 import { createTask } from "./createTask.ts";
 import { useItem } from "./ItemContext.ts";
 import { MergeDialog } from "./MergeDialog.tsx";
 import { countUnresolved, listApproveProblems, listMergeProblems } from "./proposal.ts";
 
+interface ProposalPanelProps {
+  proposal: Proposal;
+  /** Only what the buttons need, in one line. */
+  isCompact?: boolean;
+}
+
 /** How far the proposal is from a merge, and the buttons to get there. */
-export function ProposalPanel(props: { proposal: Proposal }) {
+export function ProposalPanel(props: ProposalPanelProps) {
   const [keptBranchReason, setKeptBranchReason] = createSignal<string | null>(null);
   return (
     <Show when={!props.proposal.isDeleted}>
@@ -20,7 +27,11 @@ export function ProposalPanel(props: { proposal: Proposal }) {
         <DraftPanel proposal={props.proposal} />
       </Show>
       <Show when={props.proposal.state === "open"}>
-        <OpenPanel proposal={props.proposal} onMerged={setKeptBranchReason} />
+        <OpenPanel
+          proposal={props.proposal}
+          isCompact={props.isCompact ?? false}
+          onMerged={setKeptBranchReason}
+        />
       </Show>
       <Show when={props.proposal.mergeCommit}>
         {(hash) => (
@@ -64,6 +75,7 @@ function DraftPanel(props: { proposal: Proposal }) {
 
 interface OpenPanelProps {
   proposal: Proposal;
+  isCompact: boolean;
   onMerged: (keptBranchReason: string | null) => void;
 }
 
@@ -74,6 +86,7 @@ function OpenPanel(props: OpenPanelProps) {
   const approveProblems = () => listApproveProblems(props.proposal);
   const mergeProblems = () => listMergeProblems(props.proposal);
   const unresolved = () => countUnresolved(props.proposal);
+  const buttonSize = () => (props.isCompact ? "sm" : "md");
 
   const judge = (verdict: Verdict) =>
     void judgement.run(async () => {
@@ -84,27 +97,34 @@ function OpenPanel(props: OpenPanelProps) {
 
   return (
     <section class="panel">
-      <ul class="checks">
-        <li>
-          <Show when={props.proposal.verdict} fallback="No verdict for the newest commit">
-            {(verdict) => <StateLabel state={verdict()} />}
+      <Show when={!props.isCompact} fallback={<CompactChecks proposal={props.proposal} />}>
+        <ul class="checks">
+          <li>
+            <Show when={props.proposal.verdict} fallback="No verdict for the newest commit">
+              {(verdict) => <StateLabel state={verdict()} />}
+            </Show>
+          </li>
+          <li>
+            <MergeabilityText proposal={props.proposal} />
+          </li>
+          <Show when={unresolved() > 0}>
+            <li>
+              <a href={`/${props.proposal.id}${FIRST_UNRESOLVED}`}>
+                {formatCount(unresolved(), "unresolved comment")}
+              </a>
+            </li>
           </Show>
-        </li>
-        <li>
-          <MergeabilityText proposal={props.proposal} />
-        </li>
-        <Show when={unresolved() > 0}>
-          <li>{formatCount(unresolved(), "unresolved comment")}</li>
+        </ul>
+        <Show when={props.proposal.mergeability.status === "conflicting"}>
+          <p>
+            <a href={`/${props.proposal.id}/conflicts`}>Resolve conflicts</a>
+          </p>
         </Show>
-      </ul>
-      <Show when={props.proposal.mergeability.status === "conflicting"}>
-        <p>
-          <a href={`/${props.proposal.id}/conflicts`}>Resolve conflicts</a>
-        </p>
       </Show>
       <ErrorText message={judgement.error()} />
       <div class="panel-buttons">
         <Button
+          size={buttonSize()}
           disabled={approveProblems().length > 0 || props.proposal.verdict === "approved"}
           loading={judgement.isBusy()}
           onClick={() => judge("approved")}
@@ -112,6 +132,7 @@ function OpenPanel(props: OpenPanelProps) {
           Approve
         </Button>
         <Button
+          size={buttonSize()}
           disabled={props.proposal.verdict === "changes_requested"}
           loading={judgement.isBusy()}
           onClick={() => judge("changes_requested")}
@@ -120,13 +141,16 @@ function OpenPanel(props: OpenPanelProps) {
         </Button>
         <Button
           variant="primary"
+          size={buttonSize()}
           disabled={mergeProblems().length > 0}
           onClick={() => setIsMerging(true)}
         >
           Merge
         </Button>
       </div>
-      <Problems title="Cannot approve yet:" problems={approveProblems()} />
+      <Show when={!props.isCompact}>
+        <Problems title="Cannot approve yet:" problems={approveProblems()} />
+      </Show>
       <Problems title="Cannot merge yet:" problems={mergeProblems()} />
       <MergeDialog
         open={isMerging()}
@@ -136,6 +160,10 @@ function OpenPanel(props: OpenPanelProps) {
       />
     </section>
   );
+}
+
+function CompactChecks(props: { proposal: Proposal }) {
+  return <Show when={props.proposal.verdict}>{(verdict) => <StateLabel state={verdict()} />}</Show>;
 }
 
 function MergeabilityText(props: { proposal: Proposal }) {
