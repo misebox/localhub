@@ -125,7 +125,11 @@ To read issues and reviews in a browser, run in a terminal of its own:
 - The lists take their filters and page from the query, so a URL keeps
   them: `/issues?status=open|blocked|closed|all&q=<title text>`,
   `/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=3`,
-  and on both `sort=newest|oldest`, `page=2`, `per_page=50`.
+  and on both `sort=<column>&dir=asc|desc`, `page=2`, `per_page=50`.
+  The columns are `id`, `title`, `status`, `branch`, `created` and
+  `updated` for issues, and `id`, `issue`, `state`, `verdict`,
+  `findings`, `files` and `updated` for reviews. A click on a column's
+  heading sorts by it.
 - Only this machine can connect (127.0.0.1). The URL lh serve prints
   passes a random token once and the browser keeps it in a cookie;
   without it the pages show nothing, so other users of the machine cannot

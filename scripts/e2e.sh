@@ -360,9 +360,10 @@ has "Add login page"
 get "/issues?status=all&q=no+such+title"
 has "None."
 has "Page 1 of 1 &middot; 0 issues"
-get "/issues?status=all&per_page=1&page=2&sort=oldest"
+get "/issues?status=all&per_page=1&page=2&sort=updated&dir=asc"
 has "Page 2 of"
-has 'href="/issues?status=all&amp;sort=oldest&amp;per_page=1">&larr; Previous</a>'
+has 'href="/issues?status=all&amp;sort=updated&amp;dir=asc&amp;per_page=1">&larr; Previous</a>'
+has '<th aria-sort="ascending"><a href="/issues?status=all&amp;sort=updated&amp;dir=desc&amp;per_page=1">Last updated</a></th>'
 get "/reviews?state=all&verdict=none&issue=1"
 has 'href="/reviews/1"'
 get "/reviews?state=done"
@@ -798,9 +799,11 @@ has "approving with 1 unresolved finding"
 get /reviews/6
 has "Unresolved from earlier reviews"
 has 'action="/reviews/5/resolve"'
+has '<div id="c5-human.1" class="finding'
+has '<nav class="walk"'
 post /reviews/5/resolve "csrf=$csrf&finding=human.1&in=006&do=resolve"
 has "HTTP/1.1 303"
-has "location: /reviews/006"
+has "location: /reviews/006#c5-human.1"
 contains .localhub/reviews/active/005/resolved "human.1"
 get /reviews/6
 lacks "Unresolved from earlier reviews"

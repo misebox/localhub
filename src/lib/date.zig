@@ -14,6 +14,13 @@ pub fn timestamp(allocator: std.mem.Allocator, io: Io) [19]u8 {
     return formatTime(now + utcOffset(allocator, io, now));
 }
 
+/// A time, in seconds since the epoch, as local "YYYY-MM-DD HH:MM".
+pub fn minute(allocator: std.mem.Allocator, io: Io, secs: i64) [16]u8 {
+    var buf = formatTime(secs + utcOffset(allocator, io, secs))[0..16].*;
+    buf[10] = ' ';
+    return buf;
+}
+
 fn formatTime(local_secs: i64) [19]u8 {
     const secs: u64 = @intCast(@max(local_secs, 0));
     const day_secs = (std.time.epoch.EpochSeconds{ .secs = secs }).getDaySeconds();

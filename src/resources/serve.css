@@ -131,6 +131,11 @@ form.filters input[type=search] { min-width: 220px; }
 nav.pager { display: flex; gap: 18px; align-items: center; justify-content: center; margin: 20px 0; color: var(--muted); font-size: 14px; }
 table.list { border-collapse: collapse; width: 100%; }
 table.list th { font-size: 13px; color: var(--muted); font-weight: 500; text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+table.list th { white-space: nowrap; }
+table.list th a { color: inherit; }
+table.list th a:hover, th[aria-sort] a { color: var(--ink); }
+th[aria-sort=ascending] a::after { content: " \2191"; }
+th[aria-sort=descending] a::after { content: " \2193"; }
 table.list td { padding: 12px; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
 table.list th:last-child, tr.r td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 /* The number's link covers its row; other links stay above it. */
@@ -142,7 +147,7 @@ tr.r td:first-child a:focus-visible { outline: none; }
 tr.r td:first-child a:focus-visible::after { outline: 2px solid var(--signal); outline-offset: -2px; }
 tr.r td:not(:first-child) a { position: relative; z-index: 1; }
 tr.r td:nth-child(2) > a { color: var(--ink); font-weight: 560; }
-tr.r td:last-child { color: var(--muted); }
+tr.r td:last-child { color: var(--muted); white-space: nowrap; }
 tr.r:hover { background: var(--soft); }
 
 /* Panels */
@@ -201,6 +206,11 @@ tr:hover .addc, .addc:focus-visible { visibility: visible; }
 /* Findings */
 .finding { background: var(--page); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
 .finding:last-child { margin-bottom: 0; }
+/* Below the top bar and the file's name; walk_bar's script counts on 112px. */
+.finding { scroll-margin-top: 112px; }
+.finding.current { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal); }
+nav.walk { position: fixed; right: 24px; bottom: 20px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 6px; background: var(--page); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 4px 16px rgb(22 26 43 / 14%); font-size: 14px; font-variant-numeric: tabular-nums; }
+nav.walk span { min-width: 6em; text-align: center; color: var(--muted); }
 .finding.resolved { background: none; border-color: var(--rule); }
 .finding.resolved .text { color: var(--muted); }
 .fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

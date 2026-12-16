@@ -24,7 +24,7 @@ pub const usage =
     \\on every request and reload by themselves when it changes. Stop with Ctrl-C.
     \\
     \\Pages: /, /issues, /issues/<n>, /reviews, /reviews/<n>,
-    \\/issues?status=open|blocked|closed|all&q=<title text>&sort=newest|oldest&page=<n>,
+    \\/issues?status=open|blocked|closed|all&q=<title text>&sort=<column>&dir=asc|desc&page=<n>,
     \\/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=<n>&sort=...&page=<n>,
     \\/tree/<branch>[/<dir>] (a branch's files), /blob/<branch>/<path> (a file).
     \\
@@ -312,8 +312,11 @@ fn formAction(arena: std.mem.Allocator, path: []const u8, form: []const u8) !?Ac
             const in = queryValue(form, "in") orelse "";
             if (finding.len == 0 or in.len > 9) return null;
             for (in) |c| if (!std.ascii.isDigit(c)) return null;
-            // Back to the page the button was on.
-            const page = try std.fmt.allocPrint(arena, "/reviews/{s}", .{if (in.len > 0) in else id});
+            // Back to the page the button was on, at the finding, or at `next`.
+            const page = try std.fmt.allocPrint(arena, "/reviews/{s}{s}", .{
+                if (in.len > 0) in else id,
+                try findingAnchor(arena, id, finding, queryValue(form, "next") orelse ""),
+            });
             if (std.mem.eql(u8, verb, "reply")) {
                 const text = try formText(arena, queryValue(form, "text") orelse "") orelse return null;
                 return .{ .args = try arena.dupe([]const u8, &.{ "review", "reply", id, finding, text }), .back = page, .failed = "The reply was not added" };
@@ -338,6 +341,17 @@ fn formAction(arena: std.mem.Allocator, path: []const u8, form: []const u8) !?Ac
         };
     }
     return null;
+}
+
+/// "#" and the element id `next`, or else the one of review `id`'s
+/// `finding`: "#c1-security.2". Empty if that is not a plain id, since it
+/// goes into a header.
+fn findingAnchor(arena: std.mem.Allocator, id: []const u8, finding: []const u8, next: []const u8) ![]const u8 {
+    const anchor = if (next.len > 0) next else try std.fmt.allocPrint(arena, "c{d}-{s}", .{ try std.fmt.parseInt(u32, id, 10), finding });
+    for (anchor) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_' and c != '.') return "";
+    }
+    return std.fmt.allocPrint(arena, "#{s}", .{anchor});
 }
 
 /// A form field's value: "+" is a space, "%0D%0A" a line break. Null if
@@ -486,7 +500,11 @@ test formAction {
     try expectArgs(&.{ "review", "add", "2", "human", "ok" }, try formAction(arena, "/reviews/2/finding", "perspective=human&text=ok&at="));
     const res = try formAction(arena, "/reviews/1/resolve", "finding=security.2&in=003&do=resolve");
     try expectArgs(&.{ "review", "resolve", "1", "security.2", "--in", "003" }, res);
-    try std.testing.expectEqualStrings("/reviews/003", (res orelse return error.TestUnexpectedResult).back);
+    try std.testing.expectEqualStrings("/reviews/003#c1-security.2", (res orelse return error.TestUnexpectedResult).back);
+    const then = try formAction(arena, "/reviews/1/resolve", "finding=security.2&in=003&do=resolve&next=c3-style.1");
+    try std.testing.expectEqualStrings("/reviews/003#c3-style.1", (then orelse return error.TestUnexpectedResult).back);
+    const odd = try formAction(arena, "/reviews/1/resolve", "finding=security.2&in=003&do=resolve&next=x%0D%0Ay");
+    try std.testing.expectEqualStrings("/reviews/003", (odd orelse return error.TestUnexpectedResult).back);
     try expectArgs(&.{ "review", "unresolve", "1", "style.1" }, try formAction(arena, "/reviews/1/resolve", "finding=style.1&in=&do=unresolve"));
     try std.testing.expect(try formAction(arena, "/reviews/1/resolve", "finding=style.1&in=x&do=resolve") == null);
     try expectArgs(&.{ "review", "reply", "1", "style.1", "on purpose" }, try formAction(arena, "/reviews/1/reply", "finding=style.1&in=2&text=on+purpose"));

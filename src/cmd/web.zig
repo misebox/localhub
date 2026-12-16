@@ -14,6 +14,7 @@ const ids = @import("../lib/ids.zig");
 const issues = @import("../lib/issues.zig");
 const refs = @import("../lib/refs.zig");
 const paths = @import("../lib/paths.zig");
+const date = @import("../lib/date.zig");
 const issue_cmd = @import("issue.zig");
 const view = @import("review_view.zig");
 
@@ -342,7 +343,15 @@ const Issue = struct {
     content: []const u8,
     /// "#003, #005": dependencies that are not closed. Empty when closed.
     waiting: []const u8,
+    /// When its file or its log last changed, in seconds since the epoch.
+    updated: i64,
 };
+
+/// When `path` last changed, or 0 if it is missing.
+fn modified(io: Io, path: []const u8) i64 {
+    const st = Io.Dir.cwd().statFile(io, path, .{}) catch return 0;
+    return st.mtime.toSeconds();
+}
 
 fn loadIssues(arena: std.mem.Allocator, io: Io) ![]Issue {
     var list: std.ArrayList(Issue) = .empty;
@@ -360,13 +369,16 @@ fn loadIssues(arena: std.mem.Allocator, io: Io) ![]Issue {
             const dash = std.mem.findScalar(u8, name, '-') orelse continue;
             const content = try dir.readFileAlloc(io, name, arena, .limited(16 << 20));
             const closed = std.mem.eql(u8, dir_path, issues.closed_dir);
+            const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_path, name });
+            const log = try std.fmt.allocPrint(arena, "{s}/{s}.log", .{ history.dir, name[0..dash] });
             try list.append(arena, .{
                 .id = name[0..dash],
                 .title = issues.frontmatterField(content, "title") orelse name[dash + 1 .. name.len - 3],
                 .status = status,
-                .path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ dir_path, name }),
+                .path = path,
                 .content = content,
                 .waiting = if (closed) "" else try issue_cmd.waitingFor(arena, io, content),
+                .updated = @max(modified(io, path), modified(io, log)),
             });
         }
     }
@@ -428,10 +440,10 @@ fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void 
     try w.writeAll("</div>\n");
 
     try w.writeAll("<h2>Open and blocked issues</h2>\n");
-    try issueTable(w, site.issues, &.{ "open", "blocked" });
+    try issueTable(w, arena, io, site.issues, &.{ "open", "blocked" }, null);
     if (active > 0) {
         try w.writeAll("<h2>Active reviews</h2>\n");
-        try reviewTable(w, site, try ordered(view.Review, arena, site.reviews, "newest"), true);
+        try reviewTable(w, arena, site, try newestFirst(view.Review, arena, site.reviews), true, null);
     }
 }
 
@@ -440,11 +452,38 @@ fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void 
 const issue_statuses = [_][]const u8{ "open", "blocked", "closed", "all" };
 const review_states = [_][]const u8{ "active", "done", "merged", "all" };
 const review_verdicts = [_][]const u8{ "", "approve", "request-changes", "cancelled", "none" };
-const sorts = [_][]const u8{ "newest", "oldest" };
+
+/// A column of a list. `key` is its name in the query.
+const Column = struct {
+    key: []const u8,
+    name: []const u8,
+    /// The first click on its heading sorts the largest or latest first.
+    desc: bool = false,
+};
+
+const issue_columns = [_]Column{
+    .{ .key = "id", .name = "#", .desc = true },
+    .{ .key = "title", .name = "Title" },
+    .{ .key = "status", .name = "Status" },
+    .{ .key = "branch", .name = "Branch" },
+    .{ .key = "created", .name = "Created", .desc = true },
+    .{ .key = "updated", .name = "Last updated", .desc = true },
+};
+
+const review_columns = [_]Column{
+    .{ .key = "id", .name = "#", .desc = true },
+    .{ .key = "issue", .name = "Issue", .desc = true },
+    .{ .key = "state", .name = "State" },
+    .{ .key = "verdict", .name = "Verdict" },
+    .{ .key = "findings", .name = "Findings", .desc = true },
+    .{ .key = "files", .name = "Files", .desc = true },
+    .{ .key = "updated", .name = "Last updated", .desc = true },
+};
+
 const per_page_default = 25;
 
 /// What /issues and /reviews show, read from and written to the query:
-/// /issues?status=open&q=login&sort=oldest&page=2
+/// /issues?status=open&q=login&sort=updated&dir=desc&page=2
 /// /reviews?state=done&verdict=approve&issue=3
 pub const ListQuery = struct {
     /// "/issues" or "/reviews".
@@ -458,9 +497,19 @@ pub const ListQuery = struct {
     verdict: []const u8 = "",
     /// Reviews: the issue they belong to ("3"); "" for any.
     issue: []const u8 = "",
-    sort: []const u8 = "newest",
+    /// The key of the column it is sorted by.
+    sort: []const u8 = "id",
+    desc: bool = true,
     page: usize = 1,
     per_page: usize = per_page_default,
+
+    fn columns(self: ListQuery) []const Column {
+        return if (std.mem.eql(u8, self.path, "/reviews")) &review_columns else &issue_columns;
+    }
+
+    fn defaultOrder(self: ListQuery) bool {
+        return std.mem.eql(u8, self.sort, "id") and self.desc;
+    }
 
     /// A link to this list with `state` or `page` changed; a new state starts at page 1.
     fn writeHref(self: ListQuery, w: *Io.Writer, change: struct { state: ?[]const u8 = null, page: ?usize = null }) !void {
@@ -471,7 +520,7 @@ pub const ListQuery = struct {
             try w.print("&amp;{s}=", .{kv[0]});
             try refs.writeEncoded(w, kv[1]);
         }
-        if (!std.mem.eql(u8, self.sort, sorts[0])) try w.print("&amp;sort={s}", .{self.sort});
+        if (!self.defaultOrder()) try w.print("&amp;sort={s}&amp;dir={s}", .{ self.sort, if (self.desc) "desc" else "asc" });
         if (self.per_page != per_page_default) try w.print("&amp;per_page={d}", .{self.per_page});
         const p = if (change.state != null) 1 else change.page orelse self.page;
         if (p > 1) try w.print("&amp;page={d}", .{p});
@@ -486,10 +535,16 @@ pub fn listQuery(arena: std.mem.Allocator, path: []const u8, query: []const u8) 
         .path = path,
         .state_key = if (reviews) "state" else "status",
         .state = try choice(arena, query, if (reviews) "state" else "status", if (reviews) &review_states else &issue_statuses),
-        .sort = try choice(arena, query, "sort", &sorts),
         .page = number(try param(arena, query, "page"), 1, std.math.maxInt(u32)),
         .per_page = number(try param(arena, query, "per_page"), per_page_default, 100),
     };
+    const sort = try param(arena, query, "sort") orelse "";
+    const dir = try param(arena, query, "dir") orelse "";
+    for (lq.columns()) |c| {
+        if (!std.mem.eql(u8, c.key, sort)) continue;
+        lq.sort = c.key;
+        lq.desc = if (std.mem.eql(u8, dir, "asc")) false else std.mem.eql(u8, dir, "desc") or c.desc;
+    }
     if (reviews) {
         lq.verdict = try choice(arena, query, "verdict", &review_verdicts);
         const issue = try param(arena, query, "issue") orelse "";
@@ -575,11 +630,7 @@ fn writeFilterForm(w: *Io.Writer, lq: ListQuery) !void {
         try html.escaped(w, lq.issue);
         try w.writeAll("\">");
     }
-    try w.writeAll("<select name=\"sort\">");
-    for (sorts) |s| {
-        try w.print("<option value=\"{s}\"{s}>{s} first</option>", .{ s, if (std.mem.eql(u8, s, lq.sort)) " selected" else "", s });
-    }
-    try w.writeAll("</select>");
+    if (!lq.defaultOrder()) try w.print("<input type=\"hidden\" name=\"sort\" value=\"{s}\"><input type=\"hidden\" name=\"dir\" value=\"{s}\">", .{ lq.sort, if (lq.desc) "desc" else "asc" });
     if (lq.per_page != per_page_default) try w.print("<input type=\"hidden\" name=\"per_page\" value=\"{d}\">", .{lq.per_page});
     try w.writeAll("<button type=\"submit\">Filter</button></form>\n");
 }
@@ -620,11 +671,76 @@ fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
     return false;
 }
 
-/// `all` in the order `sort` asks for: they are kept oldest first.
-fn ordered(comptime T: type, arena: std.mem.Allocator, all: []const T, sort: []const u8) ![]const T {
-    if (std.mem.eql(u8, sort, "oldest")) return all;
+/// The table's headings. With `lq`, each sorts the list by its column; the
+/// column it is sorted by turns the order round.
+fn writeHeadings(w: *Io.Writer, columns: []const Column, lq: ?ListQuery) !void {
+    try w.writeAll("<table class=\"list\">\n<tr>");
+    for (columns) |c| {
+        const q = lq orelse {
+            try w.print("<th>{s}</th>", .{c.name});
+            continue;
+        };
+        const on = std.mem.eql(u8, q.sort, c.key);
+        try w.print("<th{s}><a href=\"", .{if (!on) "" else if (q.desc) " aria-sort=\"descending\"" else " aria-sort=\"ascending\""});
+        var to = q;
+        to.sort = c.key;
+        to.desc = if (on) !q.desc else c.desc;
+        try to.writeHref(w, .{ .page = 1 });
+        try w.print("\">{s}</a></th>", .{c.name});
+    }
+    try w.writeAll("</tr>\n");
+}
+
+/// What a column sorts by.
+const SortKey = union(enum) {
+    text: []const u8,
+    number: i64,
+
+    /// Whether `a` goes before `b`. Empty texts go last in both directions.
+    fn before(a: SortKey, b: SortKey, desc: bool) bool {
+        const order = switch (a) {
+            .number => |n| std.math.order(n, b.number),
+            .text => |t| order: {
+                if ((t.len == 0) != (b.text.len == 0)) return b.text.len == 0;
+                break :order std.ascii.orderIgnoreCase(t, b.text);
+            },
+        };
+        return order == if (desc) std.math.Order.gt else std.math.Order.lt;
+    }
+};
+
+fn issueKey(i: Issue, column: []const u8) SortKey {
+    if (std.mem.eql(u8, column, "id")) return .{ .number = idNumber(i.id) };
+    if (std.mem.eql(u8, column, "updated")) return .{ .number = i.updated };
+    if (std.mem.eql(u8, column, "title")) return .{ .text = i.title };
+    if (std.mem.eql(u8, column, "status")) return .{ .text = i.status };
+    return .{ .text = issues.frontmatterField(i.content, column) orelse "" }; // branch, created
+}
+
+fn reviewKey(r: view.Review, column: []const u8) SortKey {
+    if (std.mem.eql(u8, column, "id")) return .{ .number = idNumber(r.id) };
+    if (std.mem.eql(u8, column, "updated")) return .{ .number = r.updated };
+    if (std.mem.eql(u8, column, "issue")) return .{ .number = if (r.issues.len > 0) idNumber(r.issues[0]) else 0 };
+    if (std.mem.eql(u8, column, "findings")) return .{ .number = @intCast(r.findings.len) };
+    if (std.mem.eql(u8, column, "files")) return .{ .number = @intCast(r.files.len) };
+    return .{ .text = if (std.mem.eql(u8, column, "state")) stateWord(r) else r.verdict orelse "" };
+}
+
+/// `all`, which is oldest first, newest first.
+fn newestFirst(comptime T: type, arena: std.mem.Allocator, all: []const T) ![]T {
     const out = try arena.dupe(T, all);
     std.mem.reverse(T, out);
+    return out;
+}
+
+/// `all` as `lq` sorts it; equal ones newest first.
+fn ordered(comptime T: type, arena: std.mem.Allocator, all: []const T, lq: ListQuery, comptime key: fn (T, []const u8) SortKey) ![]const T {
+    const out = try newestFirst(T, arena, all);
+    std.mem.sort(T, out, lq, struct {
+        fn lt(q: ListQuery, a: T, b: T) bool {
+            return key(a, q.sort).before(key(b, q.sort), q.desc);
+        }
+    }.lt);
     return out;
 }
 
@@ -634,7 +750,7 @@ fn writeIssueList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !v
 
     var counts: [issue_statuses.len]usize = @splat(0);
     var shown: std.ArrayList(Issue) = .empty;
-    for (try ordered(Issue, arena, site.issues, lq.sort)) |i| {
+    for (try ordered(Issue, arena, site.issues, lq, issueKey)) |i| {
         if (lq.q.len > 0 and !containsIgnoreCase(i.title, lq.q)) continue;
         for (issue_statuses, &counts) |s, *n| {
             if (std.mem.eql(u8, s, "all") or std.mem.eql(u8, s, i.status)) n.* += 1;
@@ -643,12 +759,13 @@ fn writeIssueList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !v
     }
     try writeListBar(w, lq, &issue_statuses, &counts);
     const s = slice(lq, shown.items.len);
-    try issueTable(w, shown.items[s.start..s.end], &issue_statuses);
+    try issueTable(w, arena, site.io, shown.items[s.start..s.end], &issue_statuses, lq);
     try writePager(w, lq, s, shown.items.len, "issues");
 }
 
 /// The issues of `all` whose status is one of `statuses` ("all": any).
-fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !void {
+/// `lq`: the list it is a page of, for the headings' links.
+fn issueTable(w: *Io.Writer, arena: std.mem.Allocator, io: Io, all: []const Issue, statuses: []const []const u8, lq: ?ListQuery) !void {
     const Match = struct {
         fn f(i: Issue, ss: []const []const u8) bool {
             for (ss) |s| {
@@ -662,7 +779,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
     } else false;
     if (!any) return w.writeAll("<p class=\"muted\">None.</p>\n");
 
-    try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Title</th><th>Status</th><th>Branch</th><th>Created</th></tr>\n");
+    try writeHeadings(w, &issue_columns, lq);
     for (all) |i| {
         const shown = Match.f(i, statuses);
         if (!shown) continue;
@@ -681,7 +798,7 @@ fn issueTable(w: *Io.Writer, all: []const Issue, statuses: []const []const u8) !
         if (branch.len > 0) try html.branchLink(w, branch);
         try w.writeAll("</td><td>");
         try html.escaped(w, issues.frontmatterField(i.content, "created") orelse "");
-        try w.writeAll("</td></tr>\n");
+        try w.print("</td><td>{s}</td></tr>\n", .{&date.minute(arena, io, i.updated)});
     }
     try w.writeAll("</table>\n");
 }
@@ -829,7 +946,7 @@ fn writeReviewList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !
         null;
     var counts: [review_states.len]usize = @splat(0);
     var shown: std.ArrayList(view.Review) = .empty;
-    for (try ordered(view.Review, arena, site.reviews, lq.sort)) |r| {
+    for (try ordered(view.Review, arena, site.reviews, lq, reviewKey)) |r| {
         if (issue) |i| if (!r.has(i)) continue;
         if (lq.verdict.len > 0) {
             const v = r.verdict orelse "none";
@@ -845,17 +962,17 @@ fn writeReviewList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !
     if (s.start == s.end) {
         try w.writeAll("<p class=\"muted\">None.</p>\n");
     } else {
-        try reviewTable(w, site, shown.items[s.start..s.end], false);
+        try reviewTable(w, arena, site, shown.items[s.start..s.end], false, lq);
     }
     try writePager(w, lq, s, shown.items.len, "reviews");
 }
 
 /// `list` in its order; `active_only`: only reviews without a verdict yet.
-fn reviewTable(w: *Io.Writer, site: Site, list: []const view.Review, active_only: bool) !void {
-    try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Issue</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
+fn reviewTable(w: *Io.Writer, arena: std.mem.Allocator, site: Site, list: []const view.Review, active_only: bool, lq: ?ListQuery) !void {
+    try writeHeadings(w, &review_columns, lq);
     for (list) |r| {
         if (active_only and r.done) continue;
-        try reviewRow(w, site, r);
+        try reviewRow(w, arena, site, r);
     }
     try w.writeAll("</table>\n");
 }
@@ -864,7 +981,7 @@ fn stateWord(r: view.Review) []const u8 {
     return if (r.merged != null) "merged" else if (r.done) "done" else "active";
 }
 
-fn reviewRow(w: *Io.Writer, site: Site, r: view.Review) !void {
+fn reviewRow(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
     try w.print("<tr class=\"r s-{s}\"><td><a href=\"/reviews/{d}\">#{s}</a></td><td>", .{ r.verdict orelse stateWord(r), idNumber(r.id), r.id });
     for (r.issues, 0..) |id, n| {
         if (n > 0) try w.writeAll(", ");
@@ -879,7 +996,7 @@ fn reviewRow(w: *Io.Writer, site: Site, r: view.Review) !void {
     try html.label(w, stateWord(r));
     try w.writeAll("</td><td>");
     if (r.verdict) |v| try html.label(w, v);
-    try w.print("</td><td>{d}</td><td>{d}</td></tr>\n", .{ r.findings.len, r.files.len });
+    try w.print("</td><td>{d}</td><td>{d}</td><td>{s}</td></tr>\n", .{ r.findings.len, r.files.len, &date.minute(arena, site.io, r.updated) });
 }
 
 fn writeReviewPage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
@@ -1134,19 +1251,22 @@ test listQuery {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const lq = try listQuery(arena, "/issues", "status=closed&q=log+in%21&sort=oldest&page=3&per_page=10");
+    const lq = try listQuery(arena, "/issues", "status=closed&q=log+in%21&sort=updated&dir=asc&page=3&per_page=10");
     try std.testing.expectEqualStrings("closed", lq.state);
     try std.testing.expectEqualStrings("log in!", lq.q);
-    try std.testing.expectEqualStrings("oldest", lq.sort);
+    try std.testing.expectEqualStrings("updated", lq.sort);
+    try std.testing.expect(!lq.desc);
+    try std.testing.expect(!(try listQuery(arena, "/issues", "sort=title")).desc);
+    try std.testing.expect((try listQuery(arena, "/issues", "sort=files")).defaultOrder());
     try std.testing.expectEqual(@as(usize, 3), lq.page);
     try std.testing.expectEqual(@as(usize, 10), lq.per_page);
 
     var aw: Io.Writer.Allocating = .init(arena);
     try lq.writeHref(&aw.writer, .{ .page = 4 });
-    try std.testing.expectEqualStrings("/issues?status=closed&amp;q=log%20in%21&amp;sort=oldest&amp;per_page=10&amp;page=4", aw.written());
+    try std.testing.expectEqualStrings("/issues?status=closed&amp;q=log%20in%21&amp;sort=updated&amp;dir=asc&amp;per_page=10&amp;page=4", aw.written());
     aw.clearRetainingCapacity();
     try lq.writeHref(&aw.writer, .{ .state = "all" });
-    try std.testing.expectEqualStrings("/issues?status=all&amp;q=log%20in%21&amp;sort=oldest&amp;per_page=10", aw.written());
+    try std.testing.expectEqualStrings("/issues?status=all&amp;q=log%20in%21&amp;sort=updated&amp;dir=asc&amp;per_page=10", aw.written());
 
     // Unknown values fall back to the defaults.
     const bad = try listQuery(arena, "/reviews", "state=x&verdict=maybe&issue=3a&page=0&per_page=1000&q=x");
@@ -1156,6 +1276,22 @@ test listQuery {
     try std.testing.expectEqualStrings("", bad.q);
     try std.testing.expectEqual(@as(usize, 1), bad.page);
     try std.testing.expectEqual(@as(usize, per_page_default), bad.per_page);
+}
+
+test SortKey {
+    const text = struct {
+        fn f(s: []const u8) SortKey {
+            return .{ .text = s };
+        }
+    }.f;
+    try std.testing.expect(text("Apple").before(text("banana"), false));
+    try std.testing.expect(text("banana").before(text("Apple"), true));
+    // Empty ones go last either way.
+    try std.testing.expect(text("x").before(text(""), false) and text("x").before(text(""), true));
+    try std.testing.expect(!text("").before(text("x"), false) and !text("").before(text("x"), true));
+    try std.testing.expect(!text("").before(text(""), true));
+    const two: SortKey = .{ .number = 2 };
+    try std.testing.expect(two.before(.{ .number = 10 }, false) and !two.before(.{ .number = 10 }, true));
 }
 
 test slice {

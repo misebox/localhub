@@ -178,6 +178,8 @@ pub const Review = struct {
     /// The branch it is compared with and merged into.
     base: ?[]const u8,
     created: ?[]const u8,
+    /// When a file of it last changed, in seconds since the epoch.
+    updated: i64,
     files: []const diff.File,
     findings: []const Finding,
     places: []const Place,
@@ -284,9 +286,12 @@ pub fn load(arena: std.mem.Allocator, io: Io, review_dir: []const u8, id: []cons
     defer dir.close(io);
 
     var names: std.ArrayList([]const u8) = .empty;
+    var updated: i64 = 0;
     var iter = dir.iterate();
     while (try iter.next(io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
+        if (entry.kind != .file) continue;
+        if (dir.statFile(io, entry.name, .{})) |st| updated = @max(updated, st.mtime.toSeconds()) else |_| {}
+        if (!std.mem.endsWith(u8, entry.name, ".md")) continue;
         try names.append(arena, try arena.dupe(u8, entry.name));
     }
     std.mem.sort([]const u8, names.items, {}, lessThanString);
@@ -333,7 +338,7 @@ pub fn load(arena: std.mem.Allocator, io: Io, review_dir: []const u8, id: []cons
     for (findings.items, places) |f, *p| p.* = place(files, f);
 
     const info = try readInfo(arena, io, dir);
-    return .{ .id = id, .done = done, .verdict = verdict, .issues = info.issues, .merged = info.merged, .branch = info.branch, .head = info.head, .base = info.base, .created = info.created, .files = files, .findings = findings.items, .places = places };
+    return .{ .id = id, .done = done, .verdict = verdict, .issues = info.issues, .merged = info.merged, .branch = info.branch, .head = info.head, .base = info.base, .created = info.created, .updated = updated, .files = files, .findings = findings.items, .places = places };
 }
 
 pub const Info = struct {
@@ -762,6 +767,7 @@ pub fn writeHtml(arena: std.mem.Allocator, w: *Io.Writer, r: Review, earlier: []
     }
     try writeBody(w, r, ctx, acts);
     try w.writeAll(reply_focus_script);
+    if (r.findings.len + earlier.len > 0) try w.writeAll(walk_bar);
     if (!r.done) {
         try writeComposer(w, n, csrf, "", "Comment on the whole review");
         // The form a line's "+" button puts under that line.
@@ -789,6 +795,64 @@ fn writeComposer(w: *Io.Writer, n: u32, csrf: []const u8, at: []const u8, prompt
         \\
     , .{ prompt, prompt, n });
 }
+
+/// Prev and Next between the findings, in page order and round the ends.
+/// Resolving one sends the next unresolved one's id as `next`, and the page
+/// comes back at that one.
+const walk_bar =
+    \\<nav class="walk" aria-label="Comments"><button type="button" class="btn small" data-by="-1">Prev</button><span></span><button type="button" class="btn small" data-by="1">Next</button></nav>
+    \\<script>
+    \\(() => {
+    \\  const all = [...document.querySelectorAll(".finding")];
+    \\  const bar = document.querySelector("nav.walk");
+    \\  const count = bar.querySelector("span");
+    \\  count.textContent = all.length + (all.length === 1 ? " comment" : " comments");
+    \\  const folded = (f) => f.closest("details.file:not([open])");
+    \\  const top = (f) => (folded(f) || f).getBoundingClientRect().top;
+    \\  let current = -1;
+    \\  let stoppedAt = 0;
+    \\  const go = (i) => {
+    \\    const file = folded(all[i]);
+    \\    if (file !== null) file.open = true;
+    \\    all[i].scrollIntoView();
+    \\    all.forEach((f, k) => f.classList.toggle("current", k === i));
+    \\    history.replaceState(null, "", "#" + all[i].id);
+    \\    count.textContent = i + 1 + " of " + all.length;
+    \\    current = i;
+    \\    stoppedAt = scrollY;
+    \\  };
+    \\  bar.addEventListener("click", (e) => {
+    \\    const b = e.target.closest("button");
+    \\    if (b === null) return;
+    \\    const by = Number(b.dataset.by);
+    \\    let i = current + by;
+    \\    // Scrolled by hand since: go on from what is on the screen. A finding
+    \\    // gone to has its top at 112px (scroll-margin-top).
+    \\    if (current < 0 || Math.abs(scrollY - stoppedAt) > 2) {
+    \\      i = by > 0 ? all.findIndex((f) => top(f) > 120) : all.findLastIndex((f) => top(f) < 104);
+    \\      if (i === current) i += by;
+    \\    }
+    \\    if (i < 0 || i >= all.length) i = by > 0 ? 0 : all.length - 1;
+    \\    go(i);
+    \\  });
+    \\  document.addEventListener("submit", (e) => {
+    \\    if (!e.target.matches("form.resolve") || e.submitter?.value !== "resolve") return;
+    \\    const i = all.indexOf(e.target.closest(".finding"));
+    \\    const next = [...all.slice(i + 1), ...all.slice(0, i)].find((f) => !f.classList.contains("resolved"));
+    \\    if (next === undefined) return;
+    \\    const input = document.createElement("input");
+    \\    input.type = "hidden";
+    \\    input.name = "next";
+    \\    input.value = next.id;
+    \\    e.target.append(input);
+    \\  });
+    \\  // A reload keeps the place the reader scrolled to.
+    \\  const linked = all.findIndex((f) => "#" + f.id === location.hash);
+    \\  if (linked >= 0 && performance.getEntriesByType("navigation")[0]?.type !== "reload") go(linked);
+    \\})();
+    \\</script>
+    \\
+;
 
 /// An opened Reply form takes the typing.
 const reply_focus_script =
@@ -923,7 +987,10 @@ fn htmlLine(w: *Io.Writer, l: diff.Line, path: ?[]const u8) !void {
 /// button. One from another review names that review.
 fn htmlFinding(w: *Io.Writer, f: Finding, with_location: bool, ctx: refs.Context, acts: Actions) !void {
     const n = std.fmt.parseInt(u32, f.review, 10) catch 0;
-    try w.print("<div class=\"finding p{d}{s}\"><div class=\"fhead\"><span class=\"badge\">", .{ std.hash.Fnv1a_32.hash(f.perspective) % 6, if (f.resolved != null) " resolved" else "" });
+    // The id, "c1-security.2", is what `serve.findingAnchor` goes back to.
+    try w.print("<div id=\"c{d}-", .{n});
+    try escaped(w, f.perspective);
+    try w.print(".{d}\" class=\"finding p{d}{s}\"><div class=\"fhead\"><span class=\"badge\">", .{ f.n, std.hash.Fnv1a_32.hash(f.perspective) % 6, if (f.resolved != null) " resolved" else "" });
     try escaped(w, f.perspective);
     try w.print(".{d}</span>", .{f.n});
     if (!std.mem.eql(u8, f.review, acts.page)) try w.print(" <a href=\"/reviews/{d}\">review#{s}</a>", .{ n, f.review });
