@@ -63,6 +63,7 @@ src/
     ├── lh-issue.md
     ├── lh-status.md
     ├── lh-work.md
+    ├── serve.css       styles of the lh serve pages
     └── claude-md-section.md
 ```
 

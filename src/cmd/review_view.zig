@@ -925,11 +925,8 @@ fn htmlFinding(w: *Io.Writer, f: Finding, with_location: bool, ctx: refs.Context
     const n = std.fmt.parseInt(u32, f.review, 10) catch 0;
     try w.print("<div class=\"finding p{d}{s}\"><div class=\"fhead\"><span class=\"badge\">", .{ std.hash.Fnv1a_32.hash(f.perspective) % 6, if (f.resolved != null) " resolved" else "" });
     try escaped(w, f.perspective);
-    try w.writeAll("</span>");
-    if (!std.mem.eql(u8, f.review, acts.page)) try w.print(" <a href=\"/reviews/{d}\">review#{s}</a>", .{ n, f.review });
-    try w.writeAll(" <span class=\"fid\">");
-    try escaped(w, f.perspective);
     try w.print(".{d}</span>", .{f.n});
+    if (!std.mem.eql(u8, f.review, acts.page)) try w.print(" <a href=\"/reviews/{d}\">review#{s}</a>", .{ n, f.review });
     if (with_location and f.path != null) {
         var buf: [512]u8 = undefined;
         var fw: Io.Writer = .fixed(&buf);

@@ -431,7 +431,7 @@ fn writeHome(w: *Io.Writer, arena: std.mem.Allocator, io: Io, site: Site) !void 
     try issueTable(w, site.issues, &.{ "open", "blocked" });
     if (active > 0) {
         try w.writeAll("<h2>Active reviews</h2>\n");
-        try reviewTable(w, try ordered(view.Review, arena, site.reviews, "newest"), true);
+        try reviewTable(w, site, try ordered(view.Review, arena, site.reviews, "newest"), true);
     }
 }
 
@@ -699,7 +699,7 @@ fn writeIssuePage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, i: Issue)
     const body = issueBody(i.content, i.title);
     const ctx = site.context(site.issueBranch(i));
     const split = try history.splitComments(arena, body);
-    try w.writeAll("<div class=\"box\">\n");
+    try w.writeAll("<div class=\"box body\">\n");
     try html.markdown(w, split.head, ctx);
     try w.writeAll("</div>\n");
     const auto = try issues.splitAuto(arena, body);
@@ -845,17 +845,17 @@ fn writeReviewList(w: *Io.Writer, arena: std.mem.Allocator, _: Io, site: Site) !
     if (s.start == s.end) {
         try w.writeAll("<p class=\"muted\">None.</p>\n");
     } else {
-        try reviewTable(w, shown.items[s.start..s.end], false);
+        try reviewTable(w, site, shown.items[s.start..s.end], false);
     }
     try writePager(w, lq, s, shown.items.len, "reviews");
 }
 
 /// `list` in its order; `active_only`: only reviews without a verdict yet.
-fn reviewTable(w: *Io.Writer, list: []const view.Review, active_only: bool) !void {
+fn reviewTable(w: *Io.Writer, site: Site, list: []const view.Review, active_only: bool) !void {
     try w.writeAll("<table class=\"list\">\n<tr><th>#</th><th>Issue</th><th>State</th><th>Verdict</th><th>Findings</th><th>Files</th></tr>\n");
     for (list) |r| {
         if (active_only and r.done) continue;
-        try reviewRow(w, r);
+        try reviewRow(w, site, r);
     }
     try w.writeAll("</table>\n");
 }
@@ -864,11 +864,16 @@ fn stateWord(r: view.Review) []const u8 {
     return if (r.merged != null) "merged" else if (r.done) "done" else "active";
 }
 
-fn reviewRow(w: *Io.Writer, r: view.Review) !void {
+fn reviewRow(w: *Io.Writer, site: Site, r: view.Review) !void {
     try w.print("<tr class=\"r s-{s}\"><td><a href=\"/reviews/{d}\">#{s}</a></td><td>", .{ r.verdict orelse stateWord(r), idNumber(r.id), r.id });
     for (r.issues, 0..) |id, n| {
-        if (n > 0) try w.writeAll(" ");
-        try w.print("<a href=\"/issues/{d}\">#{s}</a>", .{ idNumber(id), id });
+        if (n > 0) try w.writeAll(", ");
+        try w.print("<a href=\"/issues/{d}\">#{s}", .{ idNumber(id), id });
+        if (site.issue(id)) |i| {
+            try w.writeAll(" ");
+            try html.escaped(w, i.title);
+        }
+        try w.writeAll("</a>");
     }
     try w.writeAll("</td><td>");
     try html.label(w, stateWord(r));
