@@ -4,11 +4,9 @@
 
 ```
 .localhub/
-├── config                  key=value settings (base_branch, next ids)
-├── issues/{open,closed,blocked}/
-│                           Markdown with YAML frontmatter
-├── issues/log/<id>.log     the issue's events, one "<time>\t<kind>\t<detail>" line each
-├── reviews/{active,done}/  per-review dirs with perspective files
+├── config                  key=value settings
+├── lh.db                   issues, proposals, comments and events (tables in src/lib/schema.sql)
+├── files/<SHA-256>         contents of attached files
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
@@ -25,8 +23,11 @@ src/
 │   ├── init.zig
 │   ├── update.zig
 │   ├── uninstall.zig
-│   ├── issue.zig
-│   ├── review.zig
+│   ├── issue.zig       lh issue
+│   ├── proposal.zig    lh proposal, lh pr
+│   ├── item.zig        commands that take a number: edit, comment, resolve, close, ...
+│   ├── show.zig        lh show
+│   ├── attach.zig
 │   ├── review_view.zig findings placed on diff lines; terminal and HTML output
 │   ├── review_watch.zig hooks that tell a session its review was cancelled
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, Host check, token cookie
@@ -41,9 +42,16 @@ src/
 │   ├── safe_rm.zig
 │   └── check_deny.zig  shell splitting and deny rules for the PreToolUse hook
 ├── lib/                shared utilities
+│   ├── app.zig         what item commands share: config, database, lock, author
+│   ├── args.zig        options, and targets such as 13.2
+│   ├── branches.zig    proposal branches: commits, following lines, merging
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write
 │   ├── date.zig        local date from /etc/localtime
+│   ├── db.zig          the database: open, transactions, queries
+│   ├── db/             issues, proposals, comments and attachments, and their rules
+│   ├── schema.sql      the tables
+│   ├── media_types.zig media type of a file name
 │   ├── commits.zig     commits read from git, and their table in the pages
 │   ├── diff.zig        unified diff parser (files, hunks, line numbers)
 │   ├── diff_html.zig   a parsed diff as HTML, for reviews and commits
@@ -72,11 +80,14 @@ src/
 ## Design notes
 
 - All data access through `lh` — Claude Code never reads/writes `.localhub/` directly
-- `flock` for atomic operations: ID generation, file moves, concurrent review writes
+- A command that changes issues or proposals holds the lh lock (`flock`) and one `BEGIN IMMEDIATE` transaction, git operations included (`App.begin`, `App.commit`)
+- The rules of issues and proposals (who may edit, which state may follow which) are in `src/lib/db/`; a refused change is an error of `RuleError` with a message for the user
+- A proposal's commits are read from git while it is a draft or open, and stored when it is merged or closed. Its head commits are kept as `refs/lh/<id>/<commit>`
+- `lh pr merge` builds the merge with `git merge-tree --write-tree` (git 2.38 or later) and `git commit-tree`, touching no working tree, and stops on a conflict. Then it moves the base branch: with `git merge --ff-only` in the worktree where the base is checked out, else with `git update-ref` from the old value
 - Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
 - Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared
-- Existing data is never overwritten: issue files and review directories are created exclusively, and config and patterns.jsonl are replaced atomically
+- config and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - Issue frontmatter has `depends`, `branch` and `base`. `branch` and `base` stay empty until `lh issue start` or `lh issue link`; start uses a recorded `branch` before the `feature/issue-<file name>` default, and the Stop hook finds the issue of a branch by that field when the name is not `feature/issue-N-...`; `lh review start` diffs the working tree against the merge base of `base` (or base_branch) and HEAD

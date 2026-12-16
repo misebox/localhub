@@ -1,0 +1,177 @@
+//! Issues: their state, branches and dependencies.
+
+const std = @import("std");
+const db_mod = @import("../db.zig");
+const items = @import("items.zig");
+
+const Allocator = std.mem.Allocator;
+const By = db_mod.By;
+const Db = db_mod.Db;
+
+pub const Branch = struct { name: []const u8, base: []const u8 };
+pub const Issue = struct { blocked_reason: ?[]const u8, slug: []const u8 };
+
+pub const Summary = struct {
+    id: u32,
+    title: []const u8,
+    state: items.State,
+    comment_count: u32,
+    unresolved_count: u32,
+    created_at: []const u8,
+    updated_at: []const u8,
+};
+
+pub const New = struct {
+    title: []const u8,
+    body: []const u8 = "",
+    /// The part of its branch names after the number.
+    slug: []const u8,
+    depends_on: []const u32 = &.{},
+};
+
+pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
+    const id = try items.insert(db, .issue, new.title, new.body, by);
+    try db.run("INSERT INTO issues (item_id, status, slug) VALUES (?, 'open', ?)", .{ id, new.slug });
+    try addDependencies(db, arena, id, new.depends_on);
+    return id;
+}
+
+pub fn get(db: *Db, arena: Allocator, id: u32) !Issue {
+    const found = try db.first(arena, Issue, "SELECT blocked_reason, slug FROM issues WHERE item_id = ?", .{id});
+    return found orelse db.refuse(error.NotFound, "there is no issue #{d}", .{id});
+}
+
+/// All issues that are not deleted, newest first.
+pub fn list(db: *Db, arena: Allocator) ![]Summary {
+    return db.all(arena, Summary,
+        \\SELECT i.id, i.title, s.status,
+        \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
+        \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
+        \\  i.created_at, i.updated_at
+        \\FROM items i JOIN issues s ON s.item_id = i.id
+        \\WHERE i.is_deleted = 0 ORDER BY i.id DESC
+    , .{});
+}
+
+// ---- State ----
+
+pub fn block(db: *Db, arena: Allocator, id: u32, reason: []const u8, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .issue);
+    if (item.state != .open) return items.refuseState(db, item, .blocked);
+    const trimmed = std.mem.trim(u8, reason, " \t\r\n");
+    if (trimmed.len == 0) return db.refuse(error.InvalidRequest, "the reason is empty", .{});
+    try db.run("UPDATE issues SET status = 'blocked', blocked_reason = ? WHERE item_id = ?", .{ trimmed, id });
+    try items.addEvent(db, id, .{ .kind = .blocked, .detail = trimmed }, by);
+    try items.touch(db, id, by);
+}
+
+/// Opens a blocked or closed issue.
+pub fn open(db: *Db, arena: Allocator, id: u32, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .issue);
+    if (item.state == .open) return items.refuseState(db, item, .open);
+    try db.run("UPDATE issues SET status = 'open', blocked_reason = NULL, closed_at = NULL WHERE item_id = ?", .{id});
+    try items.addEvent(db, id, .{ .kind = if (item.state == .closed) .reopened else .unblocked }, by);
+    try items.touch(db, id, by);
+}
+
+// ---- Branches ----
+
+/// The branches of an issue, oldest first.
+pub fn listBranches(db: *Db, arena: Allocator, id: u32) ![]Branch {
+    return db.all(arena, Branch, "SELECT branch, base_branch FROM issue_branches WHERE issue_id = ? ORDER BY id", .{id});
+}
+
+/// Adds a branch, or changes its base if the issue has it already.
+pub fn addBranch(db: *Db, arena: Allocator, id: u32, branch: Branch, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    if (try findByBranch(db, arena, branch.name)) |owner| {
+        if (owner != id) return db.refuse(error.InvalidState, "{s} is already a branch of #{d}", .{ branch.name, owner });
+        return db.run("UPDATE issue_branches SET base_branch = ? WHERE branch = ?", .{ branch.base, branch.name });
+    }
+    try db.run(
+        "INSERT INTO issue_branches (issue_id, branch, base_branch, created_at) VALUES (?, ?, ?, ?)",
+        .{ id, branch.name, branch.base, by.at },
+    );
+    try items.addEvent(db, id, .{ .kind = .branch_started, .detail = branch.name }, by);
+    try items.touch(db, id, by);
+}
+
+pub fn findByBranch(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
+    const Row = struct { id: u32 };
+    const row = try db.first(arena, Row, "SELECT issue_id FROM issue_branches WHERE branch = ?", .{branch});
+    return if (row) |found| found.id else null;
+}
+
+// ---- Dependencies ----
+
+/// Replaces what the issue depends on.
+pub fn setDependencies(db: *Db, arena: Allocator, id: u32, depends_on: []const u32, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    try db.run("DELETE FROM issue_dependencies WHERE issue_id = ?", .{id});
+    try addDependencies(db, arena, id, depends_on);
+    try items.touch(db, id, by);
+}
+
+fn addDependencies(db: *Db, arena: Allocator, id: u32, depends_on: []const u32) !void {
+    for (depends_on) |other| {
+        if (other == id) return db.refuse(error.InvalidRequest, "#{d} cannot depend on itself", .{id});
+        _ = try items.getLiveOf(db, arena, other, .issue);
+        if (try reaches(db, arena, other, id)) {
+            return db.refuse(error.InvalidRequest, "#{d} already depends on #{d}, directly or through other issues", .{ other, id });
+        }
+        try db.run("INSERT OR IGNORE INTO issue_dependencies (issue_id, depends_on_id) VALUES (?, ?)", .{ id, other });
+    }
+}
+
+/// Whether issue `from` depends on `target`, directly or through others.
+fn reaches(db: *Db, arena: Allocator, from: u32, target: u32) !bool {
+    const Row = struct { id: u32 };
+    return try db.first(arena, Row,
+        \\WITH RECURSIVE reached (id) AS (
+        \\  SELECT depends_on_id FROM issue_dependencies WHERE issue_id = ?1
+        \\  UNION
+        \\  SELECT d.depends_on_id FROM issue_dependencies d JOIN reached r ON d.issue_id = r.id
+        \\)
+        \\SELECT id FROM reached WHERE id = ?2
+    , .{ from, target }) != null;
+}
+
+pub fn listDependencies(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
+    return db.all(arena, items.Ref,
+        \\SELECT i.id, i.title, s.status FROM issue_dependencies d
+        \\JOIN items i ON i.id = d.depends_on_id JOIN issues s ON s.item_id = i.id
+        \\WHERE d.issue_id = ? AND i.is_deleted = 0 ORDER BY i.id
+    , .{id});
+}
+
+/// The issues that depend on this one.
+pub fn listDependents(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
+    return db.all(arena, items.Ref,
+        \\SELECT i.id, i.title, s.status FROM issue_dependencies d
+        \\JOIN items i ON i.id = d.issue_id JOIN issues s ON s.item_id = i.id
+        \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY i.id
+    , .{id});
+}
+
+pub fn listProposals(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
+    return db.all(arena, items.Ref,
+        \\SELECT i.id, i.title, p.state FROM proposal_issues l
+        \\JOIN items i ON i.id = l.proposal_id JOIN proposals p ON p.item_id = i.id
+        \\WHERE l.issue_id = ? AND i.is_deleted = 0 ORDER BY i.id
+    , .{id});
+}
+
+// ---- Edited files ----
+
+/// Counts an edit of a file made while the issue's branch was checked out.
+pub fn recordEdit(db: *Db, id: u32, path: []const u8, at: []const u8) !void {
+    try db.run(
+        \\INSERT INTO edited_files (issue_id, path, edit_count, last_edited_at) VALUES (?, ?, 1, ?)
+        \\ON CONFLICT (issue_id, path) DO UPDATE SET edit_count = edit_count + 1, last_edited_at = excluded.last_edited_at
+    , .{ id, path, at });
+}
+
+pub fn countEditedFiles(db: *Db, arena: Allocator, id: u32) !u32 {
+    const row = try db.first(arena, struct { count: u32 }, "SELECT count(*) FROM edited_files WHERE issue_id = ?", .{id});
+    return if (row) |found| found.count else 0;
+}

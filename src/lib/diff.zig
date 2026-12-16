@@ -156,10 +156,10 @@ fn stripPrefix(p: []const u8, prefix: []const u8) []const u8 {
     return if (std.mem.startsWith(u8, p, prefix)) p[prefix.len..] else p;
 }
 
-const HunkRange = struct { old_start: u32, old_count: u32, new_start: u32, new_count: u32 };
+pub const HunkRange = struct { old_start: u32, old_count: u32, new_start: u32, new_count: u32 };
 
 /// "@@ -10,6 +12 @@ ..." -> 10, 6, 12, 1.
-fn parseHunkHeader(line: []const u8) ?HunkRange {
+pub fn parseHunkHeader(line: []const u8) ?HunkRange {
     const end = std.mem.findPos(u8, line, 3, " @@") orelse return null;
     var parts = std.mem.splitScalar(u8, line[3..end], ' ');
     const old = parts.next() orelse return null;

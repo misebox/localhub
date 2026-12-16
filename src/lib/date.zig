@@ -21,6 +21,32 @@ pub fn minute(allocator: std.mem.Allocator, io: Io, secs: i64) [16]u8 {
     return buf;
 }
 
+/// Now in UTC as "2026-01-31T09:15:00Z".
+pub fn utcNow(io: Io) [20]u8 {
+    return (formatTime(Io.Clock.real.now(io).toSeconds()) ++ "Z").*;
+}
+
+/// "2026-01-31T09:15:00Z" as seconds since the epoch, or null if it is not such a time.
+pub fn parseUtc(text: []const u8) ?i64 {
+    if (text.len != 20 or text[10] != 'T' or text[19] != 'Z') return null;
+    const year = std.fmt.parseInt(i64, text[0..4], 10) catch return null;
+    const month = std.fmt.parseInt(i64, text[5..7], 10) catch return null;
+    const day = std.fmt.parseInt(i64, text[8..10], 10) catch return null;
+    const hour = std.fmt.parseInt(i64, text[11..13], 10) catch return null;
+    const minutes = std.fmt.parseInt(i64, text[14..16], 10) catch return null;
+    const second = std.fmt.parseInt(i64, text[17..19], 10) catch return null;
+    return daysSinceEpoch(year, month, day) * 86400 + hour * 3600 + minutes * 60 + second;
+}
+
+/// Counts in years that start in March, so that a leap day is the last day.
+fn daysSinceEpoch(year: i64, month: i64, day: i64) i64 {
+    const y = if (month <= 2) year - 1 else year;
+    const months_since_march = @mod(month + 9, 12);
+    const day_of_year = @divFloor(153 * months_since_march + 2, 5) + day - 1;
+    const days_before_1970_03 = 719468;
+    return y * 365 + @divFloor(y, 4) - @divFloor(y, 100) + @divFloor(y, 400) + day_of_year - days_before_1970_03;
+}
+
 fn formatTime(local_secs: i64) [19]u8 {
     const secs: u64 = @intCast(@max(local_secs, 0));
     const day_secs = (std.time.epoch.EpochSeconds{ .secs = secs }).getDaySeconds();
@@ -61,6 +87,13 @@ fn utcOffset(allocator: std.mem.Allocator, io: Io, now: i64) i64 {
         offset = t.timetype.offset;
     }
     return offset;
+}
+
+test parseUtc {
+    for ([_]i64{ 0, 951782400, 1797206400 + 47109 }) |secs| {
+        try std.testing.expectEqual(secs, parseUtc(&(formatTime(secs) ++ "Z").*));
+    }
+    try std.testing.expectEqual(null, parseUtc("2026-01-31 09:15:00"));
 }
 
 test format {

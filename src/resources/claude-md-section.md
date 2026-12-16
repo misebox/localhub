@@ -1,31 +1,31 @@
 ## localhub ワークフロー
 
 ### 基本ルール
-- Issue/Review の操作は `lh` コマンドを使う。`.localhub/` 内のファイルを直接読み書きしない
+- issue と proposal（ブランチをマージする提案。GitHub の Pull Request にあたる）の操作は `lh` コマンドを使う。`.localhub/` 内のファイルを直接読み書きしない
+- issue と proposal は通し番号を共有する。コメントは `13.2`（#13 の 2 番目のコメント）と書く
 - 設定は `lh config get` / `lh config set <key> <value>` で確認・変更する
 - `lh` コマンドの出力を読んで、次のアクションを判断する
 - `git push` はユーザーの明示的な指示がある場合のみ
 
-### Issue フロー
-1. `lh issue create "タイトル" --body "説明"` で Issue 作成（ブランチはまだ作らない）
-2. `lh issue start N` でブランチを作って切り替え、修正作業
-3. `lh review start --issue N` でレビュー開始
-4. レビュー結果を確認
-5. ユーザーの指示で `lh review merge <review id>`（approve 済みのレビューのブランチをマージし、issue を close する）
+### 作業の流れ
+1. `lh issue create "タイトル" --body "説明"` で issue を作る（ブランチはまだ作らない）
+2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
+3. `lh pr create --body "説明"` で proposal を作る（issue とタイトルは、ブランチから決まる）
+4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
+5. 直して commit し、`lh resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
+6. ユーザーの指示で `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）
 
 ### 自律作業サイクル
 1. `lh issue list` で未着手の issue を確認（`waits for #N` が付いたものは依存先が閉じるまで着手しない）
-2. issue を選んで `lh issue show <id>` で内容把握し、`lh issue start <id>` で着手
-3. 実装 → テスト → `lh review start --issue N`
-4. レビューが approve なら `lh review merge <review id>`
+2. issue を選んで `lh show <id>` で内容を把握し、`lh issue start <id>` で着手
+3. 実装 → テスト → commit → `lh pr create`
+4. 見直して問題がなければ `lh pr approve <id>` と `lh pr merge <id>`
 5. 3回行き詰まったら `lh issue block <id> "理由"` → 次の issue へ
-6. 進捗は `lh issue comment <id> "状況"` で記録
+6. 進捗は `lh comment <id> "状況"` で記録
 
-### レビューフロー
-1. `lh review start` でレビュー開始 (diff 保存)
-2. `lh review add <id> security "指摘内容"` で各視点の指摘を追加
-3. 前の review の未解決の指摘（start と `lh review show` が出す）が直っていれば `lh review resolve <前の id> <指摘 ID> --in <id>`
-4. `lh review verdict <id> approve` で完了
+### コメントへの対応
+- `lh show <id>` で、未解決のコメントとリアクションを確認する
+- 返事は `lh reply <id>.<n> "本文"`。直さないと判断したら理由を返信し、resolve は人間に任せる
 
 ### メモリ
 - 学んだパターンは `lh memory add "パターン" --context "文脈"` で記録

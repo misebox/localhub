@@ -12,8 +12,12 @@ pub const Config = struct {
     version: []const u8,
     /// Branch that new issue branches start from. Empty if not set.
     base_branch: []const u8,
-    next_issue_id: u32,
-    next_review_id: u32,
+    /// Whether unresolved comments stop an approval and a merge.
+    require_resolved: bool = false,
+    delete_branch_on_merge: bool = true,
+    /// Only in projects that still keep issues in files.
+    next_issue_id: ?u32 = null,
+    next_review_id: ?u32 = null,
 
     pub fn deinit(self: *Config, allocator: std.mem.Allocator) void {
         allocator.free(self.repository_name);
@@ -31,8 +35,6 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
         .repository_name = try allocator.dupe(u8, ""),
         .version = try allocator.dupe(u8, ""),
         .base_branch = try allocator.dupe(u8, ""),
-        .next_issue_id = 1,
-        .next_review_id = 1,
     };
     errdefer config.deinit(allocator);
 
@@ -51,6 +53,10 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
                 try replace(allocator, &config.version, value);
             } else if (std.mem.eql(u8, key, "base_branch")) {
                 try replace(allocator, &config.base_branch, value);
+            } else if (std.mem.eql(u8, key, "require_resolved")) {
+                config.require_resolved = parseBool(value) orelse return error.InvalidConfig;
+            } else if (std.mem.eql(u8, key, "delete_branch_on_merge")) {
+                config.delete_branch_on_merge = parseBool(value) orelse return error.InvalidConfig;
             } else if (std.mem.eql(u8, key, "next_issue_id")) {
                 config.next_issue_id = std.fmt.parseInt(u32, value, 10) catch return error.InvalidConfig;
             } else if (std.mem.eql(u8, key, "next_review_id")) {
@@ -62,6 +68,12 @@ pub fn read(allocator: std.mem.Allocator, io: Io, config_path: []const u8) !Conf
     return config;
 }
 
+pub fn parseBool(text: []const u8) ?bool {
+    if (std.mem.eql(u8, text, "true")) return true;
+    if (std.mem.eql(u8, text, "false")) return false;
+    return null;
+}
+
 pub fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const u8) !void {
     const copy = try allocator.dupe(u8, value);
     allocator.free(field.*);
@@ -71,13 +83,16 @@ pub fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const 
 /// Write config to file.
 pub fn write(io: Io, config_path: []const u8, config: Config) !void {
     var buf: [2048]u8 = undefined;
-    const content = try std.fmt.bufPrint(&buf,
+    var w: Io.Writer = .fixed(&buf);
+    try w.print(
         \\repository_name = {s}
         \\version = {s}
         \\base_branch = {s}
-        \\next_issue_id = {d}
-        \\next_review_id = {d}
+        \\require_resolved = {}
+        \\delete_branch_on_merge = {}
         \\
-    , .{ config.repository_name, config.version, config.base_branch, config.next_issue_id, config.next_review_id });
-    try files.writeAtomic(io, config_path, content);
+    , .{ config.repository_name, config.version, config.base_branch, config.require_resolved, config.delete_branch_on_merge });
+    if (config.next_issue_id) |id| try w.print("next_issue_id = {d}\n", .{id});
+    if (config.next_review_id) |id| try w.print("next_review_id = {d}\n", .{id});
+    try files.writeAtomic(io, config_path, w.buffered());
 }

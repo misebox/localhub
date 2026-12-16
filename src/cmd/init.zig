@@ -107,8 +107,6 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         .repository_name = repo_name,
         .version = @import("build_options").version,
         .base_branch = base_branch,
-        .next_issue_id = 1,
-        .next_review_id = 1,
     });
 
     // Write .localhub/.gitignore
@@ -126,8 +124,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     try cli.print(io,
         \\[localhub] Initialized .localhub/ for {s}
         \\  Base branch: {s} (new issue branches start here)
-        \\  Issues:      .localhub/issues/{{open,closed,blocked}}/
-        \\  Reviews:     .localhub/reviews/{{active,done}}/
+        \\  Data:        .localhub/lh.db
         \\  Memory:      .localhub/memory/patterns.jsonl
         \\
         \\

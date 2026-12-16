@@ -21,11 +21,19 @@ const format = "--format=%H%x00%h%x00%ct%x00%an%x00%P%x00%s";
 /// The commits of `range` ("<hash>" or "<hash>..<hash>"), newest first.
 /// Empty if git does not know it.
 pub fn log(arena: std.mem.Allocator, io: Io, range: []const u8, skip: usize, limit: usize) ![]const Commit {
-    const out = git.runOrFail(arena, io, &.{
-        "log",                                                "--no-show-signature",                            "--no-color",
-        try std.fmt.allocPrint(arena, "--skip={d}", .{skip}), try std.fmt.allocPrint(arena, "-n{d}", .{limit}), format,
-        "--end-of-options",                                   range,                                            "--",
-    }) catch return &.{};
+    return logArgs(arena, io, &.{
+        try std.fmt.allocPrint(arena, "--skip={d}", .{skip}),
+        try std.fmt.allocPrint(arena, "-n{d}", .{limit}),
+        "--end-of-options",
+        range,
+    });
+}
+
+/// The commits that `git log <args>` lists. Empty if git does not know a commit in it.
+pub fn logArgs(arena: std.mem.Allocator, io: Io, args: []const []const u8) ![]const Commit {
+    const out = git.runOrFail(arena, io, try std.mem.concat(arena, []const u8, &.{
+        &.{ "log", "--no-show-signature", "--no-color", format }, args, &.{"--"},
+    })) catch return &.{};
     return parse(arena, out);
 }
 

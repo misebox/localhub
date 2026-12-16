@@ -12,16 +12,16 @@ pub const usage =
     \\Show or change .localhub/config.
     \\
     \\Keys:
-    \\  base_branch      Branch `lh issue start` and `lh review start` use as the
-    \\                   base. Must be an existing branch; "" uses main or master
-    \\  repository_name  Name shown by `lh status`
-    \\  next_issue_id    Id of the next issue (a positive number)
-    \\  next_review_id   Id of the next review (a positive number)
-    \\  version          lh version that wrote the files (read-only; `lh update` sets it)
+    \\  base_branch             Branch that issue branches start from and proposals
+    \\                          merge into. "" uses main or master
+    \\  repository_name         Name shown by `lh status` and the pages
+    \\  require_resolved        true: unresolved comments stop an approval and a merge
+    \\  delete_branch_on_merge  true: a merge deletes the branch of the proposal
+    \\  version                 lh version that wrote the files (read-only)
     \\
 ;
 
-const Key = enum { repository_name, version, base_branch, next_issue_id, next_review_id };
+const Key = enum { repository_name, version, base_branch, require_resolved, delete_branch_on_merge };
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) return cli.write(io, usage);
@@ -47,23 +47,23 @@ fn get(allocator: std.mem.Allocator, io: Io, key: ?Key) !void {
     defer cfg.deinit(allocator);
 
     if (key) |k| {
-        var buf: [16]u8 = undefined;
-        return cli.print(io, "{s}\n", .{value(cfg, k, &buf)});
+        return cli.print(io, "{s}\n", .{value(cfg, k)});
     }
-    for (std.enums.values(Key)) |k| {
-        var buf: [16]u8 = undefined;
-        try cli.print(io, "{s} = {s}\n", .{ @tagName(k), value(cfg, k, &buf) });
-    }
+    for (std.enums.values(Key)) |k| try cli.print(io, "{t} = {s}\n", .{ k, value(cfg, k) });
 }
 
-fn value(cfg: config_mod.Config, key: Key, buf: *[16]u8) []const u8 {
+fn value(cfg: config_mod.Config, key: Key) []const u8 {
     return switch (key) {
         .repository_name => cfg.repository_name,
         .version => cfg.version,
         .base_branch => cfg.base_branch,
-        .next_issue_id => std.fmt.bufPrint(buf, "{d}", .{cfg.next_issue_id}) catch unreachable, // u32 fits
-        .next_review_id => std.fmt.bufPrint(buf, "{d}", .{cfg.next_review_id}) catch unreachable,
+        .require_resolved => boolText(cfg.require_resolved),
+        .delete_branch_on_merge => boolText(cfg.delete_branch_on_merge),
     };
+}
+
+fn boolText(is_on: bool) []const u8 {
+    return if (is_on) "true" else "false";
 }
 
 fn set(allocator: std.mem.Allocator, io: Io, key: Key, text: []const u8) !void {
@@ -78,7 +78,7 @@ fn set(allocator: std.mem.Allocator, io: Io, key: Key, text: []const u8) !void {
         .repository_name => if (std.mem.indexOfAny(u8, text, "\r\n") != null) {
             cli.fail(io, "repository_name must be one line", .{});
         },
-        .next_issue_id, .next_review_id => _ = parseId(io, text),
+        .require_resolved, .delete_branch_on_merge => _ = parseBool(io, text),
     }
 
     var lk = try lock_mod.Lock.acquire(io, config_mod.lock_path);
@@ -90,17 +90,14 @@ fn set(allocator: std.mem.Allocator, io: Io, key: Key, text: []const u8) !void {
         .version => unreachable, // refused above
         .base_branch => try config_mod.replace(allocator, &cfg.base_branch, text),
         .repository_name => try config_mod.replace(allocator, &cfg.repository_name, text),
-        .next_issue_id => cfg.next_issue_id = parseId(io, text),
-        .next_review_id => cfg.next_review_id = parseId(io, text),
+        .require_resolved => cfg.require_resolved = parseBool(io, text),
+        .delete_branch_on_merge => cfg.delete_branch_on_merge = parseBool(io, text),
     }
     try config_mod.write(io, config_mod.path, cfg);
 
-    var buf: [16]u8 = undefined;
-    try cli.print(io, "{s} = {s}\n", .{ @tagName(key), value(cfg, key, &buf) });
+    try cli.print(io, "{t} = {s}\n", .{ key, value(cfg, key) });
 }
 
-fn parseId(io: Io, text: []const u8) u32 {
-    const id = std.fmt.parseInt(u32, text, 10) catch 0;
-    if (id == 0) cli.fail(io, "expected a positive number, got: {s}", .{text});
-    return id;
+fn parseBool(io: Io, text: []const u8) bool {
+    return config_mod.parseBool(text) orelse cli.fail(io, "expected true or false, got: {s}", .{text});
 }

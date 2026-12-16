@@ -46,6 +46,26 @@ pub fn defaultBase(allocator: std.mem.Allocator, io: Io, configured: []const u8)
     return null;
 }
 
+/// "#003, #005" for the dependencies of an issue that are not closed, or "".
+/// Caller owns the result.
+pub fn waitingFor(allocator: std.mem.Allocator, io: Io, content: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var it = std.mem.splitScalar(u8, frontmatterField(content, "depends") orelse "", ',');
+    while (it.next()) |raw| {
+        const id = std.mem.trim(u8, raw, " \t");
+        if (id.len == 0) continue;
+        const closed = findIn(allocator, io, closed_dir, id) catch null;
+        if (closed) |p| {
+            allocator.free(p);
+            continue;
+        }
+        if (out.items.len > 0) try out.appendSlice(allocator, ", ");
+        try out.print(allocator, "#{s}", .{id});
+    }
+    return out.toOwnedSlice(allocator);
+}
+
 /// Value of "field: value" inside the leading --- frontmatter block.
 pub fn frontmatterField(content: []const u8, field: []const u8) ?[]const u8 {
     const line = findFrontmatterLine(content, field) orelse return null;

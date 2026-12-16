@@ -23,10 +23,15 @@ pub const GitResult = struct {
 /// while .localhub/ is shared with the main checkout. Paths with non-ASCII
 /// letters are printed as they are.
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !GitResult {
+    return runIn(allocator, io, paths.invocation_dir, args);
+}
+
+/// Like `run`, in the directory `dir`.
+pub fn runIn(allocator: std.mem.Allocator, io: Io, dir: []const u8, args: []const []const u8) !GitResult {
     const argv = try std.mem.concat(allocator, []const u8, &.{ &.{ "git", "-c", "core.quotePath=false" }, args });
     defer allocator.free(argv);
 
-    const result = try std.process.run(allocator, io, .{ .argv = argv, .cwd = .{ .path = paths.invocation_dir } });
+    const result = try std.process.run(allocator, io, .{ .argv = argv, .cwd = .{ .path = dir } });
 
     const exit_code: u8 = switch (result.term) {
         .exited => |code| code,

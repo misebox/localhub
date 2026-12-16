@@ -1,0 +1,285 @@
+//! What issues and proposals share: texts, states, events, reactions and requests.
+
+const std = @import("std");
+const comments = @import("comments.zig");
+const db_mod = @import("../db.zig");
+
+const Allocator = std.mem.Allocator;
+const Author = db_mod.Author;
+const By = db_mod.By;
+const Db = db_mod.Db;
+
+pub const Kind = enum { issue, proposal };
+pub const State = enum {
+    draft,
+    open,
+    blocked,
+    merged,
+    closed,
+
+    pub fn isFinished(state: State) bool {
+        return state == .merged or state == .closed;
+    }
+};
+
+pub const Item = struct {
+    id: u32,
+    kind: Kind,
+    state: State,
+    title: []const u8,
+    body: []const u8,
+    author: Author,
+    /// How many times the text was edited.
+    revision: u32,
+    is_deleted: bool,
+    created_at: []const u8,
+    updated_at: []const u8,
+};
+
+/// Another item, as shown in a link to it.
+pub const Ref = struct { id: u32, title: []const u8, state: State };
+
+pub const EventKind = enum {
+    approved,
+    changes_requested,
+    resolved,
+    unresolved,
+    blocked,
+    unblocked,
+    closed,
+    reopened,
+    readied,
+    drafted,
+    merged,
+    branch_started,
+    branch_deleted,
+    deleted,
+    asked,
+    ask_cancelled,
+    seen,
+};
+
+pub const Event = struct {
+    id: u32,
+    kind: EventKind,
+    /// Number of the comment it is about.
+    comment: ?u32,
+    commit: ?[]const u8,
+    detail: ?[]const u8,
+    author: Author,
+    created_at: []const u8,
+};
+
+pub const Revision = struct {
+    /// Null for a comment.
+    title: ?[]const u8,
+    body: []const u8,
+    replaced_at: []const u8,
+};
+
+pub const ReactionKind = enum { ok, not_sure, explain, what, done };
+pub const Reaction = struct { comment: ?u32, kind: ReactionKind, author: Author };
+
+/// First and last commit of a proposal, kept when it is finished.
+pub const Commits = struct { base: []const u8, head: []const u8 };
+
+pub fn find(db: *Db, arena: Allocator, id: u32) !?Item {
+    return db.first(arena, Item,
+        \\SELECT i.id, i.kind, coalesce(s.status, p.state), i.title, i.body, i.author_kind, i.author,
+        \\  (SELECT count(*) FROM revisions r WHERE r.item_id = i.id AND r.comment_id IS NULL),
+        \\  i.is_deleted, i.created_at, i.updated_at
+        \\FROM items i
+        \\LEFT JOIN issues s ON s.item_id = i.id
+        \\LEFT JOIN proposals p ON p.item_id = i.id
+        \\WHERE i.id = ?
+    , .{id});
+}
+
+pub fn get(db: *Db, arena: Allocator, id: u32) !Item {
+    return try find(db, arena, id) orelse db.refuse(error.NotFound, "there is no #{d}", .{id});
+}
+
+/// An item that can be changed: it is not deleted.
+pub fn getLive(db: *Db, arena: Allocator, id: u32) !Item {
+    const item = try get(db, arena, id);
+    if (item.is_deleted) return db.refuse(error.InvalidState, "#{d} is deleted", .{id});
+    return item;
+}
+
+pub fn getLiveOf(db: *Db, arena: Allocator, id: u32, kind: Kind) !Item {
+    const item = try getLive(db, arena, id);
+    if (item.kind != kind) {
+        const name = if (kind == .issue) "an issue" else "a proposal";
+        return db.refuse(error.InvalidRequest, "#{d} is not {s}", .{ id, name });
+    }
+    return item;
+}
+
+/// Adds the part all items have. The caller adds the issue or the proposal.
+pub fn insert(db: *Db, kind: Kind, title: []const u8, body: []const u8, by: By) !u32 {
+    const trimmed = try checkTitle(db, title);
+    try db.run(
+        \\INSERT INTO items (kind, title, body, author_kind, author, created_at, updated_at)
+        \\VALUES (?, ?, ?, ?, ?, ?6, ?6)
+    , .{ kind, trimmed, body, by.author.kind, by.author.name, by.at });
+    return db.lastId();
+}
+
+fn checkTitle(db: *Db, title: []const u8) ![]const u8 {
+    const trimmed = std.mem.trim(u8, title, " \t");
+    for (trimmed) |c| {
+        if (std.ascii.isControl(c)) return db.refuse(error.InvalidRequest, "the title must be a single line", .{});
+    }
+    if (trimmed.len == 0) return db.refuse(error.InvalidRequest, "the title is empty", .{});
+    return trimmed;
+}
+
+/// Moves "last updated" to now.
+pub fn touch(db: *Db, id: u32, by: By) !void {
+    try db.run("UPDATE items SET updated_at = ? WHERE id = ?", .{ by.at, id });
+}
+
+pub fn checkAuthor(db: *Db, author: Author, by: By) !void {
+    if (!author.eql(by.author)) return db.refuse(error.NotAuthor, "only {s} can change it", .{author.name});
+}
+
+// ---- Text ----
+
+pub const Edit = struct {
+    title: ?[]const u8 = null,
+    body: ?[]const u8 = null,
+    /// The revision the new text was made from. Null skips the check.
+    revision: ?u32 = null,
+};
+
+pub fn edit(db: *Db, arena: Allocator, id: u32, change: Edit, by: By) !void {
+    const item = try getLive(db, arena, id);
+    try checkAuthor(db, item.author, by);
+    if (change.revision) |seen| {
+        if (seen != item.revision) return db.refuse(error.EditConflict, "the text was changed after you opened it", .{});
+    }
+    const title = if (change.title) |title| try checkTitle(db, title) else item.title;
+    const body = change.body orelse item.body;
+    if (std.mem.eql(u8, title, item.title) and std.mem.eql(u8, body, item.body)) return;
+    try keepText(db, item, by);
+    try db.run("UPDATE items SET title = ?, body = ?, updated_at = ? WHERE id = ?", .{ title, body, by.at, id });
+}
+
+fn keepText(db: *Db, item: Item, by: By) !void {
+    try db.run("INSERT INTO revisions (item_id, title, body, replaced_at) VALUES (?, ?, ?, ?)", .{ item.id, item.title, item.body, by.at });
+}
+
+/// Marks the item as deleted and closes it. Its texts stay in the history.
+/// `commits` is for a proposal whose branch exists.
+pub fn delete(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !void {
+    const item = try getLive(db, arena, id);
+    try checkAuthor(db, item.author, by);
+    const Dependent = struct { id: u32 };
+    const dependents = try db.all(arena, Dependent,
+        \\SELECT d.issue_id FROM issue_dependencies d JOIN items i ON i.id = d.issue_id
+        \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY d.issue_id
+    , .{id});
+    if (dependents.len > 0) {
+        var list: std.ArrayList(u8) = .empty;
+        for (dependents, 0..) |dependent, i| try list.print(arena, "{s}#{d}", .{ if (i > 0) ", " else "", dependent.id });
+        return db.refuse(error.HasDependents, "{s} depends on #{d}", .{ list.items, id });
+    }
+    try keepText(db, item, by);
+    if (!item.state.isFinished()) try close(db, arena, id, commits, by);
+    try db.run("UPDATE items SET is_deleted = 1, updated_at = ? WHERE id = ?", .{ by.at, id });
+    try addEvent(db, id, .{ .kind = .deleted }, by);
+}
+
+/// The texts before each edit and before the deletion, oldest first.
+pub fn listRevisions(db: *Db, arena: Allocator, id: u32) ![]Revision {
+    return db.all(arena, Revision,
+        \\SELECT title, body, replaced_at FROM revisions
+        \\WHERE item_id = ? AND comment_id IS NULL ORDER BY id
+    , .{id});
+}
+
+// ---- State ----
+
+pub fn refuseState(db: *Db, item: Item, to: State) error{ OutOfMemory, InvalidState } {
+    return db.refuse(error.InvalidState, "#{d} cannot go from {t} to {t}", .{ item.id, item.state, to });
+}
+
+/// `commits` is for a proposal whose branch exists.
+pub fn close(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !void {
+    const item = try getLive(db, arena, id);
+    if (item.state.isFinished()) return refuseState(db, item, .closed);
+    switch (item.kind) {
+        .issue => try db.run(
+            "UPDATE issues SET status = 'closed', blocked_reason = NULL, closed_at = ? WHERE item_id = ?",
+            .{ by.at, id },
+        ),
+        .proposal => try db.run(
+            "UPDATE proposals SET state = 'closed', finished_at = ?, base_commit = ?, head_commit = ? WHERE item_id = ?",
+            .{ by.at, if (commits) |c| c.base else null, if (commits) |c| c.head else null, id },
+        ),
+    }
+    try addEvent(db, id, .{ .kind = .closed, .detail = @tagName(item.state) }, by);
+    try touch(db, id, by);
+}
+
+// ---- Events ----
+
+pub const NewEvent = struct {
+    kind: EventKind,
+    /// The comment's row, not its number.
+    comment_id: ?u32 = null,
+    commit: ?[]const u8 = null,
+    detail: ?[]const u8 = null,
+};
+
+pub fn addEvent(db: *Db, id: u32, event: NewEvent, by: By) !void {
+    try db.run(
+        \\INSERT INTO events (item_id, kind, comment_id, commit_hash, detail, author_kind, author, created_at)
+        \\VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    , .{ id, event.kind, event.comment_id, event.commit, event.detail, by.author.kind, by.author.name, by.at });
+}
+
+pub fn listEvents(db: *Db, arena: Allocator, id: u32) ![]Event {
+    return db.all(arena, Event,
+        \\SELECT e.id, e.kind, c.number, e.commit_hash, e.detail, e.author_kind, e.author, e.created_at
+        \\FROM events e LEFT JOIN comments c ON c.id = e.comment_id
+        \\WHERE e.item_id = ? ORDER BY e.id
+    , .{id});
+}
+
+// ---- Reactions ----
+
+/// One person has one reaction on a text; a new one replaces it. `number` is the
+/// comment's, or null for the item.
+pub fn react(db: *Db, arena: Allocator, id: u32, number: ?u32, kind: ReactionKind, by: By) !void {
+    const comment_id = try reactionTarget(db, arena, id, number);
+    try db.run(
+        "DELETE FROM reactions WHERE item_id = ? AND comment_id IS ? AND author_kind = ? AND author = ?",
+        .{ id, comment_id, by.author.kind, by.author.name },
+    );
+    try db.run(
+        "INSERT INTO reactions (item_id, comment_id, kind, author_kind, author, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        .{ id, comment_id, kind, by.author.kind, by.author.name, by.at },
+    );
+}
+
+pub fn unreact(db: *Db, arena: Allocator, id: u32, number: ?u32, kind: ReactionKind, by: By) !void {
+    const comment_id = try reactionTarget(db, arena, id, number);
+    try db.run(
+        "DELETE FROM reactions WHERE item_id = ? AND comment_id IS ? AND kind = ? AND author_kind = ? AND author = ?",
+        .{ id, comment_id, kind, by.author.kind, by.author.name },
+    );
+}
+
+fn reactionTarget(db: *Db, arena: Allocator, id: u32, number: ?u32) !?u32 {
+    _ = try getLive(db, arena, id);
+    return if (number) |n| (try comments.getLive(db, arena, id, n)).row else null;
+}
+
+pub fn listReactions(db: *Db, arena: Allocator, id: u32) ![]Reaction {
+    return db.all(arena, Reaction,
+        \\SELECT c.number, r.kind, r.author_kind, r.author
+        \\FROM reactions r LEFT JOIN comments c ON c.id = r.comment_id
+        \\WHERE r.item_id = ? ORDER BY r.id
+    , .{id});
+}

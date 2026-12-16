@@ -1,9 +1,12 @@
 const std = @import("std");
+const app = @import("lib/app.zig");
 const cli = @import("lib/cli.zig");
 const paths = @import("lib/paths.zig");
 const init_cmd = @import("cmd/init.zig");
 const issue_cmd = @import("cmd/issue.zig");
-const review_cmd = @import("cmd/review.zig");
+const item_cmd = @import("cmd/item.zig");
+const attach_cmd = @import("cmd/attach.zig");
+const proposal_cmd = @import("cmd/proposal.zig");
 const memory_cmd = @import("cmd/memory.zig");
 const status_cmd = @import("cmd/status.zig");
 const generate_cmd = @import("cmd/generate.zig");
@@ -26,7 +29,20 @@ const Command = enum {
     update,
     uninstall,
     issue,
-    review,
+    proposal,
+    pr,
+    show,
+    edit,
+    comment,
+    reply,
+    delete,
+    history,
+    resolve,
+    unresolve,
+    react,
+    attach,
+    close,
+    reopen,
     memory,
     status,
     serve,
@@ -44,7 +60,7 @@ const Command = enum {
 };
 
 const usage =
-    \\lh -- issues, reviews and notes for one git repository, kept in .localhub/
+    \\lh -- issues, proposals and notes for one git repository, kept in .localhub/
     \\
     \\Usage: lh <command> [args]
     \\
@@ -52,15 +68,29 @@ const usage =
     \\  lh issue create "Add login"     write down a task (no branch yet)
     \\  lh issue start 1                create its branch and switch to it
     \\  ... edit and commit ...
-    \\  lh review start --issue 1       save the changes as a review
-    \\  lh issue close 1
+    \\  lh pr create                    propose to merge the branch
+    \\  lh pr approve 2
+    \\  lh pr merge 2                   merge it and close the issue
+    \\
+    \\Issues and proposals share their numbers:
+    \\  issue      create, import, start, link, depends, block, unblock, list
+    \\  proposal   create, list, ready, draft, diff, approve, request-changes, update,
+    \\             merge, link, unlink (short: pr)
+    \\  show       Show one with its comments, commits and events
+    \\  edit       Change a title or a text you wrote
+    \\  comment    Add a comment, to a line of a proposal with --at
+    \\  reply      Reply to a comment, such as 2.1
+    \\  resolve    Mark comments as handled (unresolve: open them again)
+    \\  react      Answer with a reaction: ok, not-sure, explain, what, done
+    \\  attach     Attach files
+    \\  close      Close one (reopen: open it again)
+    \\  delete     Delete an issue, a proposal or a comment you wrote
+    \\  history    Show the texts before each edit
     \\
     \\Daily work:
-    \\  issue      create, import, start, list, show, comment, block, unblock, close
-    \\  review     start, add, verdict, list, show, diff
-    \\  status     Base branch, current branch and counts of issues, reviews, patterns
+    \\  status     Base branch, current branch, issues, proposals and patterns
     \\  memory     add, search, list, forget learned patterns
-    \\  serve      Show issues and reviews in the browser, always current
+    \\  serve      Show issues and proposals in the browser, always current
     \\
     \\Setup:
     \\  init       Set up lh in this repository (`lh init --help` lists every file)
@@ -70,7 +100,7 @@ const usage =
     \\
     \\Run by Claude Code hooks, not by hand:
     \\  track           Record an edited file path
-    \\  flush           Add a summary of edited files to the current branch's issue
+    \\  flush           Record the edited files on the current branch's issue
     \\  check-deny      Deny destructive Bash commands
     \\  log-permission  Log permission prompts
     \\  review-watch    Tell a session that a review it started was cancelled
@@ -102,13 +132,13 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         \\Remove what init and update set up. Files you edited are kept.
         \\  --dry-run  Show what would change without changing anything
-        \\  --purge    Also delete .localhub/ (issues, reviews, memory)
+        \\  --purge    Also delete .localhub/ (issues, proposals, memory)
         \\
         ,
         .status =>
         \\Usage: lh status [--web [--no-open]]
         \\
-        \\Show the base branch, current branch, and counts of issues, reviews and patterns.
+        \\Show the base branch, current branch, and issues, proposals and patterns.
         \\  --web      Open the overview page of the running `lh serve`
         \\  --no-open  With --web: print its URL only
         \\
@@ -123,7 +153,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .flush =>
         \\Usage: lh flush
         \\
-        \\Stop hook: add a summary of edited files to the current branch's issue.
+        \\Stop hook: record the edited files on the current branch's issue.
         \\
         ,
         .@"check-deny" =>
@@ -148,12 +178,23 @@ fn commandUsage(cmd: Command) []const u8 {
         .guide => guide_cmd.usage,
         .@"review-watch" => review_watch_cmd.usage,
         .serve => serve_cmd.usage,
-        .review => review_cmd.usage,
+        .proposal, .pr => proposal_cmd.usage,
+        .attach => attach_cmd.usage,
+        .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .close, .reopen => unreachable, // writeUsage
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
         .@"safe-rm" => safe_rm_cmd.usage,
         .help, .version => usage,
     };
+}
+
+fn writeUsage(io: std.Io, cmd: Command) !void {
+    if (itemCommand(cmd)) |item| return item_cmd.writeUsage(io, item);
+    try cli.write(io, commandUsage(cmd));
+}
+
+fn itemCommand(cmd: Command) ?item_cmd.Command {
+    return std.meta.stringToEnum(item_cmd.Command, @tagName(cmd));
 }
 
 fn isHelpFlag(arg: []const u8) bool {
@@ -175,41 +216,47 @@ pub fn main(init: std.process.Init) !void {
 
     // --help anywhere shows the command's help instead of running it, so `lh init --help` cannot init.
     for (args[2..]) |arg| {
-        if (isHelpFlag(arg)) return cli.write(io, commandUsage(cmd));
+        if (isHelpFlag(arg)) return writeUsage(io, cmd);
     }
     if (cmd == .help and args.len > 2) {
         const target = std.meta.stringToEnum(Command, args[2]) orelse
             cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[2]});
-        return cli.write(io, commandUsage(target));
+        return writeUsage(io, target);
     }
 
     paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
 
     switch (cmd) {
-        .issue, .review, .memory, .status, .update, .uninstall, .config, .serve => {
+        .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
+        // Hooks run in every project; outside a localhub project they do nothing.
+        .track, .flush, .@"log-permission", .@"review-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
+        else => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
             }
         },
-        // Hooks run in every project; outside a localhub project they do nothing.
-        .track, .flush, .@"log-permission", .@"review-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
-        .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
     }
 
-    dispatch(cmd, gpa, io, args[2..]) catch |err| {
+    dispatch(init, cmd, args[2..]) catch |err| {
         cli.fail(io, "{s} failed: {s}", .{ args[1], @errorName(err) });
     };
 }
 
-fn dispatch(cmd: Command, gpa: std.mem.Allocator, io: std.Io, sub_args: []const [:0]const u8) !void {
+fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8) !void {
+    const gpa = init.gpa;
+    const io = init.io;
     switch (cmd) {
         .init => try init_cmd.run(gpa, io, sub_args),
         .update => try update_cmd.run(gpa, io, sub_args),
         .uninstall => try uninstall_cmd.run(gpa, io, sub_args),
-        .issue => try issue_cmd.run(gpa, io, sub_args),
-        .review => try review_cmd.run(gpa, io, sub_args),
+        .issue => try app.run(init, sub_args, issue_cmd.run),
+        .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
+        .attach => try app.run(init, sub_args, attach_cmd.run),
+        inline .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .close, .reopen => |tag| {
+            try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag))));
+        },
         .memory => try memory_cmd.run(gpa, io, sub_args),
-        .status => try status_cmd.run(gpa, io, sub_args),
+        .status => try app.run(init, sub_args, status_cmd.run),
         .serve => try serve_cmd.run(gpa, io, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
         .guide => try guide_cmd.run(io, sub_args),
@@ -232,7 +279,12 @@ test {
     _ = @import("lib/db.zig");
     _ = @import("lib/ids.zig");
     _ = @import("cmd/issue.zig");
-    _ = @import("cmd/review.zig");
+    _ = @import("cmd/item.zig");
+    _ = @import("cmd/proposal.zig");
+    _ = @import("cmd/attach.zig");
+    _ = @import("lib/args.zig");
+    _ = @import("lib/branches.zig");
+    _ = @import("lib/media_types.zig");
     _ = @import("cmd/review_view.zig");
     _ = @import("lib/diff.zig");
     _ = @import("lib/diff_html.zig");

@@ -78,7 +78,7 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
 
     // .localhub/
     if (purge) {
-        try report(io, .purge, lh ++ "/", "issues, reviews, memory and all other lh data");
+        try report(io, .purge, lh ++ "/", "issues, proposals, memory and all other lh data");
         if (!dry_run) try Io.Dir.cwd().deleteTree(io, lh);
         try removeLegacyRemote(arena, io, dry_run);
     }
@@ -109,7 +109,7 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
     if (!purge) {
         try cli.write(io,
             \\
-            \\Kept .localhub/ (issues, reviews, memory). It stays out of commits.
+            \\Kept .localhub/ (issues, proposals, memory). It stays out of commits.
             \\To delete it as well, run `lh uninstall --purge`.
             \\
         );
@@ -325,7 +325,6 @@ fn removeLegacyRemote(arena: Allocator, io: Io, dry_run: bool) !void {
     try report(io, .remove, "git remote local", "pointed to " ++ lh ++ "/local.git");
     if (!dry_run) result = try git.run(arena, io, &.{ "remote", "remove", "local" });
 }
-
 
 test removeLhSettings {
     const a = std.testing.allocator;

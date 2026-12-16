@@ -12,7 +12,7 @@
 #
 # The base image (lh-test-base: debian slim with git) is built once and
 # reused. Each run starts one container with no mounts, no network, a
-# non-root user, no extra privileges and a read-only root, sends lh and e2e.sh
+# non-root user, no extra privileges and a read-only root, sends lh and the tests
 # into it through stdin, runs the tests with ctr (scripts/docker/container.sh)
 # and removes the container at the end, whatever happened.
 
@@ -110,10 +110,10 @@ dir=/home/tester/lh-test
 cwd=/home/tester
 source scripts/docker/container.sh
 
-step "Sending into it: scripts/e2e.sh, $out/bin/lh -> $dir/"
+step "Sending into it: scripts/e2e.sh, scripts/e2e-items.sh, $out/bin/lh -> $dir/"
 ctr mkdir -p "$dir"
 # Stream the files straight from where they are; no macOS metadata.
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh -C "$PWD/$out/bin" lh |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-items.sh -C "$PWD/$out/bin" lh |
     ctr_stdin tar -xf - -C "$dir"
 
 status=0

@@ -332,7 +332,7 @@ lh pr unlink 13 <issue>...
 - 書き込みは lh のロックを取り、`BEGIN IMMEDIATE` で 1 つのトランザクションにまとめる。git の操作を伴うときも、同じロックの中で行う。
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
-- DB を読み書きするコードは `src/lib/db.zig` だけに置く。
+- DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
 - `config`、`memory/`、`hooks/` はファイルのまま。
 
 ```mermaid

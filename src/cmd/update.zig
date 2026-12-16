@@ -30,11 +30,6 @@ pub const installed_record_path = paths.localhub_dir ++ "/installed-files";
 
 /// Directories under .localhub/ that every command expects.
 pub const data_dirs = [_][]const u8{
-    paths.localhub_dir ++ "/issues/open",
-    paths.localhub_dir ++ "/issues/closed",
-    paths.localhub_dir ++ "/issues/blocked",
-    paths.localhub_dir ++ "/reviews/active",
-    paths.localhub_dir ++ "/reviews/done",
     paths.localhub_dir ++ "/memory",
     paths.localhub_dir ++ "/tmp",
     paths.localhub_dir ++ "/cache",

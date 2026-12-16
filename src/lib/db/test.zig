@@ -1,0 +1,248 @@
+const std = @import("std");
+const db_mod = @import("../db.zig");
+const items = @import("items.zig");
+const comments = @import("comments.zig");
+const issues = @import("issues.zig");
+const proposals = @import("proposals.zig");
+
+const testing = std.testing;
+const By = db_mod.By;
+const Db = db_mod.Db;
+
+const user: By = .{ .author = .{ .kind = .human, .name = "user" }, .at = "2026-01-31T09:15:00Z" };
+const agent: By = .{ .author = .{ .kind = .agent, .name = "claude-code" }, .at = "2026-01-31T09:20:00Z" };
+const commits: items.Commits = .{ .base = "c0ffee", .head = "d4e5f6" };
+
+const Fixture = struct {
+    db: Db,
+    arena_state: std.heap.ArenaAllocator,
+
+    fn init() !Fixture {
+        return .{ .db = try .open(testing.allocator, ":memory:"), .arena_state = .init(testing.allocator) };
+    }
+
+    fn deinit(f: *Fixture) void {
+        f.arena_state.deinit();
+        f.db.close();
+    }
+
+    fn addIssue(f: *Fixture, title: []const u8, depends_on: []const u32) !u32 {
+        return issues.create(&f.db, f.arena_state.allocator(), .{ .title = title, .slug = "slug", .depends_on = depends_on }, user);
+    }
+
+    fn addProposal(f: *Fixture, branch: ?[]const u8, linked: []const u32) !u32 {
+        return proposals.create(&f.db, f.arena_state.allocator(), .{
+            .title = "Change",
+            .branch = branch,
+            .base_branch = "main",
+            .is_draft = branch == null,
+            .issues = linked,
+        }, agent);
+    }
+
+    fn stateOf(f: *Fixture, id: u32) !items.State {
+        return (try items.get(&f.db, f.arena_state.allocator(), id)).state;
+    }
+};
+
+test "only the author edits a text, and the one before is kept" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("  Login ", &.{});
+
+    try testing.expectError(error.NotAuthor, items.edit(db, arena, id, .{ .title = "Other" }, agent));
+    try testing.expectError(error.InvalidRequest, items.edit(db, arena, id, .{ .title = " " }, user));
+    try testing.expectError(error.EditConflict, items.edit(db, arena, id, .{ .title = "Sign in", .revision = 1 }, user));
+    try items.edit(db, arena, id, .{ .title = "Sign in", .revision = 0 }, user);
+    try items.edit(db, arena, id, .{ .title = "Sign in" }, user);
+
+    const item = try items.get(db, arena, id);
+    try testing.expectEqualStrings("Sign in", item.title);
+    try testing.expectEqual(1, item.revision);
+    const revisions = try items.listRevisions(db, arena, id);
+    try testing.expectEqualStrings("Login", revisions[0].title orelse "");
+}
+
+test "a deleted issue is closed and cannot be changed" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const first = try f.addIssue("First", &.{});
+    const second = try f.addIssue("Second", &.{first});
+
+    try testing.expectError(error.HasDependents, items.delete(db, arena, first, null, user));
+    try testing.expectEqualStrings("#2 depends on #1", db.refusal);
+    try items.delete(db, arena, second, null, user);
+    try items.delete(db, arena, first, null, user);
+
+    const item = try items.get(db, arena, first);
+    try testing.expect(item.is_deleted and item.state == .closed);
+    try testing.expectEqual(0, (try issues.list(db, arena)).len);
+    try testing.expectError(error.InvalidState, issues.open(db, arena, first, user));
+    try testing.expectError(error.InvalidState, comments.add(db, arena, first, .{ .body = "Hi" }, user));
+    try testing.expectEqual(3, try f.addIssue("Third", &.{}));
+}
+
+test "dependencies cannot form a cycle" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const a = try f.addIssue("A", &.{});
+    const b = try f.addIssue("B", &.{a});
+    const c = try f.addIssue("C", &.{ b, b });
+
+    try testing.expectError(error.InvalidRequest, issues.setDependencies(db, arena, a, &.{a}, user));
+    try testing.expectError(error.InvalidRequest, issues.setDependencies(db, arena, a, &.{c}, user));
+    try testing.expectError(error.NotFound, issues.setDependencies(db, arena, a, &.{99}, user));
+    try testing.expectEqual(b, (try issues.listDependencies(db, arena, c))[0].id);
+    try testing.expectEqual(b, (try issues.listDependents(db, arena, a))[0].id);
+}
+
+test "an issue is blocked, opened and closed" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+
+    try issues.block(db, arena, id, "waits for a key", user);
+    try testing.expectEqualStrings("waits for a key", (try issues.get(db, arena, id)).blocked_reason orelse "");
+    try issues.open(db, arena, id, user);
+    try items.close(db, arena, id, null, user);
+    try testing.expectError(error.InvalidState, issues.block(db, arena, id, "late", user));
+    try issues.open(db, arena, id, user);
+
+    const expected = [_]items.EventKind{ .blocked, .unblocked, .closed, .reopened };
+    for (try items.listEvents(db, arena, id), expected) |event, kind| try testing.expectEqual(kind, event.kind);
+}
+
+test "a branch belongs to one issue" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const a = try f.addIssue("A", &.{});
+    const b = try f.addIssue("B", &.{});
+    try issues.addBranch(db, arena, a, .{ .name = "login", .base = "main" }, user);
+    try issues.addBranch(db, arena, a, .{ .name = "login", .base = "next" }, user);
+    try testing.expectError(error.InvalidState, issues.addBranch(db, arena, b, .{ .name = "login", .base = "main" }, user));
+    try testing.expectEqual(a, try issues.findByBranch(db, arena, "login"));
+    try testing.expectEqualStrings("next", (try issues.listBranches(db, arena, a))[0].base);
+}
+
+test "comments keep their numbers and replies stay in one thread" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+
+    try testing.expectEqual(1, try comments.add(db, arena, id, .{ .body = "First" }, user));
+    try testing.expectEqual(2, try comments.add(db, arena, id, .{ .body = "Reply", .parent = 1 }, agent));
+    try testing.expectEqual(3, try comments.add(db, arena, id, .{ .body = "Again", .parent = 2 }, user));
+    try testing.expectError(error.NotFound, comments.add(db, arena, id, .{ .body = "Lost", .parent = 9 }, user));
+    try testing.expectError(error.InvalidRequest, comments.add(db, arena, id, .{ .body = " \n" }, user));
+    try testing.expectError(error.NotAuthor, comments.delete(db, arena, id, 1, agent));
+    try comments.delete(db, arena, id, 1, user);
+    try testing.expectError(error.InvalidState, comments.edit(db, arena, id, 1, "Back", null, user));
+    try testing.expectEqual(4, try comments.add(db, arena, id, .{ .body = "Fourth" }, user));
+
+    const all = try comments.list(db, arena, id);
+    try testing.expectEqual(1, all[2].parent);
+    try testing.expect(all[0].is_deleted and !all[0].isUnresolved());
+    try testing.expectEqual(1, (try items.listEvents(db, arena, id))[0].comment);
+}
+
+test "only a whole thread is resolved, and once" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addProposal("login", &.{});
+    _ = try comments.add(db, arena, id, .{ .body = "Check it", .commit = "a1b2c3", .path = "login.ts", .line = 12 }, user);
+    _ = try comments.add(db, arena, id, .{ .body = "Done", .parent = 1 }, agent);
+
+    try testing.expectError(error.InvalidRequest, comments.setResolved(db, arena, id, 2, true, null, user));
+    try comments.setResolved(db, arena, id, 1, true, "d4e5f6", user);
+    try comments.setResolved(db, arena, id, 1, true, "d4e5f6", user);
+    try testing.expectEqual(1, (try items.listEvents(db, arena, id)).len);
+    try testing.expectEqual(0, (try proposals.list(db, arena))[0].unresolved_count);
+}
+
+test "a person has one reaction on a text" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+    _ = try comments.add(db, arena, id, .{ .body = "First" }, user);
+
+    try items.react(db, arena, id, null, .ok, user);
+    try items.react(db, arena, id, null, .not_sure, user);
+    try items.react(db, arena, id, 1, .done, user);
+    try items.react(db, arena, id, 1, .done, agent);
+    try items.unreact(db, arena, id, 1, .done, user);
+    const reactions = try items.listReactions(db, arena, id);
+    try testing.expectEqual(2, reactions.len);
+    try testing.expectEqual(.not_sure, reactions[0].kind);
+    try testing.expectEqual(1, reactions[1].comment);
+}
+
+test "a branch has one active proposal" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const first = try f.addProposal("login", &.{});
+    try testing.expectError(error.BranchHasProposal, f.addProposal("login", &.{}));
+    try items.close(db, arena, first, commits, user);
+    const second = try f.addProposal("login", &.{});
+    try testing.expectError(error.BranchHasProposal, proposals.reopen(db, arena, first, user));
+    try items.close(db, arena, second, commits, user);
+    try proposals.reopen(db, arena, first, user);
+    try testing.expectEqual(.open, try f.stateOf(first));
+    try testing.expectEqual(null, (try proposals.get(db, arena, first)).head_commit);
+}
+
+test "a draft is reopened as a draft and needs a branch to open" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addProposal(null, &.{});
+    try items.close(db, arena, id, null, user);
+    try proposals.reopen(db, arena, id, user);
+    try testing.expectEqual(.draft, try f.stateOf(id));
+    try testing.expectError(error.InvalidState, proposals.setState(db, arena, id, .open, user));
+}
+
+test "an approval counts for its commit, and a merge closes the issues that are done" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const done = try f.addIssue("Done", &.{});
+    const needed = try f.addIssue("Needed", &.{});
+    const id = try f.addProposal("login", &.{ done, needed });
+    _ = try f.addProposal("more", &.{needed});
+    _ = try comments.add(db, arena, id, .{ .body = "Check it" }, user);
+
+    const approval: proposals.Judgement = .{ .verdict = .approved, .head = commits.head, .requires_resolved = true };
+    try testing.expectError(error.UnresolvedComments, proposals.judge(db, arena, id, approval, user));
+    try comments.setResolved(db, arena, id, 1, true, commits.head, user);
+    try testing.expectError(error.NotApproved, proposals.checkMergeable(db, arena, id, .{ .head = commits.head, .requires_resolved = true }));
+    try proposals.judge(db, arena, id, approval, user);
+    try testing.expectEqual(.approved, try proposals.verdictAt(db, arena, id, commits.head));
+    try testing.expectEqual(null, try proposals.verdictAt(db, arena, id, "newer"));
+
+    try proposals.checkMergeable(db, arena, id, .{ .head = commits.head, .requires_resolved = true });
+    try proposals.recordMerge(db, id, commits, "abcdef", user);
+    try testing.expectEqualSlices(u32, &.{done}, try proposals.closeFinishedIssues(db, arena, id, user));
+    try testing.expectEqual(.merged, try f.stateOf(id));
+    try testing.expectEqual(.open, try f.stateOf(needed));
+    try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
+}

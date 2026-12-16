@@ -1,0 +1,335 @@
+//! The commands that take a number and work on issues and proposals alike.
+
+const std = @import("std");
+const App = @import("../lib/app.zig").App;
+const args_mod = @import("../lib/args.zig");
+const branches = @import("../lib/branches.zig");
+const cli = @import("../lib/cli.zig");
+const db_mod = @import("../lib/db.zig");
+const files = @import("../lib/files.zig");
+const git = @import("../lib/git.zig");
+const paths = @import("../lib/paths.zig");
+const show_mod = @import("show.zig");
+
+const Args = args_mod.Args;
+const Target = args_mod.Target;
+const comments = db_mod.comments;
+const items = db_mod.items;
+
+pub const Command = enum { show, edit, comment, reply, delete, history, resolve, unresolve, react, close, reopen };
+
+/// The usage of a command, without "lh " before it.
+fn syntax(command: Command) []const u8 {
+    return switch (command) {
+        .show => "lh show <id>",
+        .edit => "lh edit <id> [--title <title>] [--body <text>] | lh edit <id>.<n> --body <text>",
+        .comment => "lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]",
+        .reply => "lh reply <id>.<n> <text>",
+        .delete => "lh delete <id> | lh delete <id>.<n>",
+        .history => "lh history <id> | lh history <id>.<n>",
+        .resolve => "lh resolve <id>.<n>... [--note <text>]",
+        .unresolve => "lh unresolve <id>.<n>...",
+        .react => "lh react <id>[.<n>] ok|not-sure|explain|what|done [--remove]",
+        .close => "lh close <id>",
+        .reopen => "lh reopen <id>",
+    };
+}
+
+fn about(command: Command) []const u8 {
+    return switch (command) {
+        .show => "Show an issue or a proposal with its comments, commits and events.",
+        .edit => "Change a title or a text you wrote. The text before is kept in the history.",
+        .comment =>
+        \\Add a comment. --at: the line of the proposal's newest commit it is about.
+        \\--category: the kind of finding, such as security, performance or style.
+        ,
+        .reply => "Reply to a comment.",
+        .delete =>
+        \\Delete an issue, a proposal or a comment you wrote. Its text stays in the
+        \\history, its number is not used again, and git branches are kept.
+        ,
+        .history => "Show the texts before each edit and before the deletion.",
+        .resolve => "Mark comments as handled. --note: how, added as a reply.",
+        .unresolve => "Open resolved comments again.",
+        .react =>
+        \\Answer with a reaction instead of words. A new one replaces your last one.
+        \\  ok        Sounds good
+        \\  not-sure  I cannot decide yet
+        \\  explain   Please explain
+        \\  what      This surprises me
+        \\  done      I did it, please check
+        ,
+        .close => "Close an issue, or a proposal without merging it.",
+        .reopen => "Open a closed issue or proposal again.",
+    };
+}
+
+pub fn writeUsage(io: std.Io, command: Command) !void {
+    try cli.print(io, "Usage: {s}\n\n{s}\n", .{ syntax(command), about(command) });
+}
+
+pub fn runFor(comptime command: Command) *const fn (*App, []const [:0]const u8) anyerror!void {
+    return struct {
+        fn run(app: *App, list: []const [:0]const u8) anyerror!void {
+            var args: Args = .{ .io = app.io, .list = list, .usage = syntax(command) };
+            return switch (command) {
+                .show => show_mod.show(app, try onlyItem(&args)),
+                .edit => edit(app, &args),
+                .comment => comment(app, &args),
+                .reply => reply(app, &args),
+                .delete => delete(app, &args),
+                .history => showHistory(app, &args),
+                .resolve => resolve(app, &args, true),
+                .unresolve => resolve(app, &args, false),
+                .react => react(app, &args),
+                .close => close(app, try onlyItem(&args)),
+                .reopen => reopen(app, try onlyItem(&args)),
+            };
+        }
+    }.run;
+}
+
+fn nextTarget(args: *Args) Target {
+    const text = args.next() orelse args.fail();
+    return args_mod.parseTarget(text) orelse args.unexpected(text);
+}
+
+fn onlyItem(args: *Args) !u32 {
+    const target = nextTarget(args);
+    if (target.comment != null) args.fail();
+    if (args.next()) |extra| args.unexpected(extra);
+    return target.item;
+}
+
+fn edit(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    var title: ?[]const u8 = null;
+    var body: ?[]const u8 = null;
+    while (args.next()) |arg| {
+        if (args.option(arg, "--title")) |value| {
+            title = value;
+        } else if (args.option(arg, "--body")) |value| {
+            body = value;
+        } else args.unexpected(arg);
+    }
+    if (title == null and body == null) args.fail();
+
+    try app.begin();
+    if (target.comment) |number| {
+        if (title != null) app.fail("a comment has no title", .{});
+        try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
+    } else {
+        try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
+    }
+    try app.commit();
+    try printDone(app, "Updated", target);
+}
+
+fn printDone(app: *App, done: []const u8, target: Target) !void {
+    if (target.comment) |number| {
+        try app.print("{s} #{d}.{d}\n", .{ done, target.item, number });
+    } else {
+        try app.print("{s} #{d}\n", .{ done, target.item });
+    }
+}
+
+fn comment(app: *App, args: *Args) !void {
+    const id = nextTarget(args);
+    if (id.comment != null) app.fail("to answer a comment, use `lh reply`", .{});
+    var body: ?[]const u8 = null;
+    var at: ?[]const u8 = null;
+    var category: ?[]const u8 = null;
+    while (args.next()) |arg| {
+        if (args.option(arg, "--at")) |value| {
+            at = value;
+        } else if (args.option(arg, "--category")) |value| {
+            category = value;
+        } else if (body == null) {
+            body = arg;
+        } else args.unexpected(arg);
+    }
+    const text = body orelse args.fail();
+
+    try app.begin();
+    const head = try headOf(app, id.item);
+    var new: comments.New = .{ .body = text, .category = category, .commit = head };
+    if (at) |location_text| {
+        const commit = head orelse app.fail("--at needs a proposal with a branch", .{});
+        const location = args_mod.parseLocation(location_text) orelse app.fail("--at must be <path> or <path>:<line>: {s}", .{location_text});
+        new.path = try repositoryPath(app, location.path);
+        new.line = location.line;
+        try checkLocation(app, commit, new.path.?, location.line);
+    }
+    const number = try comments.add(&app.db, app.arena, id.item, new, app.by);
+    try app.commit();
+    try app.print("Added #{d}.{d}\n", .{ id.item, number });
+    try warnUncommitted(app, id.item);
+}
+
+/// The newest commit of a proposal. Null for an issue or without a branch.
+fn headOf(app: *App, id: u32) !?[]const u8 {
+    const item = try items.get(&app.db, app.arena, id);
+    if (item.kind == .issue) return null;
+    return if (try app.commitsOf(id)) |commits| commits.head else null;
+}
+
+fn warnUncommitted(app: *App, id: u32) !void {
+    const item = try items.get(&app.db, app.arena, id);
+    if (item.kind == .issue or item.state.isFinished()) return;
+    const proposal = try db_mod.proposals.get(&app.db, app.arena, id);
+    if (proposal.branch) |branch| try app.warnUncommitted(branch);
+}
+
+/// `path` as git names it. A relative one is taken from where lh was started.
+fn repositoryPath(app: *App, path: []const u8) ![]const u8 {
+    const top = std.mem.trim(u8, try git.runOrFail(app.arena, app.io, &.{ "rev-parse", "--show-toplevel" }), " \r\n");
+    const full = try paths.fromInvocation(app.arena, path);
+    const relative = try std.fs.path.relativeAllocPosix(app.arena, paths.invocation_dir, top, full);
+    if (relative.len == 0 or std.mem.eql(u8, relative, "..") or std.mem.startsWith(u8, relative, "../")) {
+        app.fail("{s} is outside the repository", .{path});
+    }
+    return relative;
+}
+
+fn checkLocation(app: *App, commit: []const u8, path: []const u8, line: ?u32) !void {
+    const text = try branches.readFile(app.arena, app.io, commit, path) orelse
+        app.fail("there is no {s} in {s}", .{ path, commit[0..10] });
+    const last = branches.countLines(text);
+    if ((line orelse 1) > last and line != null) app.fail("{s} has {d} lines in {s}", .{ path, last, commit[0..10] });
+}
+
+fn reply(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    const parent = target.comment orelse args.fail();
+    const text = args.next() orelse args.fail();
+    if (args.next()) |extra| args.unexpected(extra);
+
+    try app.begin();
+    const new: comments.New = .{ .body = text, .parent = parent, .commit = try headOf(app, target.item) };
+    const number = try comments.add(&app.db, app.arena, target.item, new, app.by);
+    try app.commit();
+    try app.print("Added #{d}.{d}\n", .{ target.item, number });
+}
+
+fn delete(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    if (args.next()) |extra| args.unexpected(extra);
+
+    try app.begin();
+    if (target.comment) |number| {
+        try comments.delete(&app.db, app.arena, target.item, number, app.by);
+    } else {
+        try items.delete(&app.db, app.arena, target.item, try commitsToKeep(app, target.item), app.by);
+    }
+    try app.commit();
+    try printDone(app, "Deleted", target);
+}
+
+fn commitsToKeep(app: *App, id: u32) !?items.Commits {
+    const item = try items.get(&app.db, app.arena, id);
+    return if (item.kind == .proposal) try app.commitsOf(id) else null;
+}
+
+fn showHistory(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    if (args.next()) |extra| args.unexpected(extra);
+
+    const revisions = if (target.comment) |number|
+        try comments.listRevisions(&app.db, app.arena, target.item, number)
+    else
+        try items.listRevisions(&app.db, app.arena, target.item);
+    if (revisions.len == 0) {
+        _ = try items.get(&app.db, app.arena, target.item);
+        return printDone(app, "No edits of", target);
+    }
+    for (revisions) |revision| {
+        try app.print("Until {s}", .{&show_mod.localTime(app, revision.replaced_at)});
+        if (revision.title) |title| try app.print("  {s}", .{title});
+        try cli.write(app.io, "\n\n");
+        try cli.write(app.io, revision.body);
+        try cli.write(app.io, "\n\n");
+    }
+}
+
+fn resolve(app: *App, args: *Args, is_resolved: bool) !void {
+    var targets: std.ArrayList(Target) = .empty;
+    var note: ?[]const u8 = null;
+    while (args.next()) |arg| {
+        if (is_resolved) {
+            if (args.option(arg, "--note")) |value| {
+                note = value;
+                continue;
+            }
+        }
+        const target = args_mod.parseTarget(arg) orelse args.unexpected(arg);
+        if (target.comment == null) args.unexpected(arg);
+        try targets.append(app.arena, target);
+    }
+    if (targets.items.len == 0) args.fail();
+
+    try app.begin();
+    for (targets.items) |target| {
+        const number = target.comment orelse unreachable; // checked above
+        const head = try headOf(app, target.item);
+        if (note) |text| {
+            _ = try comments.add(&app.db, app.arena, target.item, .{ .body = text, .parent = number, .commit = head }, app.by);
+        }
+        try comments.setResolved(&app.db, app.arena, target.item, number, is_resolved, head, app.by);
+    }
+    try app.commit();
+    for (targets.items) |target| try printDone(app, if (is_resolved) "Resolved" else "Opened", target);
+}
+
+fn react(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    var kind: ?items.ReactionKind = null;
+    var is_removed = false;
+    while (args.next()) |arg| {
+        if (args_mod.isFlag(arg, "--remove")) {
+            is_removed = true;
+        } else if (kind == null) {
+            kind = parseReaction(arg) orelse args.unexpected(arg);
+        } else args.unexpected(arg);
+    }
+    const chosen = kind orelse args.fail();
+
+    try app.begin();
+    const change = if (is_removed) &items.unreact else &items.react;
+    try change(&app.db, app.arena, target.item, target.comment, chosen, app.by);
+    try app.commit();
+    try printDone(app, if (is_removed) "Removed your reaction from" else "Reacted to", target);
+}
+
+fn parseReaction(text: []const u8) ?items.ReactionKind {
+    if (std.mem.eql(u8, text, "not-sure")) return .not_sure;
+    const kind = std.meta.stringToEnum(items.ReactionKind, text) orelse return null;
+    return if (kind == .not_sure) null else kind;
+}
+
+fn close(app: *App, id: u32) !void {
+    try app.begin();
+    try items.close(&app.db, app.arena, id, try commitsToKeep(app, id), app.by);
+    try app.commit();
+    try app.print("Closed #{d}\n", .{id});
+}
+
+fn reopen(app: *App, id: u32) !void {
+    try app.begin();
+    const item = try items.get(&app.db, app.arena, id);
+    switch (item.kind) {
+        .issue => {
+            if (item.state == .blocked) app.fail("#{d} is blocked: use `lh issue unblock {d}`", .{ id, id });
+            try db_mod.issues.open(&app.db, app.arena, id, app.by);
+        },
+        .proposal => try db_mod.proposals.reopen(&app.db, app.arena, id, app.by),
+    }
+    try app.commit();
+    try app.print("Reopened #{d}\n", .{id});
+}
+
+test parseReaction {
+    try std.testing.expectEqual(.not_sure, parseReaction("not-sure"));
+    try std.testing.expectEqual(.done, parseReaction("done"));
+    try std.testing.expectEqual(null, parseReaction("not_sure"));
+    try std.testing.expectEqual(null, parseReaction("+1"));
+}

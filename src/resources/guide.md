@@ -1,10 +1,10 @@
 # lh guide
 
-lh keeps issues, reviews and notes for one git repository in `.localhub/`,
-for you and Claude Code.
+lh keeps issues, proposals and notes for one git repository in `.localhub/`,
+for you and Claude Code. A proposal asks to merge a branch, like a pull
+request on GitHub.
 
-- Nothing it writes is committed.
-- It never merges, pushes or deletes branches.
+- Nothing it writes is committed, and it never pushes.
 - Project commands work from any subdirectory of the repository.
 
 Each section below is one task:
@@ -28,7 +28,7 @@ init refuses to run:
 
 It creates:
 
-- `.localhub/`, where issues, reviews and notes are kept
+- `.localhub/`, where issues, proposals and notes are kept
 - Claude Code hooks and the slash commands `/lh-issue`, `/lh-review`,
   `/lh-status` and `/lh-work`
 - a `## localhub` section in `CLAUDE.local.md` that tells Claude to use lh
@@ -45,27 +45,30 @@ After upgrading lh, run `lh update` to refresh those files.
 - Files you edited are kept, and the new version is written next to them
   as `.lh-new`. Compare the two and merge by hand.
 
+lh signs what you write with `user_name` in `~/.config/lh/config`, or else
+git's `user.name`. What Claude Code writes is signed `claude-code`; set
+`LH_AGENT` to name another agent.
+
 ## plan: write down the work as issues
 
     lh issue create "Add login page" --body "Email and password form"
     lh issue create "Add logout" --depends 1
 
 - Creating an issue does not touch your branches.
-- Issues are numbered from 1 and shown as #001. Commands accept `1` or
-  `001`.
+- Issues and proposals share their numbers: #1, #2, ...
 
-`--depends 1` means the issue waits for #001:
+`--depends 1` means the issue waits for #1:
 
-- `lh issue list` shows "(waits for #001)" until #001 is closed.
+- `lh issue list` shows "(waits for #1)" until #1 is closed.
 - `lh issue start` refuses it until then.
 - `lh issue depends 2 1,3` replaces the dependencies later; `""` removes
   them. A loop (#1 waits for #2, #2 waits for #1) is refused.
 
 The branch name is made from the ASCII letters and digits of the title.
 
-- "Add login page" gives `feature/issue-001-add-login-page`.
+- "Add login page" gives `feature/issue-1-add-login-page`.
 - A title without any, such as one in Japanese, gives
-  `feature/issue-001-untitled`. Give the name part yourself with
+  `feature/issue-1-untitled`. Give the name part yourself with
   `--slug email-limit` (a-z, 0-9 and -).
 
 To write issues in an editor, put each in a Markdown file:
@@ -86,100 +89,62 @@ Then create them:
     lh issue import --dry-run docs/issues/*.md   # ids, titles, dependencies, branches
     lh issue import docs/issues/*.md             # one issue per file, in this order
 
-- import reads and checks every file first. If one is wrong, it creates
-  none.
+- If one file is wrong, import creates none.
 - A file may depend on issues created by files before it in the same
   import; `--dry-run` shows the ids they will get.
 
-To fix or remove an issue:
+To change or remove one:
 
-    lh issue edit 1 --title "Add login form" --body "New description"
-    lh issue edit 1 --slug login-form     # only before it is started
-    lh issue delete 1
+    lh edit 1 --title "Add login form" --body "New description"
+    lh history 1          # the texts before each edit
+    lh delete 1
 
-- edit keeps the comments below the description.
-- delete refuses while another issue depends on it. The id is not reused,
-  and a branch already made for it is kept.
+- Only the author can edit or delete an issue, a proposal or a comment.
+- delete refuses while another issue depends on it. The number is not used
+  again, its texts stay in the history, and its branches are kept.
 
 To see what is there:
 
     lh issue list               # open issues
     lh issue list --all         # open, blocked and closed
     lh issue list --blocked
-    lh issue show 1
-    lh issue show 1 --web       # in the browser
-    lh issue list --web         # all issues, by status, in the browser
+    lh show 1
 
-To read issues and reviews in a browser, run in a terminal of its own:
+To attach files:
 
-    lh serve          # stop with Ctrl-C
+    lh attach 1 screen.png
 
-- It opens the overview. Pages are built from `.localhub/` when they are
-  requested, and an open page reloads by itself within 2 seconds when an
-  issue or review changes.
-- The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`,
-  `/reviews/2/files` for every file of the reviewed commit,
-  `/commits/<branch>` for a branch's commits, `/commit/<hash>` for a
-  commit's message and diff, `/tree/<branch>[/<dir>]` for a branch's
-  files, and `/blob/<branch>/<path>` for a file. Branch names on the
-  pages link to their commits. A review lists the commits it covers.
-- The lists take their filters and page from the query, so a URL keeps
-  them: `/issues?status=open|blocked|closed|all&q=<title text>`,
-  `/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=3`,
-  and on both `sort=<column>&dir=asc|desc`, `page=2`, `per_page=50`.
-  The columns are `id`, `title`, `status`, `branch`, `created` and
-  `updated` for issues, and `id`, `issue`, `state`, `verdict`,
-  `findings`, `files` and `updated` for reviews. A click on a column's
-  heading sorts by it.
-- Only this machine can connect (127.0.0.1). The URL lh serve prints
-  passes a random token once and the browser keeps it in a cookie;
-  without it the pages show nothing, so other users of the machine cannot
-  read them. `lh serve --no-auth` asks for no token, for a machine only
-  you use. Nothing is sent anywhere.
-- ```` ```mermaid ```` and ```` ```erd ```` blocks are drawn as diagrams, with
-  mermaid and rusterd loaded from jsDelivr only on pages that have such
-  a block. Without a connection the block shows its source.
-- Code blocks with a language (```` ```zig ````) and file pages are
-  colored by shiki, loaded from esm.sh the same way; without it they stay
-  plain. Tables (`| a | b |` over `|---|---|`) and code indented by 4
-  spaces are shown as such.
-- An open review's page has Approve, Request changes and Cancel review
-  buttons, an approved one's a Merge button with the options of
-  `lh review merge`, and an issue's page a comment box. An open review
-  also takes comments on the whole review, and on a line through the "+"
-  by its number; they are added as findings (`lh review add`, perspective
-  `human` unless changed). Each runs the lh command, and shows its error
-  if it stops.
-- While it runs, `--web` on `lh status`, `lh issue list`, `lh issue show`,
-  `lh review list` and `lh review show` opens that page. `--no-open`
-  prints the URL instead, for example over SSH.
-- After a restart the port and token stay the same while the port is
-  free, so open pages keep working. `--port <n>` chooses the port.
+It prints the Markdown that shows the file; paste it into a text. A PNG or
+JPEG is stored as WebP if `cwebp` is installed and makes it smaller.
+`--original` keeps it as it is.
+
+To read in a browser, run `lh serve` in a terminal of its own. Only this
+machine can connect, and nothing is sent anywhere.
 
 ## work: work on an issue
 
     lh issue start 1
 
-This creates the branch `feature/issue-001-add-login-page` from the base
+This creates the branch `feature/issue-1-add-login-page` from the base
 branch (see `settings`) and switches to it.
 
 - It stops if tracked files have uncommitted changes. Commit or stash them
   first.
 - Untracked files stay where they are and come along.
-- Running it again later switches back to the same branch.
+- Running it again later switches back to the issue's newest branch.
+- `--branch <name>` makes another branch for the same issue.
 - Only open issues can be started.
 
 To keep your current checkout as it is, start the issue in a worktree:
 
     lh issue start 1 --worktree
-    cd .lh-worktrees/issue-001-add-login-page
+    cd .lh-worktrees/issue-1-add-login-page
 
 - The worktree is made under `.lh-worktrees/` at the repository root,
   which is kept out of git. lh prints the path; it cannot change your
   shell's directory itself.
 - Uncommitted changes in the current checkout do not matter here.
 - Running it again prints the path of the existing worktree.
-- Remove a worktree with `git worktree remove <path>` when you are done.
 
 If the work already has a branch, made before lh or by hand, attach it
 instead of making a new one:
@@ -187,135 +152,98 @@ instead of making a new one:
     lh issue link 16 feature/changelog              # base: base_branch
     lh issue link 16 feature/changelog --base develop
 
-After that, `lh issue start 16` switches to `feature/changelog`.
-
 While working:
 
-    lh issue comment 1 "Form done, validation next"
+    lh comment 1 "Form done, validation next"
     lh issue block 1 "Waiting for the API spec"     # set aside
     lh issue unblock 1                              # back to open
 
 - Blocked issues are not shown by `lh issue list`; use `--blocked`.
-- `lh issue show 1` lists the issue's activity: comments (numbered),
-  start, block, unblock, close, and its reviews with their verdicts.
-  `lh issue uncomment 1 2` deletes comment 2.
-- Issues, comments and review findings can refer to other things, and
-  in `lh serve` the references are links:
+- `lh show 1` lists the comments and what happened to the issue.
+- When Claude Code finishes a reply on an issue branch, lh records the files
+  it changed with its Edit and Write tools; `lh show 1` counts them.
+- `lh close 1` closes an issue without merging, and `lh reopen 1` opens it
+  again.
 
-      issue#3                        issue #3
-      review#2                       review #2
-      @src/a.zig:10                  line 10 of a file, on the branch of
-                                     the issue or review it is written in
-      @src/a.zig:10-20               lines 10 to 20
-      @main:src/a.zig                the file on the branch main
-      issue#3@src/a.zig              the file on issue #3's branch
-      review#2@main:src/a.zig:10-20  every part given
+When the work is committed, propose to merge it (see `review`). To let
+Claude pick issues and work through them, use `/lh-work` in Claude Code.
 
-  An issue without a branch yet uses the base branch. The file page in
-  the browser numbers the lines; click a number (shift-click for a range)
-  and "Copy reference" copies the reference to paste.
-- When Claude Code finishes a reply on an issue branch, the files it changed
-  with its Edit and Write tools are added to that issue.
+## review: propose, review and merge
 
-When the work is done and the review approved:
+On the issue branch, with the work committed:
 
-    lh review merge 2
+    lh pr create --body "Adds the form"
 
-- It merges review 2's branch into its base branch with a merge commit,
-  and closes the review's issues. Issues that depend on them can now be
-  started.
-- Only an approved review is merged, and only the commit it saw: after
-  new commits, or with uncommitted changes on the branch, start a new
-  review.
-- It stops without changing anything on a conflict, or when the base
-  branch is checked out with uncommitted changes.
-- `--squash` makes one commit without the branch's history.
-  `--keep-open` leaves the issues open. `--delete-branch` then deletes the
-  branch, and its worktree under `.lh-worktrees/`.
-- `lh issue close 1` closes an issue without merging.
+`lh pr` is short for `lh proposal`.
 
-To let Claude pick issues and work through them, use `/lh-work` in Claude
-Code.
+- The proposal belongs to the branch's issue and takes its title. `--issue
+  1,4` names other issues, `--no-issue` none, `--title` another title.
+- New commits on the branch are part of the proposal at once. Uncommitted
+  changes are not.
+- `--draft` makes a draft, also before there is a branch. `lh pr ready 2`
+  opens it.
+- A branch has one draft or open proposal at a time.
 
-## review: review the changes
+Read the changes and comment on them:
 
-On the issue branch:
+    lh pr diff 2
+    lh pr diff 2 --from a1b2c3d     # only what came after a commit
+    lh comment 2 "Password is logged" --at src/auth.zig:42 --category security
+    lh comment 2 "Split this file" --at src/auth.zig
+    lh comment 2 "No test for the error path"
 
-    lh review start --issue 1
+- The line number of `--at` is the one in the changed file.
+- A comment follows its line when new commits move it. When the line is
+  changed, the comment is shown as outdated with the commit it was made on.
+- `--category` is any name you like.
 
-This saves the diff from where the branch left its base to the working tree.
+Comments are numbered: 2.1 is the first comment of #2.
 
-- It contains commits and uncommitted changes to tracked files.
-- New files that git does not track yet are listed but not included. Add
-  `--include-untracked` to include them, or `git add` them first.
+    lh reply 2.1 "Kept: the name matches the API"
+    lh resolve 2.1 --note "Checked in parse()"   # --note is added as a reply
+    lh unresolve 2.1
+    lh react 2.1 ok                              # ok, not-sure, explain, what, done
+    lh edit 2.1 --body "..."
+    lh delete 2.1
 
-The review belongs to the issue:
+Then decide, and merge:
 
-- Without `--issue`, it belongs to the current branch's issue (an issue
-  branch, or one attached with `lh issue link`).
-- `--no-issue` makes a review of no issue. Its diff is against
-  `base_branch`.
-- `lh review link 2 1 4` makes review 2 belong to issues 1 and 4 too,
-  for a branch that does the work of several issues; `lh review unlink 2 4`
-  takes issue 4 away, `lh review unlink 2` all. Both appear in the issues'
-  activity.
-- `lh issue show 1` lists the issue's reviews with their verdicts, and on
-  the `--web` pages the issue and its reviews link to each other.
-- After request-changes, fix the code and start a new review of the same
-  issue; the issue shows them in order.
+    lh pr request-changes 2
+    lh pr approve 2
+    lh pr merge 2
 
-`lh issue show` sums up the lists of edited files that lh records in the
-issue in one line; `lh issue show 1 --full` shows the file as it is. The
-web page folds them.
+- A verdict is about the newest commit. After a new commit, approve again.
+- approve warns about unresolved comments. `lh config set require_resolved
+  true` makes approve and merge refuse instead.
+- merge makes a merge commit on the base branch, closes the proposal's
+  issues and deletes the branch and its worktree under `.lh-worktrees/`.
+- An issue stays open while another proposal of it is open. Drafts do not
+  count.
+- `--squash` makes one commit without the branch's history. `--keep-open`
+  leaves the issues open. `--keep-branch` keeps the branch, as does
+  `lh config set delete_branch_on_merge false` for every merge.
+- A branch that another proposal merges into is kept.
+- It stops without changing anything on a conflict, or when one of the two
+  branches has uncommitted changes.
 
-Then record findings, and a verdict:
+On a conflict, run this where the branch is checked out:
 
-    lh review add 1 security "Password is logged in debug mode" --at src/auth.zig:42
-    lh review add 1 style "Split this file" --at src/auth.zig
-    lh review add 1 tests "No test for the error path"
-    lh review verdict 1 request-changes     # or approve
+    lh pr update 2
 
-- The perspective (`security` above) is any name made of letters, digits,
-  `-` and `_`. `summary` is reserved.
-- `--at <file>:<line>` ties a finding to a line; the line number is the one
-  in the changed file. `--at <file>` ties it to the whole file. Without
-  `--at`, the finding is about the change as a whole.
-- approve finishes the review.
-- After request-changes the review stays open for more findings. Once the
-  fixes are in, run `lh review start` again for a fresh diff.
-- `lh review show` names each finding by its perspective and number, such
-  as `security.2`. Once one is handled, resolve it:
+It merges the base branch into the branch and names the files with
+conflicts. Edit them, `git add` them and run `git commit`.
 
-      lh review resolve 1 security.2 --in 2 --note "Checked in parse()"
-      lh review unresolve 1 security.2      # open it again
-      lh review reply 1 style.1 "Kept: the name matches the API"
+To look at proposals:
 
-  `--in` is the review that checked it; `--note` is added as a reply.
-  Replies show under the finding, in `lh review show` and on the page,
-  where each finding has a Reply button. A new review of the same issue,
-  and its `lh review start` and `lh review show`, list the earlier reviews'
-  unresolved findings; on the page each has a Resolve button. approve
-  with unresolved findings left is allowed, with a warning.
-- A verdict does not close the issue.
-- `lh review cancel 1` finishes a review without a verdict, for example one
-  started with the wrong changes. It can be run from any terminal.
-- If a Claude Code session started that review, its next tool call is
-  refused once with the reason, so Claude stops working on it and reports.
-  Claude is not interrupted while it is thinking; it hears at that call.
+    lh pr list          # drafts and open ones
+    lh pr list --all    # also merged and closed ones
+    lh show 2
 
-To look at reviews:
+`lh close 2` closes a proposal without merging it. `lh pr link 2 4` connects
+it to another issue, and `lh pr unlink 2 4` takes that back.
 
-    lh review show 1         # each finding below the diff lines it is about
-    lh review show 1 --web   # the whole diff with the findings, in the browser
-    lh review diff 1         # the saved diff
-    lh review list
-
-- In the `--web` page, files with findings are open and the others folded.
-- `lh review diff` is colored in a terminal. Piped, it is a plain patch,
-  so `lh review diff 1 | delta` works too.
-
-`/lh-review` in Claude Code reviews the changes from several perspectives
-and records the result.
+`/lh-review` in Claude Code reviews a proposal from several perspectives and
+records the result.
 
 ## parallel: several agents at once
 
@@ -324,12 +252,12 @@ Run each agent in its own git worktree inside the repository directory.
 `.localhub/` by looking upward from the current directory, so a worktree
 outside the repository gets "not a localhub project".
 
-- All worktrees share `.localhub/`. Issue numbers and reviews are common,
-  and two agents never get the same id.
-- `lh issue start` and `lh review start` use the branch and the changes of
-  the worktree they run in.
+- All worktrees share `.localhub/`, and two agents never get the same
+  number.
+- `lh issue start` and `lh pr create` use the branch of the worktree they
+  run in.
 - A branch can be checked out in only one worktree, so two agents cannot
-  start the same issue.
+  start the same branch.
 - Use `--depends` so no agent starts an issue before the work it needs is
   closed.
 
@@ -338,7 +266,8 @@ outside the repository gets "not a localhub project".
     lh config get
     lh config set base_branch develop
 
-`base_branch` is where `lh issue start` creates new branches.
+`base_branch` is where `lh issue start` creates new branches and where
+proposals merge to.
 
 - `lh init` sets it to the branch you were on.
 - `lh issue start <id> --from <branch>` overrides it once.
@@ -383,13 +312,15 @@ can still run any of these commands yourself.
 
 Everything is in `.localhub/` at the repository root:
 
-    issues/open/ blocked/ closed/   one Markdown file per issue
-    reviews/active/ done/           one directory per review, with diff.patch
-    memory/patterns.jsonl           remembered patterns
-    config                          settings (see `settings`)
+    lh.db                   issues, proposals and comments (SQLite 3 format)
+    files/                  attached files
+    memory/patterns.jsonl   remembered patterns
+    config                  settings (see `settings`)
 
 - It is excluded from git, so it stays on this machine, in this clone.
 - A new clone starts empty. To keep the data, back up the directory.
+- The commits of proposals are kept in git under `refs/lh/`, so they can be
+  shown after their branch is changed or deleted.
 
 Worktrees made by `lh issue start --worktree` are in `.lh-worktrees/` at
 the repository root, also excluded from git.
@@ -397,7 +328,7 @@ the repository root, also excluded from git.
 ## remove: stop using lh
 
     lh uninstall --dry-run
-    lh uninstall              # keeps .localhub/ (issues, reviews, memory)
+    lh uninstall              # keeps .localhub/ (issues, proposals, memory)
     lh uninstall --purge      # deletes .localhub/ too
 
 - Hooks, slash commands and the `CLAUDE.local.md` section are removed.

@@ -1,8 +1,14 @@
-//! The database of a repository, `.localhub/lh.db`. All SQL is in this file.
+//! The database of a repository, `.localhub/lh.db`. All SQL is in this file and in `db/`.
 
 const std = @import("std");
 const sqbyte = @import("sqbyte");
 const paths = @import("paths.zig");
+
+pub const items = @import("db/items.zig");
+pub const attachments = @import("db/attachments.zig");
+pub const comments = @import("db/comments.zig");
+pub const issues = @import("db/issues.zig");
+pub const proposals = @import("db/proposals.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = sqbyte.Value;
@@ -20,12 +26,40 @@ pub const Error = sqbyte.Error || error{
     UnexpectedValue,
 };
 
+/// A change that the rules of lh do not allow. `Db.refusal` says why.
+pub const RuleError = error{
+    InvalidRequest,
+    NotFound,
+    NotAuthor,
+    EditConflict,
+    InvalidState,
+    BranchHasProposal,
+    HasDependents,
+    NotApproved,
+    UnresolvedComments,
+};
+
+pub const Author = struct {
+    kind: enum { human, agent },
+    name: []const u8,
+
+    pub fn eql(a: Author, b: Author) bool {
+        return a.kind == b.kind and std.mem.eql(u8, a.name, b.name);
+    }
+};
+
+/// Who makes a change, and when: UTC as "2026-01-31T09:15:00Z".
+pub const By = struct { author: Author, at: []const u8 };
+
 pub const Db = struct {
+    gpa: Allocator,
     handle: *sqbyte.Database,
+    /// Why the last change was refused.
+    refusal: []u8 = &.{},
 
     /// Opens the database, creating it if missing. `:memory:` keeps it in memory.
     pub fn open(gpa: Allocator, path: []const u8) Error!Db {
-        const db: Db = .{ .handle = try .open(gpa, path, .{}) };
+        var db: Db = .{ .gpa = gpa, .handle = try .open(gpa, path, .{}) };
         errdefer db.close();
         try db.handle.exec(busy_timeout);
         if (try db.version() == 0) try db.create();
@@ -33,29 +67,44 @@ pub const Db = struct {
         return db;
     }
 
-    pub fn close(db: Db) void {
+    pub fn close(db: *Db) void {
+        db.gpa.free(db.refusal);
         db.handle.close();
     }
 
-    /// What went wrong in the last call that failed with `err`.
-    pub fn errorMessage(db: Db, err: sqbyte.Error) []const u8 {
-        return db.handle.errorMessage(err);
+    /// Keeps the reason and returns `err`.
+    pub fn refuse(db: *Db, err: anytype, comptime format: []const u8, args: anytype) (@TypeOf(err) || Allocator.Error) {
+        const refusal = try std.fmt.allocPrint(db.gpa, format, args);
+        db.gpa.free(db.refusal);
+        db.refusal = refusal;
+        return err;
     }
 
-    pub fn begin(db: Db) Error!void {
+    /// Why a call failed, in words for the user. Null if the database has nothing to say.
+    pub fn explain(db: *Db, err: anyerror) ?[]const u8 {
+        inline for (comptime std.meta.fieldNames(RuleError)) |name| {
+            if (err == @field(anyerror, name)) return db.refusal;
+        }
+        inline for (comptime std.meta.fieldNames(sqbyte.Error)) |name| {
+            if (err == @field(anyerror, name)) return db.handle.errorMessage(@field(sqbyte.Error, name));
+        }
+        return null;
+    }
+
+    pub fn begin(db: *Db) Error!void {
         try db.handle.exec("BEGIN IMMEDIATE");
     }
 
-    pub fn commit(db: Db) Error!void {
+    pub fn commit(db: *Db) Error!void {
         try db.handle.exec("COMMIT");
     }
 
     /// For `errdefer`: does nothing if the transaction is over already.
-    pub fn rollback(db: Db) void {
+    pub fn rollback(db: *Db) void {
         db.handle.rollback() catch {};
     }
 
-    fn create(db: Db) Error!void {
+    fn create(db: *Db) Error!void {
         try db.begin();
         errdefer db.rollback();
         // Another process may have created it while this one waited.
@@ -66,21 +115,27 @@ pub const Db = struct {
         try db.commit();
     }
 
-    fn version(db: Db) Error!i64 {
+    fn version(db: *Db) Error!i64 {
         const statement = try db.prepare("PRAGMA user_version", .{});
         defer statement.deinit();
         return if (try statement.step()) readValue(i64, statement.column(0)) else 0;
     }
 
     /// Runs one statement and ignores its rows. `args` is a tuple for the `?`s.
-    fn run(db: Db, sql: []const u8, args: anytype) Error!void {
+    pub fn run(db: *Db, sql: []const u8, args: anytype) Error!void {
         const statement = try db.prepare(sql, args);
         defer statement.deinit();
         while (try statement.step()) {}
     }
 
-    /// The rows as `T`s, whose fields are the columns in order. `arena` owns the text.
-    fn all(db: Db, arena: Allocator, comptime T: type, sql: []const u8, args: anytype) Error![]T {
+    /// The id of the last row that `run` inserted.
+    pub fn lastId(db: *Db) Error!u32 {
+        return std.math.cast(u32, db.handle.last_insert_rowid) orelse error.UnexpectedValue;
+    }
+
+    /// The rows as `T`s. The fields of `T`, with those of structs in it, are the
+    /// columns in order. `arena` owns the text.
+    pub fn all(db: *Db, arena: Allocator, comptime T: type, sql: []const u8, args: anytype) Error![]T {
         const statement = try db.prepare(sql, args);
         defer statement.deinit();
         var rows: std.ArrayList(T) = .empty;
@@ -89,13 +144,13 @@ pub const Db = struct {
     }
 
     /// The first row, or null if there is none.
-    fn first(db: Db, arena: Allocator, comptime T: type, sql: []const u8, args: anytype) Error!?T {
+    pub fn first(db: *Db, arena: Allocator, comptime T: type, sql: []const u8, args: anytype) Error!?T {
         const statement = try db.prepare(sql, args);
         defer statement.deinit();
         return if (try statement.step()) try readRow(arena, T, statement) else null;
     }
 
-    fn prepare(db: Db, sql: []const u8, args: anytype) Error!*sqbyte.Statement {
+    fn prepare(db: *Db, sql: []const u8, args: anytype) Error!*sqbyte.Statement {
         const statement = try db.handle.prepare(sql);
         errdefer statement.deinit();
         std.debug.assert(statement.parameterCount() == args.len);
@@ -116,18 +171,27 @@ fn toValue(arg: anytype) Value {
 }
 
 fn readRow(arena: Allocator, comptime T: type, statement: *const sqbyte.Statement) Error!T {
-    const fields = @typeInfo(T).@"struct".field_names;
-    std.debug.assert(statement.columnCount() == fields.len);
-    var row: T = undefined;
-    inline for (fields, 0..) |name, i| {
-        const read = try readValue(@FieldType(T, name), statement.column(i));
-        @field(row, name) = switch (@FieldType(T, name)) {
-            []const u8 => try arena.dupe(u8, read),
-            ?[]const u8 => if (read) |text| try arena.dupe(u8, text) else null,
-            else => read,
-        };
-    }
+    var next_column: usize = 0;
+    const row = try readColumns(arena, T, statement, &next_column);
+    std.debug.assert(statement.columnCount() == next_column);
     return row;
+}
+
+fn readColumns(arena: Allocator, comptime T: type, statement: *const sqbyte.Statement, next_column: *usize) Error!T {
+    if (@typeInfo(T) == .@"struct") {
+        var row: T = undefined;
+        inline for (@typeInfo(T).@"struct".field_names) |name| {
+            @field(row, name) = try readColumns(arena, @FieldType(T, name), statement, next_column);
+        }
+        return row;
+    }
+    const read = try readValue(T, statement.column(next_column.*));
+    next_column.* += 1;
+    return switch (T) {
+        []const u8 => try arena.dupe(u8, read),
+        ?[]const u8 => if (read) |text| try arena.dupe(u8, text) else null,
+        else => read,
+    };
 }
 
 fn readValue(comptime T: type, value: Value) error{UnexpectedValue}!T {
@@ -143,31 +207,36 @@ fn readValue(comptime T: type, value: Value) error{UnexpectedValue}!T {
 
 const testing = std.testing;
 
+test {
+    _ = @import("db/test.zig");
+}
+
 const insert_item =
     "INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES (?, ?, 'human', 'user', ?3, ?3)";
 const test_time = "2026-01-31T09:15:00Z";
 
 test "rows are read as a struct" {
-    const db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .open(testing.allocator, ":memory:");
     defer db.close();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const Item = struct { id: u32, kind: enum { issue, proposal }, title: []const u8, is_deleted: bool, deleted_by: ?[]const u8 };
-    const select = "SELECT id, kind, title, is_deleted, NULL FROM items WHERE id = ?";
+    const Item = struct { id: u32, kind: items.Kind, title: []const u8, author: Author, is_deleted: bool, reason: ?[]const u8 };
+    const select = "SELECT id, kind, title, author_kind, author, is_deleted, NULL FROM items WHERE id = ?";
 
     try db.run(insert_item, .{ .proposal, "ログイン", test_time });
     const item = (try db.first(arena.allocator(), Item, select, .{1})).?;
     try testing.expectEqual(1, item.id);
     try testing.expectEqual(.proposal, item.kind);
     try testing.expectEqualStrings("ログイン", item.title);
+    try testing.expect(item.author.eql(.{ .kind = .human, .name = "user" }));
     try testing.expect(!item.is_deleted);
-    try testing.expectEqual(null, item.deleted_by);
+    try testing.expectEqual(null, item.reason);
     try testing.expectEqual(null, try db.first(arena.allocator(), Item, select, .{2}));
     try testing.expectEqual(1, (try db.all(arena.allocator(), Item, select, .{1})).len);
 }
 
 test "a value of another type is an error" {
-    const db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .open(testing.allocator, ":memory:");
     defer db.close();
     const Row = struct { value: u8 };
     for ([_][]const u8{ "SELECT 'text'", "SELECT NULL", "SELECT 256" }) |sql| {
@@ -176,7 +245,7 @@ test "a value of another type is an error" {
 }
 
 test "the schema refuses rows that break its rules" {
-    const db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .open(testing.allocator, ":memory:");
     defer db.close();
     try testing.expectError(error.Constraint, db.run(insert_item, .{ .issue, "", test_time }));
     const insert_event =
@@ -191,7 +260,7 @@ test "a database is kept, a rolled back change is not, and a newer one is refuse
     defer testing.allocator.free(path);
     const Count = struct { items: u32 };
     {
-        const db: Db = try .open(testing.allocator, path);
+        var db: Db = try .open(testing.allocator, path);
         defer db.close();
         try db.run(insert_item, .{ .issue, "Kept", test_time });
         try db.begin();
@@ -199,7 +268,7 @@ test "a database is kept, a rolled back change is not, and a newer one is refuse
         db.rollback();
     }
     {
-        const db: Db = try .open(testing.allocator, path);
+        var db: Db = try .open(testing.allocator, path);
         defer db.close();
         const count = (try db.first(testing.allocator, Count, "SELECT count(*) FROM items", .{})).?;
         try testing.expectEqual(1, count.items);

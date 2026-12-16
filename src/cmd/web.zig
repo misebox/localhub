@@ -18,7 +18,6 @@ const issues = @import("../lib/issues.zig");
 const refs = @import("../lib/refs.zig");
 const paths = @import("../lib/paths.zig");
 const date = @import("../lib/date.zig");
-const issue_cmd = @import("issue.zig");
 const view = @import("review_view.zig");
 
 const lh = paths.localhub_dir;
@@ -382,7 +381,7 @@ fn loadIssues(arena: std.mem.Allocator, io: Io) ![]Issue {
                 .status = status,
                 .path = path,
                 .content = content,
-                .waiting = if (closed) "" else try issue_cmd.waitingFor(arena, io, content),
+                .waiting = if (closed) "" else try issues.waitingFor(arena, io, content),
                 .updated = @max(modified(io, path), modified(io, log)),
             });
         }
