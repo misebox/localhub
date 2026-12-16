@@ -54,7 +54,10 @@ fn tell(gpa: Allocator, arena: Allocator, io: Io) !void {
 
     var message: std.Io.Writer.Allocating = .init(arena);
     for (requests, try session.take(candidates, only_own_items)) |request, is_new| {
-        if (is_new) try writeRequest(&message.writer, request);
+        if (!is_new) continue;
+        // CLAUDE.local.md tells agents that requests start with this.
+        try message.writer.writeAll("lh ask-watch: ");
+        try writeRequest(&message.writer, request);
     }
     if (message.written().len == 0) return;
     const output = .{ .hookSpecificOutput = .{

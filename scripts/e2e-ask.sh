@@ -40,7 +40,7 @@ silent
 ok "$lh" ask 2
 hook s1 PostToolUse
 has '"hookEventName":"PostToolUse"'
-has "#2 (From an agent)"
+has "lh ask-watch: e2e asks an agent to look at #2 (From an agent)"
 hook s1 PostToolUse
 silent
 ok "$lh" ask 2 --cancel
