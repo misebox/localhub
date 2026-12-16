@@ -70,7 +70,7 @@ fi
 
 out=.zig-cache/docker/$target
 echo "Building lh for $target"
-"${zig[@]}" build -Dtarget="$target" -Doptimize=ReleaseSafe --prefix "$out"
+"${zig[@]}" build -Dtarget="$target" --prefix "$out"
 step "Built $out/bin/lh"
 
 # Unchanged Dockerfile: Docker reuses the cached image, nothing piles up.
