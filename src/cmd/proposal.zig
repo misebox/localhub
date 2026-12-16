@@ -5,8 +5,12 @@ const branches = @import("../lib/branches.zig");
 const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
+const lists = @import("../api/lists.zig");
+const merging = @import("../lib/merging.zig");
 const paths = @import("../lib/paths.zig");
+const print_json = @import("print_json.zig");
 const show_mod = @import("show.zig");
+const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
 const Writer = std.Io.Writer;
@@ -23,7 +27,10 @@ pub const usage =
     \\                       Propose to merge the current branch. Without --title:
     \\                       the issue's title, or the subject of the first commit.
     \\                       Without --issue: the issue of the branch
-    \\  list [--all]         Draft and open proposals; --all adds merged and closed
+    \\  list [--all] [--json | --web]
+    \\                       Draft and open proposals; --all adds merged and
+    \\                       closed. --json: as JSON. --web: in the browser,
+    \\                       while `lh serve` runs
     \\  ready <id>           Open a draft
     \\  draft <id>           Make an open proposal a draft
     \\  diff <id> [--from <commit>] [--to <commit>]
@@ -65,7 +72,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         app.fail("unknown proposal subcommand: {s} (run `lh pr --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .create => "lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]",
-        .list => "lh pr list [--all]",
+        .list => "lh pr list [--all] [--json | --web]",
         .ready => "lh pr ready <id>",
         .draft => "lh pr draft <id>",
         .diff => "lh pr diff <id> [--from <commit>] [--to <commit>]",
@@ -196,9 +203,21 @@ fn readText(app: *App, path: []const u8) ![]const u8 {
 
 fn list(app: *App, args: *Args) !void {
     var shows_all = false;
+    var is_json = false;
+    var page: web.Options = .{};
     while (args.next()) |arg| {
-        if (args_mod.isFlag(arg, "--all")) shows_all = true else args.unexpected(arg);
+        if (args_mod.isFlag(arg, "--all")) {
+            shows_all = true;
+        } else if (args_mod.isFlag(arg, "--json")) {
+            is_json = true;
+        } else if (!page.take(arg)) args.unexpected(arg);
     }
+    page.check(app.io);
+    if (page.web) {
+        // The page has no list of drafts and open ones together.
+        return web.open(app.arena, app.io, if (shows_all) "/proposals?state=all" else "/proposals?state=open", page);
+    }
+    if (is_json) return print_json.all(app, lists.listProposals, if (shows_all) "all" else "active");
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
     try writeList(app, &stdout.interface, shows_all);
@@ -330,52 +349,16 @@ fn merge(app: *App, args: *Args) !void {
     }
 
     try app.begin();
-    const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    const proposal = try proposals.get(&app.db, app.arena, id);
-    if (item.state != .open) app.fail("#{d} is {t}; only an open proposal can be merged", .{ id, item.state });
-    const branch = proposal.branch orelse app.fail("#{d} has no branch", .{id});
-    const commits = try app.commitsOf(id) orelse app.fail("the branch {s} is gone", .{branch});
-    try proposals.checkMergeable(&app.db, app.arena, id, .{ .head = commits.head, .requires_resolved = app.config.require_resolved });
-    for ([_][]const u8{ branch, proposal.base_branch }) |name| {
-        if (try branches.dirtyWorktree(app.arena, app.io, name)) |worktree| {
-            app.fail("{s} has uncommitted changes in {s}: commit or stash them first", .{ name, worktree });
-        }
-    }
-    const base = try branches.tip(app.arena, app.io, proposal.base_branch) orelse
-        app.fail("base branch {s} does not exist", .{proposal.base_branch});
-    const tree = switch (try branches.tryMerge(app.arena, app.io, base, commits.head)) {
-        .clean => |tree| tree,
-        .conflicts => |conflicts| app.fail("{s} conflicts with {s} in {s}: run `lh pr update {d}`", .{
-            branch, proposal.base_branch, try std.mem.join(app.arena, ", ", conflicts), id,
-        }),
-    };
-    const merge_commit = try branches.merge(app.arena, app.io, .{
-        .base_branch = proposal.base_branch,
-        .base = base,
-        .head = commits.head,
-        .tree = tree,
-        .message = try std.fmt.allocPrint(app.arena, "Merge proposal#{d}: {s}", .{ id, item.title }),
+    const result = try merging.merge(app, id, .{
         .is_squash = is_squash,
+        .keeps_issues = keeps_issues,
+        .deletes_branch = deletes_branch,
     });
-    try proposals.recordMerge(&app.db, id, commits, merge_commit, app.by);
-    const closed: []const u32 = if (keeps_issues) &.{} else try proposals.closeFinishedIssues(&app.db, app.arena, id, app.by);
-    const kept_reason = if (deletes_branch) try deleteBranch(app, id, branch, proposal.base_branch, commits.head) else null;
     try app.commit();
 
-    try app.print("Merged #{d} into {s} ({s})\n", .{ id, proposal.base_branch, merge_commit[0..10] });
-    for (closed) |issue| try app.print("Closed #{d}\n", .{issue});
-    if (kept_reason) |reason| {
-        cli.warn(app.io, "kept {s}: {s}", .{ branch, reason });
-    } else if (deletes_branch) try app.print("Deleted the branch {s}\n", .{branch});
-}
-
-/// Returns why the branch was kept, or null.
-fn deleteBranch(app: *App, id: u32, branch: []const u8, base_branch: []const u8, head: []const u8) !?[]const u8 {
-    for (try proposals.listInto(&app.db, app.arena, branch)) |other| {
-        return try std.fmt.allocPrint(app.arena, "#{d} merges into it", .{other.id});
-    }
-    const root = try std.process.currentPathAlloc(app.io, app.arena);
-    const kept_reason = try branches.deleteMerged(app.arena, app.io, root, branch, base_branch, head);
-    if (kept_reason == null) try items.addEvent(&app.db, id, .{ .kind = .branch_deleted, .detail = branch }, app.by);
-    return kept_reason;
+    try app.print("Merged #{d} into {s} ({s})\n", .{ id, result.base_branch, result.commit[0..10] });
+    for (result.closed_issues) |issue| try app.print("Closed #{d}\n", .{issue});
+    if (result.kept_branch_reason) |reason| {
+        cli.warn(app.io, "kept {s}: {s}", .{ result.branch, reason });
+    } else if (deletes_branch) try app.print("Deleted the branch {s}\n", .{result.branch});
 }

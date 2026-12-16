@@ -80,6 +80,12 @@ pub fn findActive(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
     return if (row) |found| found.id else null;
 }
 
+/// The proposal that a review of an older lh became.
+pub fn findByReview(db: *Db, arena: Allocator, review: u32) !?u32 {
+    const row = try db.first(arena, struct { id: u32 }, "SELECT proposal_id FROM legacy_reviews WHERE review_id = ?", .{review});
+    return if (row) |found| found.id else null;
+}
+
 fn checkBranchIsFree(db: *Db, arena: Allocator, branch: []const u8, own_id: ?u32) !void {
     const other = try findActive(db, arena, branch) orelse return;
     if (other != own_id) return db.refuse(error.BranchHasProposal, "{s} already has #{d}", .{ branch, other });

@@ -6,8 +6,11 @@ const db_mod = @import("../lib/db.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const lists = @import("../api/lists.zig");
 const paths = @import("../lib/paths.zig");
+const print_json = @import("print_json.zig");
 const update_cmd = @import("update.zig");
+const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
 const Writer = std.Io.Writer;
@@ -46,7 +49,9 @@ pub const usage =
     \\
     \\Look:
     \\  list [--all|--blocked]   Open issues ("waits for #N" while a dependency
-    \\                           is open); --all adds blocked and closed ones
+    \\                           is open); --all adds blocked and closed ones.
+    \\                           --json: as JSON. --web: in the browser, while
+    \\                           `lh serve` runs
     \\
     \\show, edit, comment, close and delete work on issues and proposals alike:
     \\lh show 3, lh close 3, ... (`lh help` lists them).
@@ -70,7 +75,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .block => "lh issue block <id> <reason>",
         .unblock => "lh issue unblock <id>",
-        .list => "lh issue list [--all | --blocked]",
+        .list => "lh issue list [--all | --blocked] [--json | --web]",
     } };
     switch (sub) {
         .create => try create(app, &args),
@@ -411,14 +416,28 @@ fn link(app: *App, args: *Args) !void {
 // ---- List ----
 
 fn list(app: *App, args: *Args) !void {
-    var states: []const items.State = &.{.open};
+    var shown: enum { open, blocked, all } = .open;
+    var is_json = false;
+    var page: web.Options = .{};
     while (args.next()) |arg| {
         if (args_mod.isFlag(arg, "--all")) {
-            states = &.{ .open, .blocked, .closed };
+            shown = .all;
         } else if (args_mod.isFlag(arg, "--blocked")) {
-            states = &.{.blocked};
-        } else args.unexpected(arg);
+            shown = .blocked;
+        } else if (args_mod.isFlag(arg, "--json")) {
+            is_json = true;
+        } else if (!page.take(arg)) args.unexpected(arg);
     }
+    page.check(app.io);
+    if (page.web) {
+        return web.open(app.arena, app.io, try std.fmt.allocPrint(app.arena, "/issues?state={t}", .{shown}), page);
+    }
+    if (is_json) return print_json.all(app, lists.listIssues, @tagName(shown));
+    const states: []const items.State = switch (shown) {
+        .open => &.{.open},
+        .blocked => &.{.blocked},
+        .all => &.{ .open, .blocked, .closed },
+    };
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
     try writeList(app, &stdout.interface, states);

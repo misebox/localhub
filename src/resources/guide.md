@@ -121,8 +121,12 @@ It prints the Markdown that shows the file; paste it into a text. A PNG or
 JPEG is stored as WebP if `cwebp` is installed and makes it smaller.
 `--original` keeps it as it is.
 
-To read in a browser, run `lh serve` in a terminal of its own. Only this
-machine can connect, and nothing is sent anywhere.
+To read and write in a browser, run `lh serve` in a terminal of its own. Only
+this machine can connect, and nothing is sent anywhere. While it runs,
+`lh show 1 --web` opens the page of #1.
+
+For scripts, `--json` on `lh show`, `lh issue list` and `lh pr list` prints
+JSON.
 
 ## work: work on an issue
 

@@ -44,9 +44,9 @@ pub const Commit = struct {
 /// The commits of a proposal from `base` to `head`, oldest first. Those that were
 /// replaced are where their time puts them.
 pub fn listCommits(arena: Allocator, io: Io, proposal: u32, base: []const u8, head: []const u8) ![]Commit {
-    const in_branch = try commits_mod.logArgs(arena, io, &.{ "--topo-order", head, "--not", base });
+    const in_branch = try commits_mod.log(arena, io, &.{ "--topo-order", head, "--not", base }, &.{});
     const kept = try std.fmt.allocPrint(arena, "--glob=refs/lh/{d}/", .{proposal});
-    const replaced = try commits_mod.logArgs(arena, io, &.{ kept, "--not", head, base });
+    const replaced = try commits_mod.log(arena, io, &.{ kept, "--not", head, base }, &.{});
 
     var list: std.ArrayList(Commit) = .empty;
     var next_replaced = replaced.len;
@@ -75,12 +75,18 @@ pub fn followLine(arena: Allocator, io: Io, from: []const u8, to: []const u8, pl
     return placeAfter(try diff_mod.parse(arena, patch), place);
 }
 
-fn placeAfter(files: []const diff_mod.File, place: Place) ?Place {
+/// Where a line is after the changes in `files`.
+pub fn placeAfter(files: []const diff_mod.File, place: Place) ?Place {
     const file = for (files) |file| {
         if (std.mem.eql(u8, file.old_path orelse file.path, place.path) and file.status != .added) break file;
     } else return place;
     if (file.status == .deleted) return null;
     const line = place.line orelse return .{ .path = file.path, .line = null };
+    return .{ .path = file.path, .line = lineAfter(file, line) orelse return null };
+}
+
+/// Where a line of the old file is in the new one. Null if it was changed.
+pub fn lineAfter(file: diff_mod.File, line: u32) ?u32 {
     var added: u32 = 0;
     var removed: u32 = 0;
     for (file.hunks) |hunk| {
@@ -95,12 +101,12 @@ fn placeAfter(files: []const diff_mod.File, place: Place) ?Place {
         added += range.new_count;
         removed += range.old_count;
     }
-    return .{ .path = file.path, .line = line + added - removed };
+    return line + added - removed;
 }
 
 /// The text of a file in a commit, or null if it is not there.
 pub fn readFile(arena: Allocator, io: Io, commit: []const u8, path: []const u8) !?[]const u8 {
-    const result = try git.run(arena, io, &.{ "show", try std.fmt.allocPrint(arena, "{s}:{s}", .{ commit, path }) });
+    const result = try git.run(arena, io, &.{ "cat-file", "blob", try std.fmt.allocPrint(arena, "{s}:{s}", .{ commit, path }) });
     return if (result.success()) result.stdout else null;
 }
 
@@ -121,7 +127,15 @@ pub const MergeResult = union(enum) {
 
 /// Merges two commits without touching any working tree.
 pub fn tryMerge(arena: Allocator, io: Io, base: []const u8, head: []const u8) !MergeResult {
-    const result = try git.run(arena, io, &.{ "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head });
+    return parseMerge(arena, try git.run(arena, io, &mergeArgs(base, head)));
+}
+
+pub fn mergeArgs(base: []const u8, head: []const u8) [7][]const u8 {
+    return .{ "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head };
+}
+
+/// The result of git with `mergeArgs`.
+pub fn parseMerge(arena: Allocator, result: git.GitResult) !MergeResult {
     if (result.exit_code > 1) return error.GitCommandFailed;
     var parts = std.mem.tokenizeScalar(u8, result.stdout, 0);
     const tree = parts.next() orelse return error.GitCommandFailed;
@@ -131,32 +145,22 @@ pub fn tryMerge(arena: Allocator, io: Io, base: []const u8, head: []const u8) !M
     return .{ .conflicts = files.items };
 }
 
-pub const Merge = struct {
-    base_branch: []const u8,
-    /// Newest commit of the base branch.
-    base: []const u8,
-    /// Newest commit of the branch.
-    head: []const u8,
-    tree: []const u8,
-    message: []const u8,
-    is_squash: bool,
-};
+/// Makes a commit and returns its hash. No branch gets it.
+pub fn commitTree(arena: Allocator, io: Io, tree: []const u8, parents: []const []const u8, message: []const u8) ![]const u8 {
+    var args: std.ArrayList([]const u8) = .empty;
+    try args.appendSlice(arena, &.{ "commit-tree", tree, "-m", message });
+    for (parents) |parent| try args.appendSlice(arena, &.{ "-p", parent });
+    return trim(try git.runOrFail(arena, io, args.items));
+}
 
-/// Makes the merge commit and moves the base branch to it, with the files where it
-/// is checked out. Returns the commit.
-pub fn merge(arena: Allocator, io: Io, m: Merge) ![]const u8 {
-    const parents: []const []const u8 = if (m.is_squash) &.{ "-p", m.base } else &.{ "-p", m.base, "-p", m.head };
-    const commit = trim(try git.runOrFail(arena, io, try std.mem.concat(arena, []const u8, &.{
-        &.{ "commit-tree", m.tree }, parents, &.{ "-m", m.message },
-    })));
-    if (try git.worktreeOf(arena, io, m.base_branch)) |worktree| {
-        const result = try git.runIn(arena, io, worktree, &.{ "merge", "--ff-only", "--quiet", commit });
-        if (!result.success()) return error.GitCommandFailed;
-    } else {
-        const ref = try std.fmt.allocPrint(arena, "refs/heads/{s}", .{m.base_branch});
-        _ = try git.runOrFail(arena, io, &.{ "update-ref", "-m", m.message, ref, commit, m.base });
-    }
-    return commit;
+/// Moves a branch from `old` to `new`, which has `old` before it, with the files
+/// where the branch is checked out. Returns why it failed, or null.
+pub fn advance(arena: Allocator, io: Io, branch: []const u8, old: []const u8, new: []const u8) !?[]const u8 {
+    const result = if (try git.worktreeOf(arena, io, branch)) |worktree|
+        try git.runIn(arena, io, worktree, &.{ "merge", "--ff-only", "--quiet", new })
+    else
+        try git.run(arena, io, &.{ "update-ref", "-m", "lh: merge", try std.fmt.allocPrint(arena, "refs/heads/{s}", .{branch}), new, old });
+    return if (result.success()) null else trim(result.stderr);
 }
 
 /// The worktree that has the branch and changes in its tracked files, or null.

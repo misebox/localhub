@@ -209,7 +209,7 @@ test("settled conflicts make a merge commit that needs a new verdict", async () 
     ...resolution,
     files: files.slice(1),
   });
-  expect(part.body.error.details).toEqual(["assets/logo.png"]);
+  expect(part.body.error.message).toBe("assets/logo.png is not resolved");
   const { body } = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
   expect(body).toMatchObject({ verdict: null, mergeability: { status: "mergeable", paths: [] } });
   const again = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);

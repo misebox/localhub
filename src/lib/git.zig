@@ -28,7 +28,18 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !GitR
 
 /// Like `run`, in the directory `dir`.
 pub fn runIn(allocator: std.mem.Allocator, io: Io, dir: []const u8, args: []const []const u8) !GitResult {
-    const argv = try std.mem.concat(allocator, []const u8, &.{ &.{ "git", "-c", "core.quotePath=false" }, args });
+    return spawn(allocator, io, dir, &.{ "git", "-c", "core.quotePath=false" }, args);
+}
+
+/// Like `run`, with another index file. `index_path` is absolute.
+pub fn runWithIndex(allocator: std.mem.Allocator, io: Io, index_path: []const u8, args: []const []const u8) !GitResult {
+    const variable = try std.fmt.allocPrint(allocator, "GIT_INDEX_FILE={s}", .{index_path});
+    defer allocator.free(variable);
+    return spawn(allocator, io, paths.invocation_dir, &.{ "env", variable, "git" }, args);
+}
+
+fn spawn(allocator: std.mem.Allocator, io: Io, dir: []const u8, program: []const []const u8, args: []const []const u8) !GitResult {
+    const argv = try std.mem.concat(allocator, []const u8, &.{ program, args });
     defer allocator.free(argv);
 
     const result = try std.process.run(allocator, io, .{ .argv = argv, .cwd = .{ .path = dir } });

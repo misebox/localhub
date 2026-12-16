@@ -38,6 +38,11 @@ pub const RuleError = error{
     HasDependents,
     NotApproved,
     UnresolvedComments,
+    /// A branch has newer commits than the one the user saw.
+    StaleCommit,
+    MergeConflict,
+    UncommittedChanges,
+    FileTooLarge,
 };
 
 pub const Author = struct {

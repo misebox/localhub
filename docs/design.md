@@ -381,7 +381,7 @@ erDiagram
 エラーの形:
 
 ```json
-{ "error": { "code": "unresolved_comments", "message": "2 comments are unresolved", "details": ["13.1", "13.3"] } }
+{ "error": { "code": "unresolved_comments", "message": "unresolved comments: #13.1 #13.3" } }
 ```
 
 | HTTP | `code` |
@@ -392,6 +392,7 @@ erDiagram
 | 404 | `not_found` |
 | 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes` |
 | 413 | `file_too_large` |
+| 500 | `internal_error` |
 
 ### エンドポイント
 
@@ -488,7 +489,7 @@ proposal の応答:
   "issues": [{ "id": 3, "title": "Login", "state": "open" }],
   "verdict": null,
   "approveBlockers": ["unresolved_comments"],
-  "mergeability": { "status": "conflicting", "baseCommit": "c0ffee…", "paths": ["login.ts"] },
+  "mergeability": { "status": "conflicting", "paths": ["login.ts"] },
   "commits": [
     { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
   ],

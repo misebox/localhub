@@ -29,6 +29,9 @@ pub const File = struct {
     old_path: ?[]const u8 = null,
     status: Status = .modified,
     binary: bool = false,
+    /// Hash of the new content, as long as the diff has it. Null if only the name
+    /// or the mode changed.
+    blob: ?[]const u8 = null,
     hunks: []const Hunk = &.{},
 
     /// Index of the line with new line number `n` (context or added), or null.
@@ -115,6 +118,8 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) ![]File {
         } else if (std.mem.startsWith(u8, line, "--- ")) {
             const p = line[4..];
             if (!std.mem.eql(u8, p, "/dev/null")) f.path = stripPrefix(p, "a/");
+        } else if (std.mem.startsWith(u8, line, "index ")) {
+            f.blob = newBlob(line["index ".len..]);
         } else if (std.mem.startsWith(u8, line, "new file mode")) {
             f.status = .added;
         } else if (std.mem.startsWith(u8, line, "deleted file mode")) {
@@ -143,6 +148,13 @@ fn endHunk(arena: std.mem.Allocator, hunks: *std.ArrayList(Hunk), lines: *std.Ar
 fn endFile(arena: std.mem.Allocator, file_list: *std.ArrayList(File), f: *File, hunks: *std.ArrayList(Hunk)) !void {
     f.hunks = try hunks.toOwnedSlice(arena);
     try file_list.append(arena, f.*);
+}
+
+/// "111..222 100644" -> "222".
+fn newBlob(hashes: []const u8) ?[]const u8 {
+    const dots = std.mem.find(u8, hashes, "..") orelse return null;
+    const new = hashes[dots + 2 ..];
+    return new[0 .. std.mem.findScalar(u8, new, ' ') orelse new.len];
 }
 
 /// "a/src/x.zig b/src/x.zig" -> "src/x.zig". The "+++"/"---" lines override it
@@ -219,6 +231,7 @@ test parse {
 
     const a = files[0];
     try std.testing.expectEqualStrings("src/a.zig", a.path);
+    try std.testing.expectEqualStrings("222", a.blob orelse "");
     try std.testing.expectEqual(@as(usize, 1), a.hunks.len);
     const l = a.hunks[0].lines;
     try std.testing.expectEqual(@as(usize, 6), l.len);

@@ -1,0 +1,377 @@
+//! Answers the requests under `/api/`, as docs/design.md describes them.
+
+const std = @import("std");
+const attachments = @import("attachments.zig");
+const conflicts = @import("conflicts.zig");
+const Context = @import("context.zig").Context;
+const db_mod = @import("../lib/db.zig");
+const diffs = @import("diffs.zig");
+const items_view = @import("items.zig");
+const json = @import("../lib/json.zig");
+const lists = @import("lists.zig");
+const merging = @import("../lib/merging.zig");
+const query_mod = @import("query.zig");
+const refs = @import("../lib/refs.zig");
+const repository = @import("repository.zig");
+
+const Allocator = std.mem.Allocator;
+const Status = std.http.Status;
+const comments = db_mod.comments;
+const items = db_mod.items;
+const issues = db_mod.issues;
+const proposals = db_mod.proposals;
+
+pub const Request = struct {
+    method: std.http.Method,
+    /// Without the query: "/api/items/13".
+    path: []const u8,
+    query: query_mod.Query = .{},
+    body: []const u8 = "",
+};
+
+pub const Answer = struct { status: Status, body: []const u8 };
+
+pub fn answer(context: Context, request: Request) !Answer {
+    const body = route(context, request) catch |err| {
+        const failure = describe(err) orelse {
+            std.log.err("{t} {s}: {t}", .{ request.method, request.path, err });
+            return refusal(context.app.arena, .internal_server_error, "internal_error", @errorName(err));
+        };
+        return refusal(context.app.arena, failure.status, failure.code, context.app.db.refusal);
+    };
+    return .{ .status = .ok, .body = body };
+}
+
+pub fn refusal(arena: Allocator, status: Status, code: []const u8, message: []const u8) !Answer {
+    return .{ .status = status, .body = try json.text(arena, .{ .@"error" = .{ .code = code, .message = message } }) };
+}
+
+const Failure = struct { status: Status, code: []const u8 };
+
+/// Null if it is not a rule of lh that stopped the request.
+fn describe(err: anyerror) ?Failure {
+    return switch (err) {
+        error.InvalidRequest => .{ .status = .bad_request, .code = "invalid_request" },
+        error.NotFound => .{ .status = .not_found, .code = "not_found" },
+        error.NotAuthor => .{ .status = .forbidden, .code = "not_author" },
+        error.FileTooLarge => .{ .status = .payload_too_large, .code = "file_too_large" },
+        error.EditConflict => .{ .status = .conflict, .code = "edit_conflict" },
+        error.InvalidState => .{ .status = .conflict, .code = "invalid_state" },
+        error.BranchHasProposal => .{ .status = .conflict, .code = "branch_has_proposal" },
+        error.HasDependents => .{ .status = .conflict, .code = "has_dependents" },
+        error.NotApproved => .{ .status = .conflict, .code = "not_approved" },
+        error.UnresolvedComments => .{ .status = .conflict, .code = "unresolved_comments" },
+        error.StaleCommit => .{ .status = .conflict, .code = "stale_commit" },
+        error.MergeConflict => .{ .status = .conflict, .code = "merge_conflict" },
+        error.UncommittedChanges => .{ .status = .conflict, .code = "uncommitted_changes" },
+        else => null,
+    };
+}
+
+// ---- Routes ----
+
+/// The parts of a path after "/api/".
+const Parts = struct {
+    all: [max][]const u8 = @splat(""),
+    count: usize = 0,
+
+    const max = 6;
+
+    fn of(arena: Allocator, path: []const u8) !?Parts {
+        var parts: Parts = .{};
+        const prefix = "/api/";
+        if (!std.mem.startsWith(u8, path, prefix)) return null;
+        var rest = std.mem.splitScalar(u8, path[prefix.len..], '/');
+        while (rest.next()) |part| {
+            if (parts.count == max) return null;
+            parts.all[parts.count] = try refs.decode(arena, part) orelse return null;
+            parts.count += 1;
+        }
+        return parts;
+    }
+
+    /// Whether they are `pattern`, where "#" is a number and "*" anything.
+    fn match(parts: Parts, pattern: []const u8) bool {
+        var wanted = std.mem.splitScalar(u8, pattern, '/');
+        for (parts.all[0..parts.count]) |part| {
+            const name = wanted.next() orelse return false;
+            const is_match = if (std.mem.eql(u8, name, "#"))
+                toNumber(part) != null
+            else if (std.mem.eql(u8, name, "*"))
+                part.len > 0
+            else
+                std.mem.eql(u8, name, part);
+            if (!is_match) return false;
+        }
+        return wanted.next() == null;
+    }
+
+    /// The number at `index`, which `match` has checked.
+    fn number(parts: Parts, index: usize) u32 {
+        return toNumber(parts.all[index]) orelse 0;
+    }
+
+    fn toNumber(part: []const u8) ?u32 {
+        for (part) |c| if (!std.ascii.isDigit(c)) return null;
+        return std.fmt.parseInt(u32, part, 10) catch null;
+    }
+};
+
+fn route(context: Context, request: Request) ![]const u8 {
+    const parts = try Parts.of(context.app.arena, request.path) orelse return noSuchPage(context, request);
+    const result = switch (request.method) {
+        .GET, .HEAD => try read(context, parts, request.query),
+        .POST, .PUT, .PATCH, .DELETE => try change(context, parts, request),
+        else => null,
+    };
+    return result orelse noSuchPage(context, request);
+}
+
+fn noSuchPage(context: Context, request: Request) error{ OutOfMemory, NotFound } {
+    return context.app.db.refuse(error.NotFound, "no such page: {t} {s}", .{ request.method, request.path });
+}
+
+fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
+    const app = context.app;
+    if (parts.match("repository")) return try viewSettings(context);
+    if (parts.match("items")) return try lists.answer(context, query);
+    if (parts.match("items/#")) return try items_view.view(context, parts.number(1), .{});
+    if (parts.match("items/#/revisions")) {
+        const id = parts.number(1);
+        const revisions = if (try query.getNumber(&app.db, app.arena, "comment")) |number|
+            try comments.listRevisions(&app.db, app.arena, id, number)
+        else blk: {
+            _ = try items.get(&app.db, app.arena, id);
+            break :blk try items.listRevisions(&app.db, app.arena, id);
+        };
+        return try json.text(app.arena, .{ .revisions = @as([]const items.Revision, revisions) });
+    }
+    if (parts.match("attachments/#/preview")) return try attachments.preview(context, parts.number(1));
+    if (parts.match("proposals/#/diff")) return try viewDiff(context, parts.number(1), query);
+    if (parts.match("proposals/#/conflicts")) return try conflicts.view(context, parts.number(1));
+    if (parts.match("commits")) return try repository.listCommits(context, query);
+    if (parts.match("commits/*")) return try repository.viewCommit(context, parts.all[1]);
+    if (parts.match("tree")) return try repository.viewTree(context, query);
+    if (parts.match("blob")) return try repository.viewFile(context, query);
+    return null;
+}
+
+fn viewSettings(context: Context) ![]const u8 {
+    const app = context.app;
+    return json.text(app.arena, .{
+        .name = app.config.repository_name,
+        .user_name = app.by.author.name,
+        .settings = .{
+            .base_branch = try app.findBaseBranch() orelse "",
+            .require_resolved = app.config.require_resolved,
+            .delete_branch_on_merge = app.config.delete_branch_on_merge,
+        },
+    });
+}
+
+fn viewDiff(context: Context, id: u32, query: query_mod.Query) ![]const u8 {
+    const app = context.app;
+    const commits = try app.commitsOf(id);
+    const from = try refOr(context, query, "from", if (commits) |found| found.base else null);
+    const to = try refOr(context, query, "to", if (commits) |found| found.head else null);
+    const files = try diffs.read(context, from, to, &.{});
+    return json.text(app.arena, .{ .from = from, .to = to, .files = try diffs.view(context, files, to) });
+}
+
+fn refOr(context: Context, query: query_mod.Query, name: []const u8, default: ?[]const u8) ![]const u8 {
+    const app = context.app;
+    if (try query.get(&app.db, app.arena, name)) |ref| return context.getCommit(ref);
+    return default orelse app.db.refuse(error.NotFound, "the proposal has no commits", .{});
+}
+
+// ---- Changes ----
+
+fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
+    const app = context.app;
+    if (request.method == .DELETE and parts.match("attachments/#")) {
+        return try items_view.view(context, try attachments.delete(app, parts.number(1)), .{});
+    }
+    if (request.method == .POST and parts.match("proposals/#/conflicts/preview")) {
+        return try conflicts.preview(context, parts.number(1), try parse(context, conflicts.Body, request));
+    }
+    if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
+    const id = parts.number(1);
+
+    try app.begin();
+    if (request.method == .POST and parts.match("proposals/#/merge")) {
+        const result = try merge(context, id, request);
+        try app.commit();
+        return try items_view.view(context, id, .{ .kept_branch_reason = result.kept_branch_reason });
+    }
+    const is_known = if (std.mem.eql(u8, parts.all[0], "items"))
+        try changeItem(context, id, parts, request)
+    else if (std.mem.eql(u8, parts.all[0], "proposals"))
+        try changeProposal(context, id, parts, request)
+    else
+        false;
+    if (!is_known) return null;
+    try app.commit();
+    return try items_view.view(context, id, .{});
+}
+
+/// False if there is no such request.
+fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
+    const app = context.app;
+    const db = &app.db;
+    const arena = app.arena;
+    const by = app.by;
+    const comment: ?u32 = if (parts.count > 3 and std.mem.eql(u8, parts.all[2], "comments")) parts.number(3) else null;
+    switch (request.method) {
+        .PATCH => {
+            if (parts.match("items/#")) {
+                const body = try parse(context, struct { title: ?[]const u8 = null, body: ?[]const u8 = null, revision: u32 }, request);
+                try items.edit(db, arena, id, .{ .title = body.title, .body = body.body, .revision = body.revision }, by);
+            } else if (parts.match("items/#/comments/#")) {
+                const body = try parse(context, struct { body: []const u8, revision: u32 }, request);
+                try comments.edit(db, arena, id, parts.number(3), body.body, body.revision, by);
+            } else return false;
+        },
+        .DELETE => {
+            if (parts.match("items/#")) {
+                try items.delete(db, arena, id, try app.commitsOfItem(id), by);
+            } else if (parts.match("items/#/ask")) {
+                try items.cancelAsk(db, arena, id, by);
+            } else if (parts.match("items/#/comments/#")) {
+                try comments.delete(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
+                try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
+            } else return false;
+        },
+        .PUT => {
+            if (parts.match("items/#/state")) {
+                try setState(context, id, request);
+            } else if (parts.match("items/#/comments/#/resolved")) {
+                const body = try parse(context, struct { resolved: bool }, request);
+                try comments.setResolved(db, arena, id, parts.number(3), body.resolved, try app.headOf(id), by);
+            } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
+                try items.react(db, arena, id, comment, try readReaction(context, parts), by);
+            } else return false;
+        },
+        .POST => {
+            if (parts.match("items/#/comments")) {
+                try addComment(context, id, request);
+            } else if (parts.match("items/#/ask")) {
+                const body = try parse(context, struct { note: []const u8 = "" }, request);
+                try items.ask(db, arena, id, body.note, by);
+            } else if (parts.match("items/#/attachments")) {
+                try attachments.add(app, id, try request.query.get(db, arena, "name") orelse "", request.body);
+            } else return false;
+        },
+        else => return false,
+    }
+    return true;
+}
+
+fn readReaction(context: Context, parts: Parts) !items.ReactionKind {
+    const name = parts.all[parts.count - 1];
+    return std.meta.stringToEnum(items.ReactionKind, name) orelse
+        context.app.db.refuse(error.InvalidRequest, "there is no reaction {s}", .{name});
+}
+
+fn setState(context: Context, id: u32, request: Request) !void {
+    const app = context.app;
+    const db = &app.db;
+    const body = try parse(context, struct { state: items.State, reason: []const u8 = "" }, request);
+    const item = try items.getLive(db, app.arena, id);
+    switch (body.state) {
+        .closed => return items.close(db, app.arena, id, try app.commitsOfItem(id), app.by),
+        .open => return switch (item.kind) {
+            .issue => issues.open(db, app.arena, id, app.by),
+            .proposal => proposals.setState(db, app.arena, id, .open, app.by),
+        },
+        .blocked => if (item.kind == .issue) return issues.block(db, app.arena, id, body.reason, app.by),
+        .draft => if (item.kind == .proposal) return proposals.setState(db, app.arena, id, .draft, app.by),
+        .merged => {},
+    }
+    return items.refuseState(db, item, body.state);
+}
+
+fn addComment(context: Context, id: u32, request: Request) !void {
+    const app = context.app;
+    const Position = struct { path: []const u8, line: ?u32 = null };
+    const body = try parse(context, struct {
+        body: []const u8,
+        parent: ?u32 = null,
+        commit: ?[]const u8 = null,
+        position: ?Position = null,
+    }, request);
+    const head = try app.headOf(id);
+    var new: comments.New = .{ .body = body.body, .parent = body.parent, .commit = head };
+    if (body.position) |position| {
+        const commit = head orelse return app.db.refuse(error.InvalidRequest, "#{d} has no commits", .{id});
+        const seen = body.commit orelse return app.db.refuse(error.InvalidRequest, "the commit is missing", .{});
+        try merging.checkSeen(app, "the branch", seen, commit);
+        try app.checkPlace(commit, position.path, position.line);
+        new.path = position.path;
+        new.line = position.line;
+    }
+    _ = try comments.add(&app.db, app.arena, id, new, app.by);
+}
+
+fn changeProposal(context: Context, id: u32, parts: Parts, request: Request) !bool {
+    const app = context.app;
+    if (request.method != .POST) return false;
+    if (parts.match("proposals/#/conflicts/resolution")) {
+        try conflicts.resolve(context, id, try parse(context, conflicts.Body, request));
+        return true;
+    }
+    if (!parts.match("proposals/#/verdicts")) return false;
+    const body = try parse(context, struct { verdict: proposals.Verdict, commit: []const u8 }, request);
+    const commits = try app.commitsOf(id) orelse return app.db.refuse(error.InvalidState, "#{d} has no commits", .{id});
+    try merging.checkSeen(app, "the branch", body.commit, commits.head);
+    try proposals.judge(&app.db, app.arena, id, .{
+        .verdict = body.verdict,
+        .head = commits.head,
+        .requires_resolved = app.config.require_resolved,
+    }, app.by);
+    return true;
+}
+
+fn merge(context: Context, id: u32, request: Request) !merging.Result {
+    const body = try parse(context, struct {
+        commit: []const u8,
+        squash: bool = false,
+        keepOpen: bool = false,
+        deleteBranch: bool,
+    }, request);
+    return merging.merge(context.app, id, .{
+        .seen = body.commit,
+        .is_squash = body.squash,
+        .keeps_issues = body.keepOpen,
+        .deletes_branch = body.deleteBranch,
+    });
+}
+
+fn parse(context: Context, comptime T: type, request: Request) !T {
+    return std.json.parseFromSliceLeaky(T, context.app.arena, request.body, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => context.app.db.refuse(error.InvalidRequest, "invalid body: {t}", .{err}),
+    };
+}
+
+const testing = std.testing;
+
+test "Parts.match" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const parts = (try Parts.of(arena.allocator(), "/api/items/13/comments/2")) orelse return error.TestUnexpectedResult;
+    try testing.expect(parts.match("items/#/comments/#"));
+    try testing.expect(!parts.match("items/#/comments"));
+    try testing.expect(!parts.match("items/#/comments/#/resolved"));
+    try testing.expectEqual(13, parts.number(1));
+    const named = (try Parts.of(arena.allocator(), "/api/items/x")) orelse return error.TestUnexpectedResult;
+    try testing.expect(!named.match("items/#"));
+    try testing.expect(named.match("items/*"));
+    try testing.expectEqual(null, try Parts.of(arena.allocator(), "/api/a/b/c/d/e/f/g"));
+}
+
+test "every rule has a code" {
+    inline for (comptime std.meta.fieldNames(db_mod.RuleError)) |name| {
+        try testing.expect(describe(@field(anyerror, name)) != null);
+    }
+}

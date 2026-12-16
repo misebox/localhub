@@ -29,6 +29,18 @@ pub const App = struct {
     by: db_mod.By,
     lock: ?lock_mod.Lock = null,
 
+    /// `by` is who uses it, and when.
+    pub fn open(gpa: Allocator, arena: Allocator, io: Io, by: db_mod.By) !App {
+        const config = try config_mod.read(arena, io, config_mod.path);
+        return .{ .gpa = gpa, .arena = arena, .io = io, .config = config, .db = try .open(gpa, db_mod.db_path), .by = by };
+    }
+
+    /// Undoes a transaction that is not committed.
+    pub fn close(app: *App) void {
+        app.db.close();
+        app.releaseLock();
+    }
+
     /// Takes the lock and starts a transaction. Ending without `commit` undoes it.
     pub fn begin(app: *App) !void {
         app.lock = try .acquire(app.io, lock_path);
@@ -40,7 +52,7 @@ pub const App = struct {
         app.releaseLock();
     }
 
-    fn releaseLock(app: *App) void {
+    pub fn releaseLock(app: *App) void {
         if (app.lock) |*lock| lock.release();
         app.lock = null;
     }
@@ -55,11 +67,16 @@ pub const App = struct {
 
     /// The branch that new branches start from and proposals merge into.
     pub fn baseBranch(app: *App) ![]const u8 {
+        return try app.findBaseBranch() orelse
+            app.db.refuse(error.InvalidState, "no base branch: run `lh config set base_branch <branch>`", .{});
+    }
+
+    pub fn findBaseBranch(app: *App) !?[]const u8 {
         if (app.config.base_branch.len > 0) return app.config.base_branch;
         for ([_][]const u8{ "main", "master" }) |name| {
             if (try git.branchExists(app.arena, app.io, name)) return name;
         }
-        app.fail("no base branch: run `lh config set base_branch <branch>`", .{});
+        return null;
     }
 
     /// The first and last commit of a proposal, or null if it has no branch. Keeps
@@ -74,6 +91,27 @@ pub const App = struct {
         const base = try branches.mergeBase(app.arena, app.io, proposal.base_branch, head) orelse return null;
         try branches.keepCommit(app.arena, app.io, id, head);
         return .{ .base = base, .head = head };
+    }
+
+    /// Like `commitsOf`, also for an issue, which has none.
+    pub fn commitsOfItem(app: *App, id: u32) !?db_mod.items.Commits {
+        const item = try db_mod.items.get(&app.db, app.arena, id);
+        return if (item.kind == .proposal) try app.commitsOf(id) else null;
+    }
+
+    /// The newest commit of a proposal. Null for an issue or without a branch.
+    pub fn headOf(app: *App, id: u32) !?[]const u8 {
+        return if (try app.commitsOfItem(id)) |commits| commits.head else null;
+    }
+
+    /// Refuses a comment on a line that the commit does not have.
+    pub fn checkPlace(app: *App, hash: []const u8, path: []const u8, line: ?u32) !void {
+        const text = try branches.readFile(app.arena, app.io, hash, path) orelse
+            return app.db.refuse(error.InvalidRequest, "there is no {s} in {s}", .{ path, hash[0..10] });
+        const last = branches.countLines(text);
+        if (line) |number| if (number == 0 or number > last) {
+            return app.db.refuse(error.InvalidRequest, "{s} has {d} lines in {s}", .{ path, last, hash[0..10] });
+        };
     }
 
     /// Warns when the branch has changes that a proposal does not show.
@@ -100,23 +138,11 @@ pub fn run(
     }
     const at = date.utcNow(io);
     const by: db_mod.By = .{ .author = try findAuthor(arena, io, init.environ_map), .at = &at };
-    const db = Db.open(init.gpa, db_mod.db_path) catch |err| switch (err) {
+    var app = App.open(init.gpa, arena, io, by) catch |err| switch (err) {
         error.NewerDatabase => cli.fail(io, "a newer lh wrote {s}: update lh", .{db_mod.db_path}),
-        error.UnexpectedValue => return err,
-        else => |cause| cli.fail(io, "cannot open {s}: {t}", .{ db_mod.db_path, cause }),
+        else => cli.fail(io, "cannot open {s}: {t}", .{ db_mod.db_path, err }),
     };
-    var app: App = .{
-        .gpa = init.gpa,
-        .arena = arena,
-        .io = io,
-        .config = try config_mod.read(arena, io, config_mod.path),
-        .db = db,
-        .by = by,
-    };
-    defer {
-        app.releaseLock();
-        app.db.close();
-    }
+    defer app.close();
     command(&app, args) catch |err| {
         if (app.db.explain(err)) |reason| app.fail("{s}", .{reason});
         return err;

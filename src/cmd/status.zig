@@ -7,16 +7,17 @@ const git = @import("../lib/git.zig");
 const issue_cmd = @import("issue.zig");
 const paths = @import("../lib/paths.zig");
 const proposal_cmd = @import("proposal.zig");
-const web = @import("web.zig");
+const web = @import("../lib/web.zig");
 
 const State = db_mod.items.State;
 
 const patterns_path = paths.localhub_dir ++ "/memory/patterns.jsonl";
 
 pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
-    const parsed = try web.takeOptions(app.arena, app.io, args);
-    if (parsed.rest.len > 0) app.fail("unknown argument: {s} (usage: lh status [--web])", .{parsed.rest[0]});
-    if (parsed.options.web) return web.open(app.gpa, app.io, .home, parsed.options.no_open);
+    var page: web.Options = .{};
+    for (args) |arg| if (!page.take(arg)) app.fail("unknown argument: {s} (usage: lh status [--web])", .{arg});
+    page.check(app.io);
+    if (page.web) return web.open(app.arena, app.io, "/", page);
 
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);

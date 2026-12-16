@@ -35,7 +35,6 @@ class RequestError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly details: string[] = [],
   ) {
     super(message);
   }
@@ -91,9 +90,8 @@ export function createMockApi({ requireResolved = false } = {}): (
     checkEditable(item, item.author, item.isDeleted);
     const dependents = items.filter((i) => !i.isDeleted && i.dependsOn.includes(item.id));
     if (dependents.length > 0) {
-      const ids = dependents.map((i) => `#${i.id}`);
-      const message = `${ids.join(", ")} depends on #${item.id}`;
-      throw new RequestError(409, "has_dependents", message, ids);
+      const ids = dependents.map((i) => `#${i.id}`).join(", ");
+      throw new RequestError(409, "has_dependents", `${ids} depends on #${item.id}`);
     }
     item.revisions.push(snapshot(item, null));
     if (item.state !== "merged" && item.state !== "closed") close(item);
@@ -137,7 +135,7 @@ export function createMockApi({ requireResolved = false } = {}): (
     );
     if (other) {
       const message = `${item.branch} already has #${other.id}`;
-      throw new RequestError(409, "branch_has_proposal", message, [`#${other.id}`]);
+      throw new RequestError(409, "branch_has_proposal", message);
     }
     const kind = state === "open" ? "readied" : "drafted";
     item.events.push(newEvent(item.state === "closed" ? "reopened" : kind, now()));
@@ -166,8 +164,8 @@ export function createMockApi({ requireResolved = false } = {}): (
     }
     checkResolved(item);
     if (item.mergeability !== "mergeable") {
-      const message = `#${item.id} has conflicts`;
-      throw new RequestError(409, "merge_conflict", message, item.conflictPaths);
+      const message = `#${item.id} has conflicts in ${item.conflictPaths.join(", ")}`;
+      throw new RequestError(409, "merge_conflict", message);
     }
     const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
     const { files } = repository.merge(head, base);
@@ -198,10 +196,10 @@ export function createMockApi({ requireResolved = false } = {}): (
   }
 
   function checkResolved(item: ItemRecord): void {
-    const unresolved = item.comments.filter(isUnresolved).map((c) => `${item.id}.${c.number}`);
+    const unresolved = item.comments.filter(isUnresolved).map((c) => `#${item.id}.${c.number}`);
     if (!requireResolved || unresolved.length === 0) return;
-    const message = `${unresolved.length} comments are unresolved`;
-    throw new RequestError(409, "unresolved_comments", message, unresolved);
+    const message = `unresolved comments: ${unresolved.join(" ")}`;
+    throw new RequestError(409, "unresolved_comments", message);
   }
 
   function addComment(item: ItemRecord, body: Body): Response {
@@ -340,11 +338,9 @@ export function createMockApi({ requireResolved = false } = {}): (
     if (body.headCommit !== head || body.baseCommit !== baseCommit) {
       throw new RequestError(409, "stale_commit", "A branch has newer commits");
     }
-    const missing = conflicts
-      .map((file) => file.path)
-      .filter((path) => !body.files.some((file) => file.path === path));
-    if (missing.length > 0) {
-      throw new RequestError(409, "merge_conflict", "Some conflicts are left", missing);
+    const missing = conflicts.find(({ path }) => !body.files.some((file) => file.path === path));
+    if (missing) {
+      throw new RequestError(409, "merge_conflict", `${missing.path} is not resolved`);
     }
     const [branch, base] = [findCommit(head), findCommit(baseCommit)];
     const paths = new Set(conflicts.map((file) => file.path));
@@ -574,8 +570,8 @@ export function createMockApi({ requireResolved = false } = {}): (
       return await route(request);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
-      const { code, message, details } = error;
-      return Response.json({ error: { code, message, details } }, { status: error.status });
+      const { code, message } = error;
+      return Response.json({ error: { code, message } }, { status: error.status });
     }
   };
 }

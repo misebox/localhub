@@ -1,0 +1,382 @@
+//! Markdown as HTML: headings, paragraphs with their line breaks, lists, quotes,
+//! tables, code, bold text, links, images and references (see refs.zig). Other
+//! text, with raw HTML, is shown as it is.
+
+const std = @import("std");
+const db_mod = @import("db.zig");
+const highlight = @import("highlight.zig");
+const refs = @import("refs.zig");
+
+const Allocator = std.mem.Allocator;
+const Writer = std.Io.Writer;
+const escape = highlight.escape;
+
+pub const Context = struct {
+    /// The branch or commit that "@src/a.zig" is in.
+    at: ?[]const u8 = null,
+    /// Null: references to the branch of an item, and to reviews, stay text.
+    db: ?*db_mod.Db = null,
+};
+
+pub fn render(arena: Allocator, text: []const u8, context: Context) ![]const u8 {
+    var out: Writer.Allocating = .init(arena);
+    var renderer: Renderer = .{ .arena = arena, .w = &out.writer, .context = context };
+    try renderer.blocks(text);
+    return out.written();
+}
+
+const List = enum { ul, ol };
+const Align = enum { none, left, center, right };
+const Lines = std.mem.SplitIterator(u8, .scalar);
+
+const Renderer = struct {
+    arena: Allocator,
+    w: *Writer,
+    context: Context,
+
+    const Error = Writer.Error || db_mod.Error || Allocator.Error;
+
+    fn blocks(r: *Renderer, text: []const u8) Error!void {
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.peek()) |raw| {
+            const line = std.mem.trim(u8, raw, " \t\r");
+            if (line.len == 0) {
+                _ = lines.next();
+            } else if (std.mem.startsWith(u8, line, "```")) {
+                try r.fence(&lines);
+            } else if (indentedCode(raw) != null) {
+                try r.indented(&lines);
+            } else if (line[0] == '>') {
+                try r.quote(&lines);
+            } else if (listItem(line) != null) {
+                try r.list(&lines);
+            } else if (headingLevel(line)) |level| {
+                _ = lines.next();
+                try r.w.print("<h{d}>", .{level});
+                try r.inlines(std.mem.trim(u8, line[level..], " \t"));
+                try r.w.print("</h{d}>", .{level});
+            } else if (try r.tableColumns(lines)) |aligns| {
+                try r.table(&lines, aligns);
+            } else {
+                try r.paragraph(&lines);
+            }
+        }
+    }
+
+    fn fence(r: *Renderer, lines: *Lines) Error!void {
+        const info = std.mem.trim(u8, lines.next() orelse return, " \t\r`");
+        const name = info[0 .. std.mem.findAny(u8, info, " \t{") orelse info.len];
+        const language = highlight.languageOf(name);
+        try r.w.writeAll("<pre><code>");
+        while (lines.next()) |raw| {
+            const line = std.mem.trimEnd(u8, raw, "\r");
+            if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "```")) break;
+            try highlight.writeLine(r.w, line, language);
+            try r.w.writeByte('\n');
+        }
+        try r.w.writeAll("</code></pre>");
+    }
+
+    fn indented(r: *Renderer, lines: *Lines) Error!void {
+        try r.w.writeAll("<pre><code>");
+        var blank_count: usize = 0;
+        while (lines.peek()) |raw| : (_ = lines.next()) {
+            const line = std.mem.trimEnd(u8, raw, "\r");
+            if (indentedCode(line)) |code| {
+                for (0..blank_count) |_| try r.w.writeByte('\n');
+                blank_count = 0;
+                try escape(r.w, code);
+                try r.w.writeByte('\n');
+            } else if (std.mem.trim(u8, line, " \t").len == 0) {
+                blank_count += 1;
+            } else break;
+        }
+        try r.w.writeAll("</code></pre>");
+    }
+
+    fn quote(r: *Renderer, lines: *Lines) Error!void {
+        var text: std.ArrayList(u8) = .empty;
+        while (lines.peek()) |raw| : (_ = lines.next()) {
+            const line = std.mem.trimStart(u8, raw, " \t");
+            if (!std.mem.startsWith(u8, line, ">")) break;
+            const start: usize = if (std.mem.startsWith(u8, line, "> ")) 2 else 1;
+            try text.print(r.arena, "{s}\n", .{line[start..]});
+        }
+        try r.w.writeAll("<blockquote>");
+        try r.blocks(text.items);
+        try r.w.writeAll("</blockquote>");
+    }
+
+    fn list(r: *Renderer, lines: *Lines) Error!void {
+        const first = listItem(std.mem.trim(u8, lines.peek() orelse return, " \t\r")) orelse return;
+        try r.w.print("<{t}>", .{first.list});
+        while (lines.peek()) |raw| : (_ = lines.next()) {
+            const item = listItem(std.mem.trim(u8, raw, " \t\r")) orelse break;
+            if (item.list != first.list) break;
+            try r.w.writeAll("<li>");
+            try r.inlines(item.text);
+            try r.w.writeAll("</li>");
+        }
+        try r.w.print("</{t}>", .{first.list});
+    }
+
+    fn paragraph(r: *Renderer, lines: *Lines) Error!void {
+        try r.w.writeAll("<p>");
+        var is_first = true;
+        while (lines.peek()) |raw| : (_ = lines.next()) {
+            const line = std.mem.trim(u8, raw, " \t\r");
+            if (line.len == 0 or line[0] == '>' or std.mem.startsWith(u8, line, "```")) break;
+            if (listItem(line) != null or headingLevel(line) != null) break;
+            if (!is_first) try r.w.writeAll("<br>");
+            is_first = false;
+            try r.inlines(line);
+        }
+        try r.w.writeAll("</p>");
+    }
+
+    // ---- Tables ----
+
+    /// The columns if a row of cells and a row of dashes are next. `lines` is a copy.
+    fn tableColumns(r: *Renderer, lines: Lines) Error!?[]const Align {
+        var next = lines;
+        if (std.mem.findScalar(u8, next.next() orelse return null, '|') == null) return null;
+        const dashes = std.mem.trim(u8, next.next() orelse return null, " \t\r");
+        if (std.mem.findScalar(u8, dashes, '-') == null) return null;
+        const cells = try r.splitCells(dashes);
+        const aligns = try r.arena.alloc(Align, cells.len);
+        for (cells, aligns) |cell, *column| column.* = columnAlign(cell) orelse return null;
+        return aligns;
+    }
+
+    fn table(r: *Renderer, lines: *Lines, aligns: []const Align) Error!void {
+        try r.w.writeAll("<table><thead>");
+        try r.row(lines.next() orelse "", aligns, "th");
+        _ = lines.next();
+        try r.w.writeAll("</thead><tbody>");
+        while (lines.peek()) |line| : (_ = lines.next()) {
+            if (std.mem.findScalar(u8, line, '|') == null) break;
+            try r.row(line, aligns, "td");
+        }
+        try r.w.writeAll("</tbody></table>");
+    }
+
+    fn row(r: *Renderer, line: []const u8, aligns: []const Align, tag: []const u8) Error!void {
+        const cells = try r.splitCells(std.mem.trim(u8, line, " \t\r"));
+        try r.w.writeAll("<tr>");
+        for (aligns, 0..) |column, i| {
+            try r.w.print("<{s}", .{tag});
+            if (column != .none) try r.w.print(" align=\"{t}\"", .{column});
+            try r.w.writeByte('>');
+            if (i < cells.len) try r.inlines(cells[i]);
+            try r.w.print("</{s}>", .{tag});
+        }
+        try r.w.writeAll("</tr>");
+    }
+
+    /// The cells of "| a | b |" or "a | b". "\|" is a "|" in a cell.
+    fn splitCells(r: *Renderer, line: []const u8) Error![]const []const u8 {
+        var cells: std.ArrayList([]const u8) = .empty;
+        var cell: std.ArrayList(u8) = .empty;
+        const rest = if (std.mem.startsWith(u8, line, "|")) line[1..] else line;
+        var i: usize = 0;
+        while (i < rest.len) : (i += 1) {
+            if (rest[i] == '\\' and i + 1 < rest.len and rest[i + 1] == '|') {
+                i += 1;
+            } else if (rest[i] == '|') {
+                try cells.append(r.arena, std.mem.trim(u8, cell.items, " \t"));
+                cell = .empty;
+                continue;
+            }
+            try cell.append(r.arena, rest[i]);
+        }
+        const last = std.mem.trim(u8, cell.items, " \t");
+        if (last.len > 0) try cells.append(r.arena, last);
+        return cells.items;
+    }
+
+    // ---- Text in a block ----
+
+    fn inlines(r: *Renderer, text: []const u8) Error!void {
+        var plain_start: usize = 0;
+        var i: usize = 0;
+        while (i < text.len) {
+            const length = try r.span(text, plain_start, i);
+            i += @max(length, 1);
+            if (length > 0) plain_start = i;
+        }
+        try escape(r.w, text[plain_start..]);
+    }
+
+    /// Writes the plain text from `plain_start` and the element at `i`. Returns the
+    /// length of the element, or 0 and writes nothing if there is none.
+    fn span(r: *Renderer, text: []const u8, plain_start: usize, i: usize) Error!usize {
+        const rest = text[i..];
+        const plain = text[plain_start..i];
+        switch (rest[0]) {
+            '`' => {
+                const end = std.mem.findScalarPos(u8, rest, 1, '`') orelse return 0;
+                try escape(r.w, plain);
+                try r.w.writeAll("<code>");
+                try escape(r.w, rest[1..end]);
+                try r.w.writeAll("</code>");
+                return end + 1;
+            },
+            '*' => {
+                if (!std.mem.startsWith(u8, rest, "**")) return 0;
+                const end = std.mem.findPos(u8, rest, 2, "**") orelse return 0;
+                if (end == 2) return 0;
+                try escape(r.w, plain);
+                try r.w.writeAll("<strong>");
+                try r.inlines(rest[2..end]);
+                try r.w.writeAll("</strong>");
+                return end + 2;
+            },
+            '!' => {
+                const image = parseLink(rest[1..]) orelse return 0;
+                // Only attached files: an image of another site would tell it who reads this.
+                if (!std.mem.startsWith(u8, image.url, "/files/")) return 0;
+                try escape(r.w, plain);
+                try r.w.writeAll("<img src=\"");
+                try escape(r.w, image.url);
+                try r.w.writeAll("\" alt=\"");
+                try escape(r.w, image.text);
+                try r.w.writeAll("\">");
+                return 1 + image.len;
+            },
+            '[' => {
+                const link = parseLink(rest) orelse return 0;
+                try escape(r.w, plain);
+                try r.w.writeAll("<a href=\"");
+                try escape(r.w, link.url);
+                try r.w.writeAll("\">");
+                try escape(r.w, link.text);
+                try r.w.writeAll("</a>");
+                return link.len;
+            },
+            '#', '@', 'i', 'p', 'r' => {
+                if (i > 0 and isWordEnd(text[i - 1])) return 0;
+                const ref = refs.parse(rest) orelse return 0;
+                const href = try r.hrefOf(ref) orelse return 0;
+                try escape(r.w, plain);
+                try r.w.writeAll("<a href=\"");
+                try escape(r.w, href);
+                try r.w.writeAll("\">");
+                try escape(r.w, rest[0..ref.len]);
+                try r.w.writeAll("</a>");
+                return ref.len;
+            },
+            else => return 0,
+        }
+    }
+
+    fn hrefOf(r: *Renderer, ref: refs.Ref) Error!?[]const u8 {
+        var out: Writer.Allocating = .init(r.arena);
+        const w = &out.writer;
+        var id: ?u32 = null;
+        if (ref.item) |item| {
+            id = if (!item.is_review)
+                item.id
+            else if (r.context.db) |db|
+                try db_mod.proposals.findByReview(db, r.arena, item.id) orelse return null
+            else
+                return null;
+        }
+        if (ref.path) |path| {
+            const at = ref.branch orelse if (id) |owner| try r.branchOf(owner) else r.context.at;
+            try refs.writeBlobHref(w, at orelse return null, path, ref.line);
+        } else {
+            try w.print("/{d}", .{id orelse return null});
+            if (ref.item.?.comment) |number| try w.print("#{d}", .{number});
+        }
+        return out.written();
+    }
+
+    fn branchOf(r: *Renderer, id: u32) Error!?[]const u8 {
+        const db = r.context.db orelse return null;
+        return db_mod.items.findGitRef(db, r.arena, id);
+    }
+};
+
+/// "x" for "# x" is 1, up to 6.
+fn headingLevel(line: []const u8) ?usize {
+    const level = std.mem.findNone(u8, line, "#") orelse return null;
+    return if (level >= 1 and level <= 6 and line[level] == ' ') level else null;
+}
+
+fn listItem(line: []const u8) ?struct { list: List, text: []const u8 } {
+    if (std.mem.startsWith(u8, line, "- ") or std.mem.startsWith(u8, line, "* ")) return .{ .list = .ul, .text = line[2..] };
+    const end = std.mem.findNone(u8, line, "0123456789") orelse return null;
+    if (end == 0 or !std.mem.startsWith(u8, line[end..], ". ")) return null;
+    return .{ .list = .ol, .text = line[end + 2 ..] };
+}
+
+fn indentedCode(line: []const u8) ?[]const u8 {
+    if (std.mem.startsWith(u8, line, "    ")) return line[4..];
+    if (std.mem.startsWith(u8, line, "\t")) return line[1..];
+    return null;
+}
+
+/// From ":--", "--:", ":-:" or "---".
+fn columnAlign(cell: []const u8) ?Align {
+    const dashes = std.mem.trim(u8, cell, ":");
+    if (dashes.len == 0 or std.mem.findNone(u8, dashes, "-") != null) return null;
+    const is_left = cell[0] == ':';
+    const is_right = cell[cell.len - 1] == ':';
+    return if (is_left and is_right) .center else if (is_right) .right else if (is_left) .left else .none;
+}
+
+fn isWordEnd(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_' or c == '&' or c == '/';
+}
+
+/// "[text](url)" at the start of `text`.
+fn parseLink(text: []const u8) ?struct { text: []const u8, url: []const u8, len: usize } {
+    if (text.len == 0 or text[0] != '[') return null;
+    const close = std.mem.findScalar(u8, text, ']') orelse return null;
+    if (!std.mem.startsWith(u8, text[close..], "](")) return null;
+    const end = std.mem.findScalarPos(u8, text, close + 2, ')') orelse return null;
+    const url = text[close + 2 .. end];
+    return if (isSafeUrl(url)) .{ .text = text[1..close], .url = url, .len = end + 1 } else null;
+}
+
+/// http, https, and paths on this site. Not "//host", which leaves it.
+fn isSafeUrl(url: []const u8) bool {
+    for (url) |c| if (std.ascii.isControl(c) or c == ' ' or c == '\\') return false;
+    if (std.mem.startsWith(u8, url, "https://") or std.mem.startsWith(u8, url, "http://")) return true;
+    return std.mem.startsWith(u8, url, "/") and !std.mem.startsWith(u8, url, "//");
+}
+
+const testing = std.testing;
+
+fn expectHtml(expected: []const u8, text: []const u8, context: Context) !void {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectEqualStrings(expected, try render(arena.allocator(), text, context));
+}
+
+test "blocks" {
+    const cases = [_][2][]const u8{
+        .{ "## A <b>\n\none\ntwo\n\nthree", "<h2>A &lt;b&gt;</h2><p>one<br>two</p><p>three</p>" },
+        .{ "- a\n* b\n1. c\ntext", "<ul><li>a</li><li>b</li></ul><ol><li>c</li></ol><p>text</p>" },
+        .{ "> a\n> > b\n>\n> c\nd", "<blockquote><p>a</p><blockquote><p>b</p></blockquote><p>c</p></blockquote><p>d</p>" },
+        .{ "```zig x\nconst a\n\n# <\n```\nb", "<pre><code><span class=\"hl-keyword\">const</span> a\n\n# &lt;\n</code></pre><p>b</p>" },
+        .{ "```\nopen", "<pre><code>open\n</code></pre>" },
+        .{ "    a\n\n    b\n\nc\n    d", "<pre><code>a\n\nb\n</code></pre><p>c<br>d</p>" },
+        .{ "#no heading\n####### no", "<p>#no heading<br>####### no</p>" },
+        .{ "a|b\n:-|-:\n`x\\|y`|\nend", "<table><thead><tr><th align=\"left\">a</th><th align=\"right\">b</th></tr></thead><tbody><tr><td align=\"left\"><code>x|y</code></td><td align=\"right\"></td></tr></tbody></table><p>end</p>" },
+        .{ "a | b\nc", "<p>a | b<br>c</p>" },
+        .{ "", "" },
+    };
+    for (cases) |case| try expectHtml(case[1], case[0], .{});
+}
+
+test "text in a block" {
+    const cases = [_][2][]const u8{
+        .{ "**b `c`** 2**3 `<i>` `", "<p><strong>b <code>c</code></strong> 2**3 <code>&lt;i&gt;</code> `</p>" },
+        .{ "[a](https://example.com/?a&b) [b](/3#2) [c](javascript:x) [d](//evil.example)", "<p><a href=\"https://example.com/?a&amp;b\">a</a> <a href=\"/3#2\">b</a> [c](javascript:x) [d](//evil.example)</p>" },
+        .{ "![x\"](/files/5/a.webp) ![y](https://example.com/y.png)", "<p><img src=\"/files/5/a.webp\" alt=\"x&quot;\"> !<a href=\"https://example.com/y.png\">y</a></p>" },
+        .{ "#3, (#3.2) issue#4 a#5 `#6` &#39; review#1 mail@example.com", "<p><a href=\"/3\">#3</a>, (<a href=\"/3#2\">#3.2</a>) <a href=\"/4\">issue#4</a> a#5 <code>#6</code> &amp;#39; review#1 mail@example.com</p>" },
+        .{ "@src/a b.ts:3 #3@main:x.ts:2-4", "<p><a href=\"/blob/feature/x/src/a\">@src/a</a> b.ts:3 <a href=\"/blob/main/x.ts#L2\">#3@main:x.ts:2-4</a></p>" },
+    };
+    for (cases) |case| try expectHtml(case[1], case[0], .{ .at = "feature/x" });
+}

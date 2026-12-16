@@ -115,6 +115,19 @@ pub fn getLiveOf(db: *Db, arena: Allocator, id: u32, kind: Kind) !Item {
     return item;
 }
 
+/// Where the files of an item are: the last commit of a finished proposal, or
+/// the newest branch.
+pub fn findGitRef(db: *Db, arena: Allocator, id: u32) !?[]const u8 {
+    const Row = struct { ref: ?[]const u8 };
+    const row = try db.first(arena, Row,
+        \\SELECT coalesce(
+        \\  (SELECT coalesce(head_commit, branch) FROM proposals WHERE item_id = ?1),
+        \\  (SELECT branch FROM issue_branches WHERE issue_id = ?1 ORDER BY id DESC LIMIT 1)
+        \\)
+    , .{id});
+    return if (row) |found| found.ref else null;
+}
+
 /// Adds the part all items have. The caller adds the issue or the proposal.
 pub fn insert(db: *Db, kind: Kind, title: []const u8, body: []const u8, by: By) !u32 {
     const trimmed = try checkTitle(db, title);
@@ -245,6 +258,31 @@ pub fn listEvents(db: *Db, arena: Allocator, id: u32) ![]Event {
         \\FROM events e LEFT JOIN comments c ON c.id = e.comment_id
         \\WHERE e.item_id = ? ORDER BY e.id
     , .{id});
+}
+
+// ---- Requests to agents ----
+
+/// Asks an agent to look at the item. One request can wait at a time.
+pub fn ask(db: *Db, arena: Allocator, id: u32, note: []const u8, by: By) !void {
+    _ = try getLive(db, arena, id);
+    if (try isAsked(db, arena, id)) return db.refuse(error.InvalidState, "a request for #{d} is waiting already", .{id});
+    const trimmed = std.mem.trim(u8, note, " \t\r\n");
+    try addEvent(db, id, .{ .kind = .asked, .detail = if (trimmed.len > 0) trimmed else null }, by);
+}
+
+pub fn cancelAsk(db: *Db, arena: Allocator, id: u32, by: By) !void {
+    _ = try getLive(db, arena, id);
+    if (!try isAsked(db, arena, id)) return db.refuse(error.InvalidState, "no request for #{d} is waiting", .{id});
+    try addEvent(db, id, .{ .kind = .ask_cancelled }, by);
+}
+
+/// Whether a request waits for an agent to see it.
+fn isAsked(db: *Db, arena: Allocator, id: u32) !bool {
+    const last = try db.first(arena, struct { kind: EventKind },
+        \\SELECT kind FROM events
+        \\WHERE item_id = ? AND kind IN ('asked', 'ask_cancelled', 'seen') ORDER BY id DESC LIMIT 1
+    , .{id}) orelse return false;
+    return last.kind == .asked;
 }
 
 // ---- Reactions ----

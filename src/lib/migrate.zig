@@ -11,22 +11,21 @@ const date = @import("date.zig");
 const db_mod = @import("db.zig");
 const files = @import("files.zig");
 const git = @import("git.zig");
-const history = @import("history.zig");
-const issue_files = @import("issues.zig");
+const issue_files = @import("migrate/issues.zig");
 const lock_mod = @import("lock.zig");
 const paths = @import("paths.zig");
-const reviews_mod = @import("../cmd/review_view.zig");
+const review_files = @import("migrate/reviews.zig");
 
 const Allocator = std.mem.Allocator;
 const By = db_mod.By;
 const Db = db_mod.Db;
-const Review = reviews_mod.Review;
+const Review = review_files.Review;
 const import = db_mod.import;
 const items = db_mod.items;
 
 const lh = paths.localhub_dir;
-const issues_dir = lh ++ "/issues";
-const reviews_dir = lh ++ "/reviews";
+const issues_dir = issue_files.dir;
+const reviews_dir = review_files.dir;
 const backup_dir = lh ++ "/backup";
 const new_db_path = db_mod.db_path ++ ".new";
 const max_patch_size = 64 << 20;
@@ -48,7 +47,7 @@ pub fn run(gpa: Allocator, io: Io, home: ?[]const u8, is_dry_run: bool) !import.
     defer if (lock) |*held| held.release();
     const config = try config_mod.read(arena, io, config_mod.path);
     const old_issues = try readIssues(arena, io);
-    const old_reviews = try reviews_mod.loadAll(arena, io);
+    const old_reviews = try review_files.loadAll(arena, io);
 
     // An earlier run may have stopped after it made the database.
     const has_db = try hasDatabase(io);
@@ -155,8 +154,8 @@ const OldIssue = struct {
     created: ?[]const u8,
     /// UTC.
     updated: []const u8,
-    events: []const history.Event,
-    comments: []const history.Comment,
+    events: []const issue_files.Event,
+    comments: []const issue_files.Comment,
     edited_files: []const []const u8,
 };
 
@@ -164,7 +163,7 @@ const OldIssue = struct {
 fn readIssues(arena: Allocator, io: Io) ![]OldIssue {
     var list: std.ArrayList(OldIssue) = .empty;
     const places = [_]struct { []const u8, items.State }{
-        .{ issue_files.open_dir, .open }, .{ issue_files.blocked_dir, .blocked }, .{ issue_files.closed_dir, .closed },
+        .{ issues_dir ++ "/open", .open }, .{ issues_dir ++ "/blocked", .blocked }, .{ issues_dir ++ "/closed", .closed },
     };
     for (places) |place| {
         var dir = Io.Dir.cwd().openDir(io, place[0], .{ .iterate = true }) catch |err| switch (err) {
@@ -181,7 +180,7 @@ fn readIssues(arena: Allocator, io: Io) ![]OldIssue {
             const content = try dir.readFileAlloc(io, entry.name, arena, .limited(16 << 20));
             const stat = try dir.statFile(io, entry.name, .{});
             const parts = try issue_files.splitAuto(arena, content);
-            const text = try history.splitComments(arena, parts.text);
+            const text = try issue_files.splitComments(arena, parts.text);
             const title = issue_files.frontmatterField(content, "title") orelse "";
             try list.append(arena, .{
                 .id = id,
@@ -194,7 +193,7 @@ fn readIssues(arena: Allocator, io: Io) ![]OldIssue {
                 .depends = issue_files.frontmatterField(content, "depends") orelse "",
                 .created = issue_files.frontmatterField(content, "created"),
                 .updated = try arena.dupe(u8, &date.utc(stat.mtime.toSeconds())),
-                .events = try history.read(arena, io, name[0..dash]),
+                .events = try issue_files.readLog(arena, io, name[0..dash]),
                 .comments = text.comments,
                 .edited_files = parts.files,
             });
@@ -447,7 +446,7 @@ const Migration = struct {
 
     /// When the logs of the issues say that something happened to a review.
     /// `word` is the second one of the detail.
-    fn loggedAt(m: *Migration, review: []const u8, kind: history.Kind, word: ?[]const u8) !?[]const u8 {
+    fn loggedAt(m: *Migration, review: []const u8, kind: issue_files.EventKind, word: ?[]const u8) !?[]const u8 {
         for (m.issues) |issue| for (issue.events) |event| {
             if (event.kind != kind) continue;
             var words = std.mem.tokenizeScalar(u8, event.detail, ' ');
@@ -472,8 +471,8 @@ const Migration = struct {
                 const at = try m.utc(reply.at) orelse started;
                 _ = try m.addComment(proposal, .{ .body = reply.text, .parent = number, .commit = review.head }, m.byUser(at));
             }
-            if (finding.resolved) |resolution| {
-                const day = try m.utc(resolution.date) orelse started;
+            if (finding.resolved_at) |date_text| {
+                const day = try m.utc(date_text) orelse started;
                 // Only the day is recorded: not before the comment itself.
                 const at = if (std.mem.order(u8, day, started) == .lt) started else day;
                 try db_mod.comments.setResolved(m.db, m.arena, proposal, number, true, null, m.byAgent(at));
@@ -501,8 +500,7 @@ const Migration = struct {
 
     /// Attaches the diff that was reviewed.
     fn addPatch(m: *Migration, proposal: u32, review: Review, at: []const u8) !void {
-        const state = if (review.done) "done" else "active";
-        const path = try std.fmt.allocPrint(m.arena, "{s}/{s}/{s}/diff.patch", .{ reviews_dir, state, review.id });
+        const path = try std.fs.path.join(m.arena, &.{ reviews_dir, review.place, "diff.patch" });
         const patch = try files.readOptional(m.io, m.arena, path, max_patch_size) orelse return;
         if (patch.len == 0) return;
         const name = try std.fmt.allocPrint(m.arena, "review-{d}.patch", .{try std.fmt.parseInt(u32, review.id, 10)});
@@ -521,8 +519,8 @@ fn isCancelled(review: Review) bool {
 }
 
 /// Without a commit, the place is only text.
-fn newComment(arena: Allocator, finding: reviews_mod.Finding, head: ?[]const u8) !db_mod.comments.New {
-    const line: ?u32 = if (finding.line > 0) finding.line else null;
+fn newComment(arena: Allocator, finding: review_files.Finding, head: ?[]const u8) !db_mod.comments.New {
+    const line = finding.line;
     const path = finding.path orelse return .{ .body = finding.text, .category = finding.perspective, .commit = head };
     if (head == null) {
         const place = if (line) |n| try std.fmt.allocPrint(arena, "{s}:{d}", .{ path, n }) else path;
@@ -542,31 +540,12 @@ test descriptionOf {
 test groupReviews {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const blank: Review = .{
-        .id = "",
-        .done = true,
-        .verdict = null,
-        .issues = &.{},
-        .merged = null,
-        .branch = null,
-        .head = null,
-        .base = null,
-        .created = null,
-        .updated = 0,
-        .files = &.{},
-        .findings = &.{},
-        .places = &.{},
-    };
     const rows = [_]struct { []const u8, ?[]const u8, ?[]const u8 }{
         .{ "001", "a", null }, .{ "002", "b", null },  .{ "003", "a", "c0ffee" },
         .{ "004", "a", null }, .{ "005", null, null }, .{ "006", null, null },
     };
-    var reviews: [rows.len]Review = @splat(blank);
-    for (rows, &reviews) |row, *review| {
-        review.id = row[0];
-        review.branch = row[1];
-        review.merged = row[2];
-    }
+    var reviews: [rows.len]Review = undefined;
+    for (rows, &reviews) |row, *review| review.* = .{ .id = row[0], .branch = row[1], .merged = row[2] };
     const groups = try groupReviews(arena.allocator(), &reviews);
     const last_ids = [_][]const u8{ "003", "002", "004", "005", "006" };
     try testing.expectEqual(last_ids.len, groups.len);

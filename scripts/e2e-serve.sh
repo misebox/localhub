@@ -1,0 +1,272 @@
+# lh serve and its API. Sourced by e2e.sh.
+# shellcheck shell=bash disable=SC2154
+
+new_repo serve
+unset CLAUDECODE LH_AGENT
+ok "$lh" init
+printf 'one\ntwo\nthree\nfour\nfive\n' >list.txt
+printf 'const x = 1; // <b>\n' >code.ts
+git add -A && git commit -qm "Add files"
+
+ng "$lh" status --web --no-open
+has "lh serve is not running"
+ng "$lh" status --no-open
+start_serve() {
+    "$lh" serve --no-open "$@" >"$work/serve.log" 2>&1 &
+    serve_pid=$!
+    for _ in $(seq 50); do
+        "$lh" status --web --no-open >/dev/null 2>&1 && break
+        sleep 0.1
+    done
+    kill -0 "$serve_pid" 2>/dev/null || fail "lh serve did not start: $(cat "$work/serve.log")"
+    read -r port token _ <.localhub/tmp/serve
+    cookie="lh_$port=$token"
+    host="127.0.0.1:$port"
+    origin="http://$host"
+}
+# send <method> <path> [<body>]: the answer of the running server goes to $out.
+send() {
+    local LC_ALL=C
+    exec 3<>"/dev/tcp/127.0.0.1/$port" || fail "cannot connect to lh serve"
+    printf '%s %s HTTP/1.1\r\nHost: %s\r\nCookie: %s\r\nOrigin: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n%s' \
+        "$1" "$2" "$host" "$cookie" "$origin" "${#3}" "${more_headers:-}" "${3:-}" >&3
+    cat <&3 >"$out"
+    exec 3<&-
+}
+# Send a request; the answer must have the status.
+http() {
+    local status=$1
+    shift
+    send "$1" "$2" "${3:-}"
+    head -n 1 "$out" | grep -qF "HTTP/1.1 $status" || fail "expected $status: $*"
+    passed=$((passed + 1))
+    show "answers $status" "$@"
+}
+
+start_serve
+ok "$lh" status --web --no-open
+has "http://127.0.0.1:"
+ng "$lh" serve --no-open
+has "already running"
+
+# ── access ────────────────────────────────────────────────────────────
+http 200 GET /
+has "referrer-policy: same-origin"
+has "content-security-policy: default-src 'none'"
+has '<div id="app">'
+http 200 GET /issues
+has '<div id="app">'
+http 200 GET /app.js
+has "content-type: text/javascript"
+http 200 GET /app.css
+good_cookie=$cookie
+cookie=""
+http 401 GET /
+http 401 GET /api/items?kind=issue
+has '"code":"unauthorized"'
+http 303 GET "/auth/$token?next=/issues"
+has "location: /issues"
+has "set-cookie: lh_$port=$token; Path=/; HttpOnly; SameSite=Strict"
+http 404 GET "/auth/wrong?next=/issues"
+http 404 GET "/auth/$token?next=//evil.example"
+cookie="lh_$port=wrong"
+http 401 GET /
+cookie=$good_cookie
+# A page whose host name points at 127.0.0.1 is refused, and so is another site.
+host="evil.example:$port"
+http 403 GET /
+host="127.0.0.1:$port"
+origin="http://evil.example"
+http 403 POST /api/items/1/ask "{}"
+has '"code":"forbidden_origin"'
+origin="http://$host"
+
+# ── issues ────────────────────────────────────────────────────────────
+ok "$lh" issue create "First" --body "See \`code\` and #2"
+ok "$lh" issue create "Second" --depends 1
+http 200 GET /api/repository
+has '"name":"serve","userName":"e2e","settings":{"baseBranch":"main"'
+http 200 GET "/api/items?kind=issue&sort=title&dir=asc&perPage=1"
+has '"title":"First"'
+lacks '"title":"Second"'
+has '"total":2,"counts":{"all":2,"open":2}'
+http 400 GET /api/items
+http 400 GET "/api/items?kind=issue&page=x"
+http 200 GET /api/items/1
+has '"bodyHtml":"<p>See <code>code</code> and <a href=\"/2\">#2</a></p>"'
+has '"dependents":[{"id":2,"title":"Second","state":"open"}]'
+http 404 GET /api/items/99
+has '{"error":{"code":"not_found","message":"there is no #99"}}'
+http 404 GET /api/nothing
+
+http 200 PATCH /api/items/1 '{"title":"Renamed","body":"New","revision":0}'
+has '"title":"Renamed"'
+ok "$lh" show 1 --json
+has '"title":"Renamed"'
+ok "$lh" issue list --json
+has '"total":2,"counts":{"all":2,"open":2}'
+ok "$lh" pr list --all --json
+has '"items":[]'
+ok "$lh" show 1 --web --no-open
+has "/auth/$token?next=/1"
+ok "$lh" issue list --web --no-open
+has "next=/issues%3Fstate%3Dopen"
+ng "$lh" show 99 --web --no-open
+http 409 PATCH /api/items/1 '{"title":"Again","body":"New","revision":0}'
+has '"code":"edit_conflict"'
+http 400 PATCH /api/items/1 '{"title":'
+http 200 GET /api/items/1/revisions
+has '"title":"First"'
+http 200 PUT /api/items/1/state '{"state":"blocked","reason":"waiting"}'
+has '"blockedReason":"waiting"'
+http 409 PUT /api/items/1/state '{"state":"draft"}'
+http 200 PUT /api/items/1/state '{"state":"open"}'
+http 409 DELETE /api/items/1
+has '"code":"has_dependents"'
+# A refused change leaves nothing behind, not even the lock.
+ok "$lh" show 1
+has "open issue"
+
+http 200 POST /api/items/1/comments '{"body":"**Hi** あ"}'
+has '"bodyHtml":"<p><strong>Hi</strong> あ</p>"'
+http 200 POST /api/items/1/comments '{"body":"Reply","parent":1}'
+has '"number":2,"parent":1'
+http 400 POST /api/items/1/comments '{"body":" "}'
+http 200 PATCH /api/items/1/comments/1 '{"body":"Edited","revision":0}'
+http 200 GET "/api/items/1/revisions?comment=1"
+has '"title":null,"body":"**Hi** あ"'
+http 200 PUT /api/items/1/comments/1/resolved '{"resolved":true}'
+has '"isResolved":true'
+http 200 DELETE /api/items/1/comments/2
+has '"body":null,"bodyHtml":null'
+http 200 PUT /api/items/1/reactions/ok
+has '"reactions":[{"kind":"ok","authors":[{"kind":"human","name":"e2e"}]}]'
+http 200 DELETE /api/items/1/reactions/ok
+http 400 PUT /api/items/1/reactions/nope
+http 200 POST /api/items/1/ask '{"note":"look"}'
+has '"kind":"asked"'
+http 409 POST /api/items/1/ask '{"note":""}'
+http 200 DELETE /api/items/1/ask
+ok env LH_AGENT=helper "$lh" comment 1 "From an agent"
+http 403 PATCH /api/items/1/comments/3 '{"body":"x","revision":0}'
+has '"code":"not_author"'
+
+# The revision changes with the data and with the branches.
+http 200 GET /api/revision
+tail -n 1 "$out" >"$work/revision"
+git branch other
+http 200 GET /api/revision
+tail -n 1 "$out" | cmp -s - "$work/revision" && fail "the revision did not change"
+git branch -q -d other
+
+# ── attachments ───────────────────────────────────────────────────────
+http 200 POST "/api/items/1/attachments?name=a%20b.md" '# Title'
+has '"url":"/files/1/a%20b.md"'
+http 200 GET /api/attachments/1/preview
+has '"sourceHtml":"# Title","bodyHtml":"<h1>Title</h1>"'
+http 200 GET /files/1/a%20b.md
+has "content-type: text/markdown; charset=utf-8"
+has "content-security-policy: sandbox"
+more_headers=$'Range: bytes=2-4\r\n'
+http 206 GET "/files/1/a%20b.md?download"
+has "content-range: bytes 2-4/7"
+has "content-disposition: attachment"
+[ "$(tail -c 3 "$out")" = "Tit" ] || fail "wrong range"
+more_headers=""
+http 200 DELETE /api/attachments/1
+http 404 GET /files/1/a%20b.md
+[ -z "$(ls .localhub/files)" ] || fail "the content of a deleted attachment is still there"
+
+# ── proposals ─────────────────────────────────────────────────────────
+git checkout -q -b work
+printf 'one\nBRANCH\nthree\nfour\nfive\nsix\n' >list.txt
+git commit -qam "Change the list"
+git mv code.ts renamed.ts && git commit -qm "Rename"
+ok "$lh" pr create --title "Work"
+id=$("$lh" pr list | sed -n 's/.*#\([0-9]*\).*/\1/p' | head -n 1)
+head=$(git rev-parse work)
+http 200 GET "/api/items/$id"
+has "\"headCommit\":\"$head\""
+has '"mergeability":{"status":"mergeable","paths":[]}'
+http 200 GET "/api/proposals/$id/diff"
+has '"path":"renamed.ts","oldPath":"code.ts","change":"renamed"'
+has '"addedCount":2,"removedCount":1'
+http 200 POST "/api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":4}}"
+has '"currentLine":4,"isOutdated":false,"excerpt":[{"number":2,"html":"BRANCH"}'
+http 400 POST "/api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":40}}"
+http 409 POST "/api/items/$id/comments" '{"body":"Why?","commit":"0000000","position":{"path":"list.txt","line":4}}'
+has '"code":"stale_commit"'
+
+http 200 GET /api/commits/"$head"
+has '"subject":"Rename"'
+http 200 GET "/api/commits?ref=work"
+has '"ownCommits":[{'
+has '"baseBranch":"main"'
+http 200 GET /api/tree?at=main
+has '{"name":"code.ts","kind":"file"}'
+http 200 GET /api/blob?at=main/code.ts
+has '<span class=\"hl-comment\">// &lt;b&gt;</span>'
+http 404 GET /api/blob?at=main/nope.ts
+http 404 GET /api/tree?at=--all
+
+# The base branch adds a line before the conflict: the line is the branch's.
+git checkout -q main
+printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
+git commit -qam "Change the list on main"
+base=$(git rev-parse main)
+http 200 GET "/api/items/$id"
+has '"mergeability":{"status":"conflicting","paths":["list.txt"]}'
+http 200 GET "/api/proposals/$id/conflicts"
+has "\"headCommit\":\"$head\",\"baseCommit\":\"$base\""
+has '"path":"list.txt","kind":"text"'
+has '"branch":"BRANCH\n"'
+has '"subject":"Change the list on main"'
+http 200 POST "/api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
+has '"verdict":"approved"'
+merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
+http 409 POST "/api/proposals/$id/merge" "$merge"
+has '"code":"merge_conflict"'
+sides="\"headCommit\":\"$head\",\"baseCommit\":\"$base\""
+http 409 POST "/api/proposals/$id/conflicts/preview" "{$sides,\"files\":[]}"
+has "list.txt is not resolved"
+resolution="{$sides,\"files\":[{\"path\":\"list.txt\",\"content\":\"zero\\none\\nBOTH\\nthree\\nfour\\nfive\\nsix\\n\"}]}"
+http 200 POST "/api/proposals/$id/conflicts/preview" "$resolution"
+has '"html":"BOTH"'
+[ "$(git rev-parse work)" = "$head" ] || fail "a preview changed the branch"
+http 200 POST "/api/proposals/$id/conflicts/resolution" "$resolution"
+has '"status":"mergeable"'
+has '"verdict":null'
+[ "$(git show work:list.txt | sed -n 3p)" = "BOTH" ] || fail "the resolution is not in the branch"
+[ "$(git rev-parse work^2)" = "$base" ] || fail "the resolution is not a merge"
+http 409 POST "/api/proposals/$id/conflicts/resolution" "$resolution"
+has '"code":"stale_commit"'
+
+head=$(git rev-parse work)
+merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
+http 409 POST "/api/proposals/$id/merge" "$merge"
+has '"code":"not_approved"'
+http 200 POST "/api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
+echo dirty >>list.txt
+http 409 POST "/api/proposals/$id/merge" "$merge"
+has '"code":"uncommitted_changes"'
+printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
+http 200 POST "/api/proposals/$id/merge" "$merge"
+has '"state":"merged"'
+has '"keptBranchReason":null'
+git rev-parse -q --verify refs/heads/work >/dev/null && fail "the merged branch is still there"
+[ "$(sed -n 3p list.txt)" = "BOTH" ] || fail "the merge did not update the files"
+http 200 GET "/api/proposals/$id/diff"
+has '"path":"renamed.ts"'
+clean
+stop_serve
+
+# ── without a token ───────────────────────────────────────────────────
+start_serve --no-auth
+grep -q "every user of this machine" "$work/serve.log" || fail "--no-auth did not warn"
+cookie=""
+http 200 GET /
+ok "$lh" status --web --no-open
+lacks "auth"
+stop_serve
+ng "$lh" status --web --no-open
+cd "$p1" || exit 1

@@ -210,70 +210,7 @@ cp "$work/section.md" CLAUDE.local.md
 
 . "$scripts/e2e-items.sh"
 . "$scripts/e2e-migrate.sh"
-
-# ── lh serve ──────────────────────────────────────────────────────────
-ng "$lh" status --web --no-open
-has "lh serve is not running"
-ng "$lh" status --no-open
-start_serve() {
-    "$lh" serve --no-open "$@" >"$work/serve.log" 2>&1 &
-    serve_pid=$!
-    for _ in $(seq 50); do
-        "$lh" status --web --no-open >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    fail "lh serve did not start: $(cat "$work/serve.log")"
-}
-start_serve
-ok "$lh" status --web --no-open
-has "http://127.0.0.1:"
-ng "$lh" serve --no-open
-has "already running"
-# Fetch a path of the running server into $out: get <path> [<cookie> [<host>]].
-# The cookie is the server's token unless given ("" for none).
-get() {
-    local port token
-    read -r port token _ <.localhub/tmp/serve
-    local cookie="${2-lh_$port=$token}"
-    exec 3<>"/dev/tcp/127.0.0.1/$port" || fail "cannot connect to lh serve"
-    printf 'GET %s HTTP/1.1\r\nHost: %s\r\nCookie: %s\r\nConnection: close\r\n\r\n' "$1" "${3:-127.0.0.1:$port}" "$cookie" >&3
-    cat <&3 >"$out"
-    exec 3<&-
-    passed=$((passed + 1))
-}
-read -r port token _ <.localhub/tmp/serve
-get /
-has "HTTP/1.1 200"
-has "referrer-policy: same-origin"
-# Without the token's cookie, nothing is shown.
-get / ""
-has "HTTP/1.1 401"
-lacks "Overview"
-get / "lh_$port=wrong"
-has "HTTP/1.1 401"
-# A page whose host name points at 127.0.0.1 is refused.
-get / "lh_$port=$token" "evil.example:$port"
-has "HTTP/1.1 403"
-# /auth/<token> sets the cookie and goes on to the page.
-get "/auth/$token?next=/issues" ""
-has "HTTP/1.1 303"
-has "location: /issues"
-has "set-cookie: lh_$port=$token; Path=/; HttpOnly; SameSite=Strict"
-get "/auth/wrong?next=/issues" ""
-has "HTTP/1.1 404"
-get "/auth/$token?next=//evil.example" ""
-has "HTTP/1.1 404"
-stop_serve
-# --no-auth asks for no token.
-start_serve --no-auth
-grep -q "every user of this machine" "$work/serve.log" || fail "--no-auth did not warn"
-get / ""
-has "HTTP/1.1 200"
-ok "$lh" status --web --no-open
-lacks "auth"
-stop_serve
-ng "$lh" status --web --no-open
-clean
+. "$scripts/e2e-serve.sh"
 
 # ── memory ────────────────────────────────────────────────────────────
 ok "$lh" memory add 'use "quotes" and \ backslash' --context zig

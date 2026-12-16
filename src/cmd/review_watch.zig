@@ -11,7 +11,7 @@
 const std = @import("std");
 const Io = std.Io;
 const files = @import("../lib/files.zig");
-const issues = @import("../lib/issues.zig");
+const issues = @import("../lib/migrate/issues.zig");
 const paths = @import("../lib/paths.zig");
 
 const lh = paths.localhub_dir;

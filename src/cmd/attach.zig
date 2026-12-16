@@ -7,8 +7,9 @@ const attachments = @import("../lib/db.zig").attachments;
 const files = @import("../lib/files.zig");
 const media_types = @import("../lib/media_types.zig");
 const paths = @import("../lib/paths.zig");
+const refs = @import("../lib/refs.zig");
 
-const max_size = 100 << 20;
+const max_size = files.max_attached_size;
 const webp_quality = "85";
 
 pub const usage =
@@ -54,7 +55,7 @@ pub fn run(app: *App, list: []const [:0]const u8) anyerror!void {
             .sha256 = &sha256,
         }, app.by);
         const mark = if (std.mem.startsWith(u8, media_types.ofName(file.name), "image/")) "!" else "";
-        try app.print("{s}[{s}](/files/{d}/{s})\n", .{ mark, file.name, id, file.name });
+        try app.print("{s}[{s}]({s})\n", .{ mark, file.name, try refs.fileUrl(app.arena, id, file.name) });
     }
     try app.commit();
 }

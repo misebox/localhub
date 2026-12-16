@@ -23,6 +23,14 @@ pub fn build(b: *std.Build) void {
     const sqbyte = b.dependency("sqbyte", .{ .target = target, .optimize = .safe });
     exe.root_module.addImport("sqbyte", sqbyte.module("sqbyte"));
 
+    const build_web = b.addSystemCommand(&.{"bash"});
+    build_web.addFileArg(b.path("scripts/build-web.sh"));
+    const pages = build_web.addOutputDirectoryArg("web");
+    _ = build_web.addDepFileOutputArg("web.d");
+    for ([_][]const u8{ "index.html", "app.js", "app.css" }) |name| {
+        exe.root_module.addAnonymousImport(name, .{ .root_source_file = pages.path(b, name) });
+    }
+
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);

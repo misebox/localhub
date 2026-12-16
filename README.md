@@ -6,7 +6,7 @@ Built with Zig 0.17. Zero runtime dependencies.
 
 ## Install
 
-Requires Zig 0.17.1. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
+Requires Zig 0.17.1 and [Bun](https://bun.sh), which builds the web pages. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
 
 ```sh
 scripts/install.sh                 # installs ~/.local/bin/lh
@@ -93,18 +93,18 @@ lh issue import [--dry-run] <file>...   Create one issue per Markdown file
 lh issue depends <id> <ids>        Replace its dependencies ("" for none)
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
-lh issue list [--all|--blocked]    List issues ("waits for #N" while a dependency is open)
+lh issue list [--all|--blocked] [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Set an issue aside, or open it again
 lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]
                                    Propose to merge the current branch (pr is short for proposal)
-lh pr list [--all]                 List proposals with their verdict, unresolved comments and conflicts
+lh pr list [--all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
 lh pr ready <id> / draft <id>      Open a draft / make it a draft
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them
-lh show <id>                       Show an issue or a proposal with its comments, commits and events
+lh show <id> [--json|--web]        Show an issue or a proposal with its comments, commits and events
 lh edit <id>[.<n>] [--title <t>] [--body <text>]   Change a text you wrote
 lh history <id>[.<n>]              Show the texts before each edit
 lh delete <id>[.<n>]               Delete an issue, a proposal or a comment you wrote
@@ -118,7 +118,7 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
-lh serve [--port <n>] [--no-open] [--no-auth]   Issues and proposals in the browser (127.0.0.1 only; a token cookie unless --no-auth)
+lh serve [--port <n>] [--no-open] [--no-auth]   Show and change issues and proposals in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

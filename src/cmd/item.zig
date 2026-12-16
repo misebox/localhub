@@ -3,13 +3,14 @@
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
-const branches = @import("../lib/branches.zig");
 const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const paths = @import("../lib/paths.zig");
+const print_json = @import("print_json.zig");
 const show_mod = @import("show.zig");
+const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
 const Target = args_mod.Target;
@@ -21,7 +22,7 @@ pub const Command = enum { show, edit, comment, reply, delete, history, resolve,
 /// The usage of a command, without "lh " before it.
 fn syntax(command: Command) []const u8 {
     return switch (command) {
-        .show => "lh show <id>",
+        .show => "lh show <id> [--json | --web [--no-open]]",
         .edit => "lh edit <id> [--title <title>] [--body <text>] | lh edit <id>.<n> --body <text>",
         .comment => "lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "lh reply <id>.<n> <text>",
@@ -37,7 +38,11 @@ fn syntax(command: Command) []const u8 {
 
 fn about(command: Command) []const u8 {
     return switch (command) {
-        .show => "Show an issue or a proposal with its comments, commits and events.",
+        .show =>
+        \\Show an issue or a proposal with its comments, commits and events.
+        \\--json: as JSON. --web: open its page of the running `lh serve`.
+        \\--no-open: print the URL only.
+        ,
         .edit => "Change a title or a text you wrote. The text before is kept in the history.",
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -73,7 +78,7 @@ pub fn runFor(comptime command: Command) *const fn (*App, []const [:0]const u8) 
         fn run(app: *App, list: []const [:0]const u8) anyerror!void {
             var args: Args = .{ .io = app.io, .list = list, .usage = syntax(command) };
             return switch (command) {
-                .show => show_mod.show(app, try onlyItem(&args)),
+                .show => show(app, &args),
                 .edit => edit(app, &args),
                 .comment => comment(app, &args),
                 .reply => reply(app, &args),
@@ -92,6 +97,22 @@ pub fn runFor(comptime command: Command) *const fn (*App, []const [:0]const u8) 
 fn nextTarget(args: *Args) Target {
     const text = args.next() orelse args.fail();
     return args_mod.parseTarget(text) orelse args.unexpected(text);
+}
+
+fn show(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    if (target.comment != null) args.fail();
+    var is_json = false;
+    var page: web.Options = .{};
+    while (args.next()) |arg| {
+        if (args_mod.isFlag(arg, "--json")) is_json = true else if (!page.take(arg)) args.unexpected(arg);
+    }
+    page.check(app.io);
+    if (page.web) {
+        _ = try items.get(&app.db, app.arena, target.item);
+        return web.open(app.arena, app.io, try std.fmt.allocPrint(app.arena, "/{d}", .{target.item}), page);
+    }
+    return if (is_json) print_json.item(app, target.item) else show_mod.show(app, target.item);
 }
 
 fn onlyItem(args: *Args) !u32 {
@@ -151,26 +172,20 @@ fn comment(app: *App, args: *Args) !void {
     const text = body orelse args.fail();
 
     try app.begin();
-    const head = try headOf(app, id.item);
+    const head = try app.headOf(id.item);
     var new: comments.New = .{ .body = text, .category = category, .commit = head };
     if (at) |location_text| {
         const commit = head orelse app.fail("--at needs a proposal with a branch", .{});
         const location = args_mod.parseLocation(location_text) orelse app.fail("--at must be <path> or <path>:<line>: {s}", .{location_text});
-        new.path = try repositoryPath(app, location.path);
+        const path = try repositoryPath(app, location.path);
+        try app.checkPlace(commit, path, location.line);
+        new.path = path;
         new.line = location.line;
-        try checkLocation(app, commit, new.path.?, location.line);
     }
     const number = try comments.add(&app.db, app.arena, id.item, new, app.by);
     try app.commit();
     try app.print("Added #{d}.{d}\n", .{ id.item, number });
     try warnUncommitted(app, id.item);
-}
-
-/// The newest commit of a proposal. Null for an issue or without a branch.
-fn headOf(app: *App, id: u32) !?[]const u8 {
-    const item = try items.get(&app.db, app.arena, id);
-    if (item.kind == .issue) return null;
-    return if (try app.commitsOf(id)) |commits| commits.head else null;
 }
 
 fn warnUncommitted(app: *App, id: u32) !void {
@@ -191,13 +206,6 @@ fn repositoryPath(app: *App, path: []const u8) ![]const u8 {
     return relative;
 }
 
-fn checkLocation(app: *App, commit: []const u8, path: []const u8, line: ?u32) !void {
-    const text = try branches.readFile(app.arena, app.io, commit, path) orelse
-        app.fail("there is no {s} in {s}", .{ path, commit[0..10] });
-    const last = branches.countLines(text);
-    if ((line orelse 1) > last and line != null) app.fail("{s} has {d} lines in {s}", .{ path, last, commit[0..10] });
-}
-
 fn reply(app: *App, args: *Args) !void {
     const target = nextTarget(args);
     const parent = target.comment orelse args.fail();
@@ -205,7 +213,7 @@ fn reply(app: *App, args: *Args) !void {
     if (args.next()) |extra| args.unexpected(extra);
 
     try app.begin();
-    const new: comments.New = .{ .body = text, .parent = parent, .commit = try headOf(app, target.item) };
+    const new: comments.New = .{ .body = text, .parent = parent, .commit = try app.headOf(target.item) };
     const number = try comments.add(&app.db, app.arena, target.item, new, app.by);
     try app.commit();
     try app.print("Added #{d}.{d}\n", .{ target.item, number });
@@ -219,15 +227,10 @@ fn delete(app: *App, args: *Args) !void {
     if (target.comment) |number| {
         try comments.delete(&app.db, app.arena, target.item, number, app.by);
     } else {
-        try items.delete(&app.db, app.arena, target.item, try commitsToKeep(app, target.item), app.by);
+        try items.delete(&app.db, app.arena, target.item, try app.commitsOfItem(target.item), app.by);
     }
     try app.commit();
     try printDone(app, "Deleted", target);
-}
-
-fn commitsToKeep(app: *App, id: u32) !?items.Commits {
-    const item = try items.get(&app.db, app.arena, id);
-    return if (item.kind == .proposal) try app.commitsOf(id) else null;
 }
 
 fn showHistory(app: *App, args: *Args) !void {
@@ -270,7 +273,7 @@ fn resolve(app: *App, args: *Args, is_resolved: bool) !void {
     try app.begin();
     for (targets.items) |target| {
         const number = target.comment orelse unreachable; // checked above
-        const head = try headOf(app, target.item);
+        const head = try app.headOf(target.item);
         if (note) |text| {
             _ = try comments.add(&app.db, app.arena, target.item, .{ .body = text, .parent = number, .commit = head }, app.by);
         }
@@ -308,7 +311,7 @@ fn parseReaction(text: []const u8) ?items.ReactionKind {
 
 fn close(app: *App, id: u32) !void {
     try app.begin();
-    try items.close(&app.db, app.arena, id, try commitsToKeep(app, id), app.by);
+    try items.close(&app.db, app.arena, id, try app.commitsOfItem(id), app.by);
     try app.commit();
     try app.print("Closed #{d}\n", .{id});
 }

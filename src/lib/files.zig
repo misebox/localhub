@@ -5,6 +5,19 @@ const Io = std.Io;
 /// Contents of attached files, named by their SHA-256.
 const attached_dir = paths.localhub_dir ++ "/files";
 
+pub const max_attached_size = 100 << 20;
+
+pub fn attachedPath(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return std.fs.path.join(arena, &.{ attached_dir, name });
+}
+
+pub fn deleteAttached(arena: std.mem.Allocator, io: Io, name: []const u8) !void {
+    Io.Dir.cwd().deleteFile(io, try attachedPath(arena, name)) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+}
+
 pub fn sha256(content: []const u8) [64]u8 {
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(content, &digest, .{});
@@ -14,7 +27,7 @@ pub fn sha256(content: []const u8) [64]u8 {
 /// Keeps the content of an attached file and returns its SHA-256.
 pub fn store(arena: std.mem.Allocator, io: Io, content: []const u8) ![64]u8 {
     const name = sha256(content);
-    const path = try std.fs.path.join(arena, &.{ attached_dir, &name });
+    const path = try attachedPath(arena, &name);
     if (!exists(io, path)) {
         try Io.Dir.cwd().createDirPath(io, attached_dir);
         try writeAtomic(io, path, content);
