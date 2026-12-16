@@ -1,0 +1,125 @@
+import { useLocation, useNavigate } from "@solidjs/router";
+import { createMemo, createProjection, createSignal, isPending, Loading, Show } from "solid-js";
+import type { IssueSummary, ProposalSummary } from "../api/types.ts";
+import { PageTitle } from "../components/PageTitle.tsx";
+import { formatCount } from "../format.ts";
+import {
+  EmptyState,
+  Pagination,
+  SearchField,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Table,
+  type Column,
+  type SegmentedControlOption,
+} from "../ui";
+import { createItemList } from "./createItemList.ts";
+import { listHref, LISTS, parseListQuery, sortBy, type ListQuery } from "./listQuery.ts";
+
+const VERDICT_OPTIONS = [
+  { value: "", label: "Any verdict" },
+  { value: "approved", label: "Approved" },
+  { value: "changes_requested", label: "Changes requested" },
+  { value: "none", label: "No verdict" },
+];
+
+interface ItemListPageProps<T extends IssueSummary | ProposalSummary> {
+  kind: T["kind"];
+  title: string;
+  columns: readonly Column<T>[];
+}
+
+export function ItemListPage<T extends IssueSummary | ProposalSummary>(
+  props: ItemListPageProps<T>,
+) {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const query = createMemo(() => parseListQuery(props.kind, location.search));
+  const list = createItemList<T>(() => props.kind, query);
+  const [draft, setDraft] = createSignal(() => query().q);
+
+  const stateOptions = createProjection<SegmentedControlOption[]>(
+    () =>
+      LISTS[props.kind].states.map((state) => ({
+        value: state,
+        label: `${capitalize(state)} ${list.counts[state] ?? 0}`,
+      })),
+    [],
+    { key: "value" },
+  );
+  const columns = createMemo(() =>
+    props.columns.map((column) => ({
+      ...column,
+      sortable: column.key in LISTS[props.kind].sorts,
+    })),
+  );
+
+  const show = (change: Partial<ListQuery>) =>
+    navigate(listHref(props.kind, { ...query(), page: 1, ...change }), { scroll: false });
+
+  return (
+    <>
+      <PageTitle text={props.title} />
+      <Loading fallback={<Skeleton height="12rem" />}>
+        <div class="listbar">
+          <SegmentedControl
+            label="State"
+            value={query().state}
+            options={stateOptions}
+            onChange={(state) => show({ state })}
+          />
+          <div class="filters">
+            <Show when={LISTS[props.kind].verdicts.length > 0}>
+              <Select
+                aria-label="Verdict"
+                value={query().verdict}
+                options={VERDICT_OPTIONS}
+                onChange={(verdict) => show({ verdict })}
+              />
+            </Show>
+            <SearchField
+              aria-label="Search titles"
+              placeholder="Search titles"
+              value={draft()}
+              onInput={setDraft}
+              onSearch={(q) => show({ q })}
+              onClear={() => show({ q: "" })}
+            />
+          </div>
+        </div>
+        <div aria-busy={isPending(() => list.items) ? "true" : "false"}>
+          <Show
+            when={list.items.length > 0}
+            fallback={<EmptyState title={`No ${props.title.toLowerCase()} match`} />}
+          >
+            <Table
+              aria-label={props.title}
+              columns={columns()}
+              data={list.items}
+              sortKey={query().sort}
+              sortDirection={query().dir}
+              onSort={(column) => show(sortBy(props.kind, query(), column))}
+            />
+          </Show>
+        </div>
+        <footer class="list-footer">
+          <span class="muted">{formatCount(list.total, props.kind)}</span>
+          <Show when={list.total > list.perPage}>
+            <Pagination
+              showPages
+              page={list.page}
+              totalPages={Math.ceil(list.total / list.perPage)}
+              onChange={(page) => show({ page })}
+            />
+          </Show>
+        </footer>
+      </Loading>
+    </>
+  );
+}
+
+function capitalize(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}

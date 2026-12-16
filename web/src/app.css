@@ -1,0 +1,336 @@
+/* White ground, hairlines, one accent. A state is always a glyph and a color
+   (--g, --s), so it reads without the color too. */
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#fff, #12141c);
+  --soft: light-dark(#f5f6fa, #1a1d28);
+  --ink: light-dark(#161a2b, #e6e8f0);
+  --muted: light-dark(#636a80, #979eb4);
+  --rule: light-dark(#e4e6ee, #272b39);
+  --edge: light-dark(#cfd3e0, #3a4054);
+  --signal: light-dark(#3a45d6, #98a2ff);
+  --open: light-dark(#17794a, #4cc38a);
+  --blocked: light-dark(#b0530c, #e3954a);
+  --closed: light-dark(#6d4fc4, #a993ff);
+  --danger: light-dark(#c0362c, #ff7b72);
+  --ui: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --so-bg: var(--page);
+  --so-bg-subtle: var(--soft);
+  --so-text: var(--ink);
+  --so-text-muted: var(--muted);
+  --so-border: var(--rule);
+  --so-border-control: var(--edge);
+  --so-color-primary-base: var(--signal);
+  --so-color-danger-base: var(--danger);
+  --so-color-success-base: var(--open);
+  --so-color-warning-base: var(--blocked);
+
+  --g-ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2'/></svg>");
+  --g-dashed: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2' stroke-dasharray='3 2.4'/></svg>");
+  --g-bar: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2'/><path d='M4.5 7h7v2h-7Z'/></svg>");
+  --g-slash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2'/><path d='M4 12 12 4' stroke='black' stroke-width='2'/></svg>");
+  --g-check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM7 11.3 3.9 8.2 5.1 7 7 8.9 10.9 5 12.1 6.2Z'/></svg>");
+  --g-mark: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM7 4h2v5H7ZM7 10.3h2v2H7Z'/></svg>");
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.6 var(--ui);
+}
+a {
+  color: var(--signal);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+h1 {
+  margin: 0 0 12px;
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  overflow-wrap: anywhere;
+}
+h2 {
+  margin: 36px 0 12px;
+  font-size: 17px;
+  font-weight: 620;
+  line-height: 1.35;
+}
+h2 a {
+  color: inherit;
+}
+code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--soft);
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+.muted {
+  color: var(--muted);
+}
+
+/* Top bar */
+header.top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--page);
+  border-bottom: 1px solid var(--rule);
+}
+header.top .inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1240px;
+  height: 56px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 680;
+  letter-spacing: -0.015em;
+}
+.brand:hover {
+  text-decoration: none;
+}
+.mark {
+  width: 12px;
+  height: 12px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: var(--signal);
+  box-shadow: 5px 5px 0 0 var(--open);
+}
+.repo {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.repo::before {
+  content: "/";
+  margin-right: 12px;
+  color: var(--edge);
+}
+header.top nav {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+header.top nav a {
+  padding: 5px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 520;
+}
+header.top nav a:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+header.top nav a[data-active] {
+  color: var(--ink);
+  background: var(--soft);
+}
+main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 40px 24px 96px;
+}
+
+main > .so-alert {
+  margin-bottom: 16px;
+}
+.so-alert p {
+  margin: 0 0 8px;
+}
+
+/* States */
+.s-open {
+  --s: var(--open);
+  --g: var(--g-ring);
+}
+.s-draft {
+  --s: var(--muted);
+  --g: var(--g-dashed);
+}
+.s-blocked {
+  --s: var(--blocked);
+  --g: var(--g-bar);
+}
+.s-merged {
+  --s: var(--closed);
+  --g: var(--g-check);
+}
+.s-closed {
+  --s: var(--muted);
+  --g: var(--g-slash);
+}
+.s-approved {
+  --s: var(--open);
+  --g: var(--g-check);
+}
+.s-changes-requested,
+.s-conflicts {
+  --s: var(--danger);
+  --g: var(--g-mark);
+}
+.label {
+  position: relative;
+  display: inline-block;
+  padding-left: 22px;
+  color: var(--s, var(--muted));
+  font-size: 14px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.label::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--s, var(--muted));
+  mask: var(--g, var(--g-ring)) center / contain no-repeat;
+}
+
+/* Lists */
+.listbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 24px 0 12px;
+}
+.listbar .so-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filters .so-select__wrapper {
+  width: 190px;
+}
+.filters .so-search-field {
+  width: 240px;
+}
+.list-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+.id,
+time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* The title's link covers its row; other links stay above it. */
+tbody .so-table__row {
+  position: relative;
+}
+.row-link {
+  color: var(--ink);
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.row-link:focus-visible {
+  outline: none;
+}
+.row-link:focus-visible::after {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+tbody a:not(.row-link) {
+  position: relative;
+  z-index: 1;
+}
+.item-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.branches {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+}
+.branch code {
+  color: var(--signal);
+  overflow-wrap: anywhere;
+}
+.count {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--blocked) 14%, transparent);
+  color: var(--blocked);
+  font: 620 12px/20px var(--ui);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  header.top .inner,
+  main {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .repo {
+    display: none;
+  }
+  header.top nav {
+    gap: 0;
+  }
+  header.top nav a {
+    padding: 5px 7px;
+    font-size: 14px;
+  }
+  main {
+    padding-top: 28px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  .row-link {
+    display: inline-block;
+    min-width: 200px;
+  }
+  .branch code {
+    white-space: nowrap;
+  }
+}

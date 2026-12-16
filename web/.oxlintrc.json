@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "rules": {
+    "typescript/no-non-null-assertion": "error",
+    "no-alert": "error",
+    "eqeqeq": "error"
+  },
+  "env": { "browser": true, "es2024": true },
+  "ignorePatterns": ["node_modules/**", "dist/**", "src/ui/**"]
+}

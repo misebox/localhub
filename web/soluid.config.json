@@ -1,0 +1,16 @@
+{
+  "componentDir": "src/ui",
+  "cssPath": "src/soluid.css",
+  "components": [
+    "Button",
+    "Table",
+    "Select",
+    "SearchField",
+    "SegmentedControl",
+    "Pagination",
+    "EmptyState",
+    "Alert",
+    "Skeleton"
+  ],
+  "componentsVersion": "0.3.0"
+}
