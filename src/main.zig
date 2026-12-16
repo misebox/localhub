@@ -234,6 +234,8 @@ test {
     _ = @import("cmd/review.zig");
     _ = @import("cmd/review_view.zig");
     _ = @import("lib/diff.zig");
+    _ = @import("lib/diff_html.zig");
+    _ = @import("lib/commits.zig");
     _ = @import("cmd/review_watch.zig");
     _ = @import("cmd/web.zig");
     _ = @import("cmd/serve.zig");

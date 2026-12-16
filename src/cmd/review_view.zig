@@ -3,7 +3,9 @@
 
 const std = @import("std");
 const Io = std.Io;
+const commits = @import("../lib/commits.zig");
 const diff = @import("../lib/diff.zig");
+const diff_html = @import("../lib/diff_html.zig");
 const html = @import("../lib/html.zig");
 const issues = @import("../lib/issues.zig");
 const refs = @import("../lib/refs.zig");
@@ -697,7 +699,7 @@ fn countFile(r: Review, fi: usize) usize {
 }
 
 /// Open the folded file a link such as "#f3" goes to.
-const open_target_script =
+pub const open_target_script =
     \\<script>
     \\(() => {
     \\  const open = () => {
@@ -714,7 +716,8 @@ const open_target_script =
 /// `issue_titles`: the title of each of `r.issues`, or null.
 /// `csrf`: for the merge form.
 /// `earlier`: unresolved findings of earlier reviews of the same issues.
-pub fn writeHtml(arena: std.mem.Allocator, w: *Io.Writer, r: Review, earlier: []const Finding, issue_titles: []const ?[]const u8, ctx: refs.Context, csrf: []const u8) !void {
+/// `commit_list`: the reviewed commits.
+pub fn writeHtml(arena: std.mem.Allocator, io: Io, w: *Io.Writer, r: Review, commit_list: []const commits.Commit, earlier: []const Finding,issue_titles: []const ?[]const u8, ctx: refs.Context, csrf: []const u8) !void {
     const n = std.fmt.parseInt(u32, r.id, 10) catch 0;
     const state = if (r.merged != null) "merged" else if (r.done) "done" else "active";
     try w.print("<div class=\"head s-{s}\"><h1><span class=\"id\">#{s}</span>Review", .{ r.verdict orelse state, r.id });
@@ -760,6 +763,11 @@ pub fn writeHtml(arena: std.mem.Allocator, w: *Io.Writer, r: Review, earlier: []
         try w.writeAll("<p class=\"muted\">The diff is empty.</p>\n");
     }
     try w.writeAll("</section></aside><div>\n");
+    if (commit_list.len > 0) {
+        try w.print("<section class=\"group\"><h2>Commits <span class=\"muted\">{d}</span></h2>\n", .{commit_list.len});
+        try commits.writeTable(arena, w, io, commit_list);
+        try w.writeAll("</section>\n");
+    }
     if (earlier.len > 0) {
         try w.print("<section class=\"group earlier\"><h2>Unresolved from earlier reviews <span class=\"muted\">{d}</span></h2>\n", .{earlier.len});
         for (earlier) |f| try htmlFinding(w, f, true, ctx, acts);
@@ -910,36 +918,17 @@ fn writeBody(w: *Io.Writer, r: Review, ctx: refs.Context, acts: Actions) !void {
         for (r.places) |p| {
             if (placeFile(p) == fi) n += 1;
         }
-        try w.print("<details id=\"f{d}\" class=\"file\"{s}><summary>", .{ fi, if (n > 0) " open" else "" });
-        try escaped(w, file.path);
-        if (file.old_path) |old| {
-            try w.writeAll(" <span class=\"muted\">(renamed from ");
-            try escaped(w, old);
-            try w.writeAll(")</span>");
-        }
-        switch (file.status) {
-            .added => try w.writeAll(" <span class=\"tag add\">new</span>"),
-            .deleted => try w.writeAll(" <span class=\"tag del\">deleted</span>"),
-            else => {},
-        }
-        if (n > 0) try w.print(" <span class=\"count\">{d}</span>", .{n});
-        try w.writeAll("</summary>\n");
+        try diff_html.writeFileStart(w, file, fi, n > 0 or diff_html.startsOpen(file), n);
 
         for (r.findings, r.places) |f, p| {
             if (p == .file and p.file == fi) try htmlFinding(w, f, true, ctx, acts);
         }
-        if (file.binary) {
-            try w.writeAll("<p class=\"muted\">Binary file</p>\n");
-        } else if (file.hunks.len == 0) {
-            try w.writeAll("<p class=\"muted\">No text changes</p>\n");
-        } else {
+        if (!try diff_html.writeNoLines(w, file)) {
             try w.writeAll("<table class=\"diff\">\n");
             for (file.hunks, 0..) |h, hi| {
-                try w.writeAll("<tr class=\"hunk\"><td></td><td></td><td>");
-                try escaped(w, h.header);
-                try w.writeAll("</td></tr>\n");
+                try diff_html.writeHunkHeader(w, h);
                 for (h.lines, 0..) |l, li| {
-                    try htmlLine(w, l, if (r.done) null else file.path);
+                    try diff_html.writeLine(w, l, if (r.done) null else file.path);
                     for (r.findings, r.places) |f, p| {
                         if (p == .line and p.line.file == fi and p.line.hunk == hi and p.line.line == li) {
                             try w.writeAll("<tr class=\"note-row\"><td colspan=\"3\">");
@@ -959,28 +948,6 @@ fn writeBody(w: *Io.Writer, r: Review, ctx: refs.Context, acts: Actions) !void {
         for (r.findings, r.places) |f, p| if (p == .outside) try htmlFinding(w, f, true, ctx, acts);
         try w.writeAll("</section>\n");
     }
-}
-
-/// `path`: the file's path when its new lines take comments.
-fn htmlLine(w: *Io.Writer, l: diff.Line, path: ?[]const u8) !void {
-    const class, const sign = switch (l.kind) {
-        .context => .{ "ctx", " " },
-        .add => .{ "add", "+" },
-        .del => .{ "del", "-" },
-        .note => .{ "nonl", "" },
-    };
-    try w.print("<tr class=\"{s}\"><td class=\"n\">", .{class});
-    if (path) |p| if (l.new > 0) {
-        try w.writeAll("<button type=\"button\" class=\"addc\" data-at=\"");
-        try escaped(w, p);
-        try w.print(":{d}\" aria-label=\"Comment on line {d}\">+</button>", .{ l.new, l.new });
-    };
-    if (l.old > 0) try w.print("{d}", .{l.old});
-    try w.writeAll("</td><td class=\"n\">");
-    if (l.new > 0) try w.print("{d}", .{l.new});
-    try w.print("</td><td class=\"code\">{s}", .{sign});
-    try escaped(w, l.text);
-    try w.writeAll("</td></tr>\n");
 }
 
 /// A finding, with a Resolve button, or how it was resolved and a Reopen

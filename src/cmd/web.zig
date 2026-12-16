@@ -5,7 +5,10 @@
 const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
+const commits = @import("../lib/commits.zig");
 const config_mod = @import("../lib/config.zig");
+const diff = @import("../lib/diff.zig");
+const diff_html = @import("../lib/diff_html.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const history = @import("../lib/history.zig");
@@ -157,6 +160,8 @@ pub fn render(arena: std.mem.Allocator, io: Io, path: []const u8, query: []const
     const cfg = try config_mod.read(arena, io, config_mod.path);
     if (std.mem.startsWith(u8, path, "/blob/")) return renderBlob(arena, io, cfg.repository_name, path["/blob/".len..]);
     if (std.mem.startsWith(u8, path, "/tree/")) return renderTree(arena, io, cfg.repository_name, std.mem.trimEnd(u8, path["/tree/".len..], "/"));
+    if (std.mem.startsWith(u8, path, "/commits/")) return renderCommits(arena, io, cfg, std.mem.trimEnd(u8, path["/commits/".len..], "/"), query);
+    if (std.mem.startsWith(u8, path, "/commit/")) return renderCommit(arena, io, cfg.repository_name, std.mem.trimEnd(u8, path["/commit/".len..], "/"));
     const site: Site = .{
         .io = io,
         .repository = cfg.repository_name,
@@ -1002,7 +1007,134 @@ fn reviewRow(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review
 fn writeReviewPage(w: *Io.Writer, arena: std.mem.Allocator, site: Site, r: view.Review) !void {
     const titles = try arena.alloc(?[]const u8, r.issues.len);
     for (r.issues, titles) |id, *t| t.* = if (site.issue(id)) |i| i.title else null;
-    try view.writeHtml(arena, w, r, try view.earlierOpen(arena, site.reviews, r), titles, site.context(site.reviewBranch(r)), site.csrf);
+    try view.writeHtml(arena, site.io, w, r, try reviewCommits(arena, site.io, r), try view.earlierOpen(arena, site.reviews, r), titles, site.context(site.reviewBranch(r)), site.csrf);
+}
+
+/// The commits the review saw: those of its head that its base lacked.
+/// After a merge, the base before it is the merge commit's first parent.
+fn reviewCommits(arena: std.mem.Allocator, io: Io, r: view.Review) ![]const commits.Commit {
+    const head = r.head orelse return &.{};
+    const base = if (r.merged) |m|
+        try std.fmt.allocPrint(arena, "{s}^1", .{m})
+    else
+        try std.fmt.allocPrint(arena, "refs/heads/{s}", .{r.base orelse return &.{}});
+    return commits.log(arena, io, try std.fmt.allocPrint(arena, "{s}..{s}", .{ base, head }), 0, commits_per_page);
+}
+
+// ── commits ────────────────────────────────────────────────────────
+
+const commits_per_page = 100;
+
+/// "/commits/<branch>", given without "/commits/": the commits the base
+/// branch lacks, then the ones it has. Null if there is no such branch.
+fn renderCommits(arena: std.mem.Allocator, io: Io, cfg: config_mod.Config, encoded: []const u8, query: []const u8) !?[]const u8 {
+    const at = try locate(arena, io, encoded, false) orelse return null;
+    if (at.path.len > 0) return null;
+    const base = try issues.defaultBase(arena, io, cfg.base_branch) orelse at.branch;
+    const own = try std.fmt.allocPrint(arena, "refs/heads/{s}..{s}", .{ base, at.commit });
+    const own_count = commits.count(arena, io, own);
+    const total = commits.count(arena, io, at.commit);
+    const number_ = number(try param(arena, query, "page"), 1, std.math.maxInt(u32));
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    const w = &aw.writer;
+    try html.pageStart(w, try std.fmt.allocPrint(arena, "Commits of {s}", .{at.branch}), cfg.repository_name, null);
+    try writeCrumbs(w, at);
+    try writeBranchTabs(w, at, .commits);
+    if (number_ == 1 and own_count > 0) {
+        try w.writeAll("<h2>Not in ");
+        try html.escaped(w, base);
+        try w.print(" <span class=\"muted\">{d}</span></h2>\n", .{own_count});
+        try commits.writeTable(arena, w, io, try commits.log(arena, io, own, 0, own_count));
+    }
+    const shared = total - @min(own_count, total);
+    if (shared > 0) {
+        if (!std.mem.eql(u8, base, at.branch)) {
+            try w.writeAll("<h2>In ");
+            try html.escaped(w, base);
+            try w.print(" <span class=\"muted\">{d}</span></h2>\n", .{shared});
+        }
+        // Commits reachable from both: the history of their merge base.
+        const start = if (own_count == 0) at.commit else blk: {
+            const out = git.runOrFail(arena, io, &.{ "merge-base", try std.fmt.allocPrint(arena, "refs/heads/{s}", .{base}), at.commit }) catch break :blk at.commit;
+            break :blk std.mem.trim(u8, out, " \r\n");
+        };
+        try commits.writeTable(arena, w, io, try commits.log(arena, io, start, (number_ - 1) * commits_per_page, commits_per_page));
+        const pages = (shared + commits_per_page - 1) / commits_per_page;
+        if (pages > 1) {
+            try w.writeAll("<nav class=\"pager\">");
+            if (number_ > 1) try w.print("<a href=\"?page={d}\">&larr; Newer</a>", .{number_ - 1});
+            try w.print("<span>Page {d} of {d}</span>", .{ number_, pages });
+            if (number_ < pages) try w.print("<a href=\"?page={d}\">Older &rarr;</a>", .{number_ + 1});
+            try w.writeAll("</nav>\n");
+        }
+    }
+    try html.pageEnd(w);
+    return aw.written();
+}
+
+/// "/commit/<hash>", given without "/commit/": its message and its diff,
+/// a merge's against its first parent. Null if there is no such commit.
+fn renderCommit(arena: std.mem.Allocator, io: Io, repository: []const u8, hash: []const u8) !?[]const u8 {
+    if (hash.len < 4 or hash.len > 64) return null;
+    for (hash) |c| if (!std.ascii.isHex(c)) return null;
+    const found = try commits.log(arena, io, hash, 0, 1);
+    if (found.len == 0) return null;
+    const c = found[0];
+    const body = try git.runOrFail(arena, io, &.{ "log", "-1", "--no-show-signature", "--format=%b", c.hash });
+    const patch = try git.runOrFail(arena, io, &.{
+        "show",           "--no-show-signature", "--format=",     "--patch",       "-m",              "--first-parent",
+        "--find-renames", "--no-color",          "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+        c.hash,
+    });
+    const changed = try diff.parse(arena, patch);
+
+    var aw: Io.Writer.Allocating = .init(arena);
+    const w = &aw.writer;
+    try html.pageStart(w, c.subject, repository, null);
+    try w.writeAll("<div class=\"head\"><h1>");
+    try html.escaped(w, c.subject);
+    try w.writeAll("</h1>\n<p class=\"sub\"><code>");
+    try w.writeAll(c.short);
+    try w.writeAll("</code><span>");
+    try html.escaped(w, c.author);
+    try w.print("</span><span>{s}</span>", .{&date.minute(arena, io, c.time)});
+    var parents = std.mem.tokenizeScalar(u8, c.parents, ' ');
+    while (parents.next()) |p| try w.print("<span>parent <a href=\"/commit/{s}\">{s}</a></span>", .{ p, p[0..@min(p.len, c.short.len)] });
+    try w.print("<a href=\"/tree/{s}\">All files at this commit</a></p>\n", .{c.hash});
+    const text = std.mem.trim(u8, body, "\r\n ");
+    if (text.len > 0) {
+        try w.writeAll("<div class=\"text\">");
+        try html.escaped(w, text);
+        try w.writeAll("</div>\n");
+    }
+    try w.writeAll("</div>\n");
+    if (changed.len == 0) {
+        try w.writeAll("<p class=\"muted\">No files changed.</p>\n");
+    } else {
+        const list = try arena.alloc(html.TreeFile, changed.len);
+        for (changed, list, 0..) |file, *t, fi| t.* = .{
+            .path = file.path,
+            .href = try std.fmt.allocPrint(arena, "#f{d}", .{fi}),
+            .change = @tagName(file.status),
+        };
+        try w.print("<div class=\"cols files-left\"><aside class=\"side\"><section>\n<h2>Changed files <span class=\"muted\">{d}</span></h2>\n", .{changed.len});
+        try html.writeFileTree(arena, w, list, true);
+        try w.writeAll(view.open_target_script ++ "</section></aside><div>\n");
+        try diff_html.writeFiles(w, changed);
+        try w.writeAll("</div></div>\n");
+    }
+    try html.pageEnd(w);
+    return aw.written();
+}
+
+/// Links between a branch's commits and its files.
+fn writeBranchTabs(w: *Io.Writer, at: Located, on: enum { commits, files }) !void {
+    try w.print("<nav class=\"tabs branch-tabs\"><a class=\"tab{s}\" href=\"/commits/", .{if (on == .commits) " on" else ""});
+    try refs.writeEncoded(w, at.branch);
+    try w.print("\">Commits</a><a class=\"tab{s}\" href=\"/tree/", .{if (on == .files) " on" else ""});
+    try refs.writeEncoded(w, at.branch);
+    try w.writeAll("\">Files</a></nav>\n");
 }
 
 // ── files ──────────────────────────────────────────────────────────
@@ -1038,11 +1170,14 @@ fn locate(arena: std.mem.Allocator, io: Io, encoded: []const u8, path_needed: bo
     }
 }
 
-/// The heading of a file or directory page: the branch, linked to its top,
-/// and each directory of `path` linked to its listing.
+/// The heading of a branch's pages: the branch, linked to its top
+/// directory, and each directory of `path` linked to its listing.
 fn writeCrumbs(w: *Io.Writer, at: Located) !void {
-    try w.writeAll("<h1 class=\"crumbs\">");
-    try html.branchLink(w, at.branch);
+    try w.writeAll("<h1 class=\"crumbs\"><a class=\"branch\" href=\"/tree/");
+    try refs.writeEncoded(w, at.branch);
+    try w.writeAll("\"><code>");
+    try html.escaped(w, at.branch);
+    try w.writeAll("</code></a>");
     var start: usize = 0;
     while (start < at.path.len) {
         const end = std.mem.findScalarPos(u8, at.path, start, '/') orelse at.path.len;
@@ -1097,6 +1232,7 @@ fn renderTree(arena: std.mem.Allocator, io: Io, repository: []const u8, encoded:
     const w = &aw.writer;
     try html.pageStart(w, if (at.path.len > 0) at.path else at.branch, repository, null);
     try writeCrumbs(w, at);
+    try writeBranchTabs(w, at, .files);
     try w.writeAll("<table class=\"list tree\">\n");
     for (entries.items) |e| {
         try w.writeAll("<tr><td>");

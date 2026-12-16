@@ -574,11 +574,13 @@ contains ../../.localhub/issues/open/007-first-one.md "- .lh-worktrees/changelog
 
 # ── review --include-untracked, cancel ────────────────────────────────
 echo brand-new >untracked.txt
+echo brand-new >日本語.txt
 ok "$lh" review start --issue 7 --include-untracked
 has "Started review #003"
 has "Included untracked files:"
 ok "$lh" review diff 3
 has "+brand-new"
+has "+++ b/日本語.txt"
 ok "$lh" review cancel 3
 exists ../../.localhub/reviews/done/003/summary.md
 contains ../../.localhub/reviews/done/003/summary.md "verdict: cancelled"
@@ -659,9 +661,25 @@ get /blob/a.txt
 has "HTTP/1.1 404"
 # Branch names link to the branch's files.
 get /issues/7
-has '<a class="branch" href="/tree/feature/changelog"><code>feature/changelog</code></a>'
+has '<a class="branch" href="/commits/feature/changelog"><code>feature/changelog</code></a>'
+# A branch's page lists its commits; each has a page with its diff.
+get /commits/feature/changelog
+has "HTTP/1.1 200"
+has '<a class="tab" href="/tree/feature/changelog">Files</a>'
+commit=$(git rev-parse feature/changelog)
+has "<a href=\"/commit/$commit\">"
+get "/commit/$commit"
+has "HTTP/1.1 200"
+has "<h2>Changed files"
+get /commits/feature/nope
+has "HTTP/1.1 404"
+get /commit/ffffffff
+has "HTTP/1.1 404"
+get /commit/--all
+has "HTTP/1.1 404"
 get /tree/feature/changelog
 has "HTTP/1.1 200"
+has '<a class="tab on" href="/tree/feature/changelog">Files</a>'
 has 'href="/blob/feature/changelog/a.txt">a.txt</a>'
 get /tree/feature/changelog/
 has "HTTP/1.1 200"
@@ -760,6 +778,8 @@ ok "$lh" review start
 git switch -q main
 start_serve
 get /reviews/5
+has '<h2>Commits <span class="muted">1</span></h2>'
+has "Add f</td>"
 has '<form class="verdict" method="post" action="/reviews/5/verdict">'
 lacks '/reviews/5/merge'
 csrf=$(sed -n 's/.*name="csrf" value="\([0-9a-f]*\)".*/\1/p' "$out" | head -n 1)

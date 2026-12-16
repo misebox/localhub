@@ -26,7 +26,8 @@ pub const usage =
     \\Pages: /, /issues, /issues/<n>, /reviews, /reviews/<n>,
     \\/issues?status=open|blocked|closed|all&q=<title text>&sort=<column>&dir=asc|desc&page=<n>,
     \\/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=<n>&sort=...&page=<n>,
-    \\/tree/<branch>[/<dir>] (a branch's files), /blob/<branch>/<path> (a file).
+    \\/commits/<branch> (a branch's commits), /commit/<hash> (a commit's diff),
+    \\/tree/<branch>[/<dir>] (a branch's files),/blob/<branch>/<path> (a file).
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
     \\with a random token; pages need it, so other users of the machine cannot

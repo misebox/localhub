@@ -209,9 +209,9 @@ pub fn pageEnd(w: *Io.Writer) !void {
     );
 }
 
-/// A branch name, linked to its files ("/tree/<branch>").
+/// A branch name, linked to its commits ("/commits/<branch>").
 pub fn branchLink(w: *Io.Writer, branch: []const u8) !void {
-    try w.writeAll("<a class=\"branch\" href=\"/tree/");
+    try w.writeAll("<a class=\"branch\" href=\"/commits/");
     try refs.writeEncoded(w, branch);
     try w.writeAll("\"><code>");
     try escaped(w, branch);

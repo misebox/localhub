@@ -149,6 +149,10 @@ tr.r td:not(:first-child) a { position: relative; z-index: 1; }
 tr.r td:nth-child(2) > a { color: var(--ink); font-weight: 560; }
 tr.r td:last-child { color: var(--muted); white-space: nowrap; }
 tr.r:hover { background: var(--soft); }
+.branch-tabs { margin: 0 0 16px; }
+table.commits tr.r td:first-child { font: 13px var(--mono); }
+table.commits td:nth-child(2) { font-weight: 560; overflow-wrap: anywhere; }
+table.commits td:nth-child(3) { color: var(--muted); white-space: nowrap; }
 
 /* Panels */
 .box, form.composer { border: 1px solid var(--rule); border-radius: 12px; }

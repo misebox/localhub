@@ -119,9 +119,10 @@ To read issues and reviews in a browser, run in a terminal of its own:
   issue or review changes.
 - The pages are `/`, `/issues`, `/issues/3`, `/reviews`, `/reviews/2`,
   `/reviews/2/files` for every file of the reviewed commit,
-  `/tree/<branch>[/<dir>]` for a branch's files, and
-  `/blob/<branch>/<path>` for a file. Branch names on the pages link to
-  their files.
+  `/commits/<branch>` for a branch's commits, `/commit/<hash>` for a
+  commit's message and diff, `/tree/<branch>[/<dir>]` for a branch's
+  files, and `/blob/<branch>/<path>` for a file. Branch names on the
+  pages link to their commits. A review lists the commits it covers.
 - The lists take their filters and page from the query, so a URL keeps
   them: `/issues?status=open|blocked|closed|all&q=<title text>`,
   `/reviews?state=active|done|merged|all&verdict=<verdict|none>&issue=3`,
