@@ -124,6 +124,8 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         \\Refresh hooks, slash commands and CLAUDE.local.md. Files you edited are
         \\kept; the new version is written next to them as .lh-new.
+        \\Issues and reviews that an older lh kept in files are moved to the
+        \\database; the files go to .localhub/backup/.
         \\  --dry-run  Show what would change without writing anything
         \\
         ,
@@ -247,7 +249,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
     const io = init.io;
     switch (cmd) {
         .init => try init_cmd.run(gpa, io, sub_args),
-        .update => try update_cmd.run(gpa, io, sub_args),
+        .update => try update_cmd.run(gpa, io, init.environ_map.get("HOME"), sub_args),
         .uninstall => try uninstall_cmd.run(gpa, io, sub_args),
         .issue => try app.run(init, sub_args, issue_cmd.run),
         .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
@@ -285,6 +287,7 @@ test {
     _ = @import("lib/args.zig");
     _ = @import("lib/branches.zig");
     _ = @import("lib/media_types.zig");
+    _ = @import("lib/migrate.zig");
     _ = @import("cmd/review_view.zig");
     _ = @import("lib/diff.zig");
     _ = @import("lib/diff_html.zig");

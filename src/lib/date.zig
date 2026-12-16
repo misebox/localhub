@@ -23,7 +23,23 @@ pub fn minute(allocator: std.mem.Allocator, io: Io, secs: i64) [16]u8 {
 
 /// Now in UTC as "2026-01-31T09:15:00Z".
 pub fn utcNow(io: Io) [20]u8 {
-    return (formatTime(Io.Clock.real.now(io).toSeconds()) ++ "Z").*;
+    return utc(Io.Clock.real.now(io).toSeconds());
+}
+
+/// Seconds since the epoch as "2026-01-31T09:15:00Z".
+pub fn utc(secs: i64) [20]u8 {
+    return (formatTime(secs) ++ "Z").*;
+}
+
+/// Local "2026-01-31T18:15:00", "2026-01-31 18:15:00" or "2026-01-31" in UTC, or
+/// null if it is not such a time.
+pub fn utcFromLocal(allocator: std.mem.Allocator, io: Io, local: []const u8) ?[20]u8 {
+    if (local.len != 10 and local.len != 19) return null;
+    var buf = "0000-00-00T00:00:00Z".*;
+    @memcpy(buf[0..local.len], local);
+    buf[10] = 'T';
+    const secs = parseUtc(&buf) orelse return null;
+    return utc(secs - utcOffset(allocator, io, secs));
 }
 
 /// "2026-01-31T09:15:00Z" as seconds since the epoch, or null if it is not such a time.

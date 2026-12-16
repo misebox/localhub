@@ -672,7 +672,9 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 `lh update` が、`.localhub/` のファイルから `lh.db` を作る。
 
 1. `lh.db.new` に全件を書き、件数と `PRAGMA integrity_check` を確かめてから `lh.db` に名前を変える。失敗したら `lh.db.new` を消し、元のファイルのまま終了する。
-2. 元の `issues/` と `reviews/` を `.localhub/backup/` に移す。
+2. 元の `reviews/` と `issues/` を `.localhub/backup/` に移す。
+
+`issues/` か `reviews/` が残っている間は、ほかのコマンドは `lh update` を求めて終了する。`lh.db` に同じデータがあれば、ファイルを移すところから再開する。違うデータがあれば、何も変えずに終了する。
 
 | 移行元 | 移行先 |
 |---|---|
@@ -686,7 +688,7 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 
 書いた人の記録がないものは、視点が `human` の指摘と issue を `human`（`user_name`）、ほかの指摘と proposal を `agent`（`claude-code`）にする。返信と issue のコメントは `human` にする。
 
-proposal の状態は最後の review で決める。マージ済みなら merged、cancel 済みかブランチがなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
+proposal の状態は最後の review で決める。マージ済みなら merged、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
 
 commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体へのコメントにする。
 

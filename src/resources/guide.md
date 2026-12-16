@@ -44,6 +44,9 @@ After upgrading lh, run `lh update` to refresh those files.
 - Files you have not edited are replaced.
 - Files you edited are kept, and the new version is written next to them
   as `.lh-new`. Compare the two and merge by hand.
+- Issues and reviews kept in files are moved to the database. Issues keep
+  their numbers, and the reviews of a branch become one proposal. The files
+  go to `.localhub/backup/`.
 
 lh signs what you write with `user_name` in `~/.config/lh/config`, or else
 git's `user.name`. What Claude Code writes is signed `claude-code`; set

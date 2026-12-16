@@ -5,7 +5,9 @@ const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
 const config_mod = @import("../lib/config.zig");
+const db_path = @import("../lib/db.zig").db_path;
 const lock_mod = @import("../lib/lock.zig");
+const migrate = @import("../lib/migrate.zig");
 const version = @import("build_options").version;
 
 // Embedded resources
@@ -89,7 +91,8 @@ const Action = enum {
     append,
 };
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+/// `home`: where the user's name may be set.
+pub fn run(allocator: std.mem.Allocator, io: Io, home: ?[]const u8, args: []const [:0]const u8) !void {
     var dry_run = false;
     for (args) |a| {
         if (std.mem.eql(u8, a, "--dry-run")) {
@@ -99,7 +102,23 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         }
     }
     if (dry_run) try cli.write(io, "Dry run: nothing is written.\n");
+    try moveToDatabase(allocator, io, home, dry_run);
     try apply(allocator, io, dry_run);
+}
+
+fn moveToDatabase(allocator: std.mem.Allocator, io: Io, home: ?[]const u8, dry_run: bool) !void {
+    if (!migrate.isNeeded(io)) return;
+    const counts = migrate.run(allocator, io, home, dry_run) catch |err| switch (err) {
+        error.OtherData => cli.fail(io, "{s} has other data than the files in {s}/issues and {s}/reviews; nothing was changed", .{
+            db_path, paths.localhub_dir, paths.localhub_dir,
+        }),
+        else => cli.fail(io, "could not move the issues and reviews to {s}: {t}; they are still in files", .{ db_path, err }),
+    };
+    var note_buf: [160]u8 = undefined;
+    const note = try std.fmt.bufPrint(&note_buf, "{d} issues, {d} reviews as {d} proposals; old files moved to {s}/backup/", .{
+        counts.issues, counts.reviews, counts.proposals, paths.localhub_dir,
+    });
+    try report(io, .create, db_path, note);
 }
 
 /// Print one line per file and, unless dry_run, write the changes.

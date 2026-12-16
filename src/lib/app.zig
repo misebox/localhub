@@ -8,14 +8,14 @@ const db_mod = @import("db.zig");
 const files = @import("files.zig");
 const git = @import("git.zig");
 const lock_mod = @import("lock.zig");
+const migrate = @import("migrate.zig");
 const paths = @import("paths.zig");
 
 const Allocator = std.mem.Allocator;
 const Db = db_mod.Db;
 
 /// Held while data is written, also while git runs for the change.
-const lock_path = paths.localhub_dir ++ "/tmp/lh.lock";
-const old_issues_dir = paths.localhub_dir ++ "/issues";
+pub const lock_path = paths.localhub_dir ++ "/tmp/lh.lock";
 const human_fallback = "user";
 
 /// What a command on issues and proposals works with.
@@ -95,7 +95,7 @@ pub fn run(
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    if (!files.exists(io, db_mod.db_path) and files.exists(io, old_issues_dir)) {
+    if (migrate.isNeeded(io)) {
         cli.fail(io, "the issues of this project are still in files: run `lh update` first", .{});
     }
     const at = date.utcNow(io);

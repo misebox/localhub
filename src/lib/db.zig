@@ -7,6 +7,7 @@ const paths = @import("paths.zig");
 pub const items = @import("db/items.zig");
 pub const attachments = @import("db/attachments.zig");
 pub const comments = @import("db/comments.zig");
+pub const import = @import("db/import.zig");
 pub const issues = @import("db/issues.zig");
 pub const proposals = @import("db/proposals.zig");
 

@@ -110,10 +110,10 @@ dir=/home/tester/lh-test
 cwd=/home/tester
 source scripts/docker/container.sh
 
-step "Sending into it: scripts/e2e.sh, scripts/e2e-items.sh, $out/bin/lh -> $dir/"
+step "Sending into it: scripts/e2e.sh, scripts/e2e-items.sh, scripts/e2e-migrate.sh, $out/bin/lh -> $dir/"
 ctr mkdir -p "$dir"
 # Stream the files straight from where they are; no macOS metadata.
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-items.sh -C "$PWD/$out/bin" lh |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-items.sh e2e-migrate.sh -C "$PWD/$out/bin" lh |
     ctr_stdin tar -xf - -C "$dir"
 
 status=0

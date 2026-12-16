@@ -209,6 +209,7 @@ clean
 cp "$work/section.md" CLAUDE.local.md
 
 . "$scripts/e2e-items.sh"
+. "$scripts/e2e-migrate.sh"
 
 # ── lh serve ──────────────────────────────────────────────────────────
 ng "$lh" status --web --no-open

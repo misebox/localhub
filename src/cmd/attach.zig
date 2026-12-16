@@ -8,7 +8,6 @@ const files = @import("../lib/files.zig");
 const media_types = @import("../lib/media_types.zig");
 const paths = @import("../lib/paths.zig");
 
-const files_dir = paths.localhub_dir ++ "/files";
 const max_size = 100 << 20;
 const webp_quality = "85";
 
@@ -47,8 +46,7 @@ pub fn run(app: *App, list: []const [:0]const u8) anyerror!void {
     }
     try app.begin();
     for (contents) |file| {
-        const sha256 = std.fmt.bytesToHex(hash(file.content), .lower);
-        try store(app, &sha256, file.content);
+        const sha256 = try files.store(app.arena, app.io, file.content);
         const id = try attachments.add(&app.db, app.arena, target.item, .{
             .name = file.name,
             .media_type = media_types.ofName(file.name),
@@ -66,19 +64,6 @@ fn read(app: *App, path: []const u8) ![]const u8 {
         error.StreamTooLong => app.fail("{s} is larger than 100 MB", .{path}),
         else => app.fail("cannot read {s}: {t}", .{ path, err }),
     };
-}
-
-fn hash(content: []const u8) [32]u8 {
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(content, &digest, .{});
-    return digest;
-}
-
-fn store(app: *App, sha256: []const u8, content: []const u8) !void {
-    const path = try std.fs.path.join(app.arena, &.{ files_dir, sha256 });
-    if (files.exists(app.io, path)) return;
-    try std.Io.Dir.cwd().createDirPath(app.io, files_dir);
-    try files.writeAtomic(app.io, path, content);
 }
 
 /// The image as WebP if that is smaller, else the file as it is.
