@@ -54,6 +54,7 @@ esac
 mkdir -p "$work/bin"
 ln -s "$lh" "$work/bin/lh"
 export PATH="$work/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID
 
 passed=0
 fail() {
@@ -108,7 +109,7 @@ has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue proposal show edit comment reply delete history resolve unresolve react attach close reopen \
-    memory status config guide generate safe-rm check-deny track flush review-watch; do
+    ask wait memory status config guide generate safe-rm check-deny track flush ask-watch; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done
@@ -211,6 +212,7 @@ cp "$work/section.md" CLAUDE.local.md
 . "$scripts/e2e-items.sh"
 . "$scripts/e2e-migrate.sh"
 . "$scripts/e2e-serve.sh"
+. "$scripts/e2e-ask.sh"
 
 # ── memory ────────────────────────────────────────────────────────────
 ok "$lh" memory add 'use "quotes" and \ backslash' --context zig

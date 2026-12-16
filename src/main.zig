@@ -19,7 +19,8 @@ const uninstall_cmd = @import("cmd/uninstall.zig");
 const log_permission_cmd = @import("cmd/log_permission.zig");
 const config_cmd = @import("cmd/config.zig");
 const guide_cmd = @import("cmd/guide.zig");
-const review_watch_cmd = @import("cmd/review_watch.zig");
+const ask_watch_cmd = @import("cmd/ask_watch.zig");
+const wait_cmd = @import("cmd/wait.zig");
 const serve_cmd = @import("cmd/serve.zig");
 
 pub const version = @import("build_options").version;
@@ -40,6 +41,8 @@ const Command = enum {
     resolve,
     unresolve,
     react,
+    ask,
+    wait,
     attach,
     close,
     reopen,
@@ -53,7 +56,7 @@ const Command = enum {
     @"safe-rm",
     @"check-deny",
     @"log-permission",
-    @"review-watch",
+    @"ask-watch",
     guide,
     help,
     version,
@@ -82,6 +85,8 @@ const usage =
     \\  reply      Reply to a comment, such as 2.1
     \\  resolve    Mark comments as handled (unresolve: open them again)
     \\  react      Answer with a reaction: ok, not-sure, explain, what, done
+    \\  ask        Ask an agent to look at one
+    \\  wait       Wait until an agent is asked to look
     \\  attach     Attach files
     \\  close      Close one (reopen: open it again)
     \\  delete     Delete an issue, a proposal or a comment you wrote
@@ -103,7 +108,7 @@ const usage =
     \\  flush           Record the edited files on the current branch's issue
     \\  check-deny      Deny destructive Bash commands
     \\  log-permission  Log permission prompts
-    \\  review-watch    Tell a session that a review it started was cancelled
+    \\  ask-watch       Tell a session that an agent is asked to look
     \\
     \\Other:
     \\  safe-rm    Delete files inside the current directory or /tmp
@@ -178,11 +183,12 @@ fn commandUsage(cmd: Command) []const u8 {
         .issue => issue_cmd.usage,
         .config => config_cmd.usage,
         .guide => guide_cmd.usage,
-        .@"review-watch" => review_watch_cmd.usage,
+        .@"ask-watch" => ask_watch_cmd.usage,
+        .wait => wait_cmd.usage,
         .serve => serve_cmd.usage,
         .proposal, .pr => proposal_cmd.usage,
         .attach => attach_cmd.usage,
-        .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .close, .reopen => unreachable, // writeUsage
+        .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => unreachable, // writeUsage
         .memory => memory_cmd.usage,
         .generate => generate_cmd.usage,
         .@"safe-rm" => safe_rm_cmd.usage,
@@ -231,7 +237,7 @@ pub fn main(init: std.process.Init) !void {
     switch (cmd) {
         .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
         // Hooks run in every project; outside a localhub project they do nothing.
-        .track, .flush, .@"log-permission", .@"review-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
+        .track, .flush, .@"log-permission", .@"ask-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
         else => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
@@ -254,7 +260,8 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .issue => try app.run(init, sub_args, issue_cmd.run),
         .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
         .attach => try app.run(init, sub_args, attach_cmd.run),
-        inline .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .close, .reopen => |tag| {
+        .wait => try app.run(init, sub_args, wait_cmd.run),
+        inline .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => |tag| {
             try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag))));
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
@@ -268,7 +275,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
         .@"check-deny" => try check_deny_cmd.run(gpa, io, sub_args),
         .@"log-permission" => try log_permission_cmd.run(gpa, io, sub_args),
-        .@"review-watch" => try review_watch_cmd.run(gpa, io, sub_args),
+        .@"ask-watch" => try ask_watch_cmd.run(gpa, io),
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }
@@ -299,7 +306,8 @@ test {
     _ = @import("lib/json.zig");
     _ = @import("lib/markdown.zig");
     _ = @import("lib/web.zig");
-    _ = @import("cmd/review_watch.zig");
+    _ = @import("lib/app.zig");
+    _ = @import("lib/sessions.zig");
     _ = @import("cmd/serve.zig");
     _ = @import("lib/refs.zig");
     _ = @import("cmd/memory.zig");

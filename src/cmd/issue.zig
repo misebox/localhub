@@ -157,6 +157,7 @@ fn slugOf(app: *App, draft: Draft) ![]const u8 {
 }
 
 fn printCreated(app: *App, id: u32, draft: Draft) !void {
+    app.noteWork(&.{id});
     try app.print("Created issue #{d}: {s}\n", .{ id, std.mem.trim(u8, draft.title, " \t") });
     try printDependencies(app, draft);
 }

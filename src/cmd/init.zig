@@ -18,16 +18,17 @@ pub const usage =
     \\  - HEAD is on a branch, not detached
     \\
     \\Then writes:
-    \\  .localhub/config                   repository name, base_branch (the current
-    \\                                     branch) and the next issue/review ids
-    \\  .localhub/issues/ reviews/ memory/ tmp/ cache/ .gitignore
+    \\  .localhub/config                   repository name and base_branch (the current
+    \\                                     branch)
+    \\  .localhub/memory/ tmp/ cache/ .gitignore
     \\                                     data; memory/patterns.jsonl starts empty
     \\  .localhub/hooks/check-deny.sh      PreToolUse hook: deny destructive Bash commands
     \\  .localhub/hooks/log-permission.sh  PermissionRequest hook: log permission prompts
     \\  .localhub/installed-files          hashes that let update/uninstall spot your edits
     \\  .claude/settings.local.json        registers the two hooks above, `lh track`
-    \\                                     (PostToolUse on Write|Edit) and `lh flush` (Stop),
-    \\                                     and allows Bash(lh:*). Other settings are kept
+    \\                                     (PostToolUse on Write|Edit), `lh ask-watch`
+    \\                                     (PostToolUse, UserPromptSubmit) and `lh flush`
+    \\                                     (Stop), and allows Bash(lh:*). Other settings are kept
     \\  .claude/commands/lh-issue.md, lh-review.md, lh-status.md, lh-work.md
     \\                                     slash commands /lh-issue, /lh-review, ...
     \\  CLAUDE.local.md                    appends a "## localhub" section with the workflow

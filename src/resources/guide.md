@@ -252,6 +252,18 @@ it to another issue, and `lh pr unlink 2 4` takes that back.
 `/lh-review` in Claude Code reviews a proposal from several perspectives and
 records the result.
 
+To have an agent look again, after comments or edits of yours:
+
+    lh ask 2 "Is the error path enough now?"
+    lh ask 2 --cancel
+
+- "Ask agent" on the page of `lh serve` does the same.
+- A Claude Code session that worked on #2 hears of it after its next tool
+  call, or at once if it runs `lh wait 2` in the background. Any other
+  session hears of it at your next prompt.
+- The agent runs `lh show 2`, which tells it what you changed since it last
+  looked. `lh show 2` then says "looked at it".
+
 ## parallel: several agents at once
 
 Run each agent in its own git worktree inside the repository directory.

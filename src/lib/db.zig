@@ -10,6 +10,7 @@ pub const comments = @import("db/comments.zig");
 pub const import = @import("db/import.zig");
 pub const issues = @import("db/issues.zig");
 pub const proposals = @import("db/proposals.zig");
+pub const visits = @import("db/visits.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = sqbyte.Value;

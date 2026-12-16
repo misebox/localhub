@@ -68,8 +68,10 @@ pub const excluded_patterns = [_][]const u8{
 /// Worktrees made by `lh issue start --worktree`.
 pub const worktrees_pattern = "/" ++ paths.worktrees_dir ++ "/";
 
-/// Hook commands registered by older versions, which kept scripts in .claude/hooks/.
+/// Hook commands that only older versions registered.
 pub const legacy_hook_commands = [_][]const u8{
+    "lh review-watch record",
+    "lh review-watch check",
     "$CLAUDE_PROJECT_DIR/.claude/hooks/check-deny.sh",
     "$CLAUDE_PROJECT_DIR/.claude/hooks/log-permission.sh",
 };

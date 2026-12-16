@@ -113,7 +113,7 @@ source scripts/docker/container.sh
 step "Sending into it: the scripts of e2e.sh and $out/bin/lh -> $dir/"
 ctr mkdir -p "$dir"
 # Stream the files straight from where they are; no macOS metadata.
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh -C "$PWD/$out/bin" lh |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh e2e-ask.sh -C "$PWD/$out/bin" lh |
     ctr_stdin tar -xf - -C "$dir"
 
 status=0

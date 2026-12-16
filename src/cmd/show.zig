@@ -6,7 +6,10 @@ const branches = @import("../lib/branches.zig");
 const cli = @import("../lib/cli.zig");
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
+const visit_mod = @import("../lib/visit.zig");
 
+const Changes = visit_mod.Changes;
+const Visit = visit_mod.Visit;
 const Writer = std.Io.Writer;
 const attachments = db_mod.attachments;
 const comments = db_mod.comments;
@@ -21,11 +24,17 @@ pub fn localTime(app: *App, at: []const u8) [16]u8 {
     return date.minute(app.gpa, app.io, date.parseUtc(at) orelse 0);
 }
 
-pub fn show(app: *App, id: u32) !void {
+pub fn show(app: *App, id: u32, visit: Visit) !void {
     const item = try items.get(&app.db, app.arena, id);
     var buffer: [8192]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
     const w = &stdout.interface;
+    if (visit.request) |request| {
+        try w.print("{s} asks an agent to look", .{request.author.name});
+        if (request.note) |note| try w.print(": {s}", .{note});
+        try w.writeAll("\n\n");
+    }
+    if (visit.changes) |changes| if (!changes.isEmpty()) try writeChanges(app, w, id, changes);
 
     try w.print("#{d} {s}\n", .{ id, item.title });
     try w.print("{s} {t}, by {s}, {s}{s}\n", .{
@@ -65,6 +74,28 @@ pub fn show(app: *App, id: u32) !void {
         .comment => |comment| try writeThread(app, w, id, comment, all_comments, reactions, head),
     };
     try w.flush();
+}
+
+fn writeChanges(app: *App, w: *Writer, id: u32, changes: Changes) !void {
+    try w.print("Changed since you last looked, {s}:\n", .{&localTime(app, changes.since)});
+    if (changes.old_title) |title| try w.print("  The title was: {s}\n", .{title});
+    if (changes.body_diff) |diff| {
+        try w.writeAll("  The text:\n");
+        var lines = std.mem.splitScalar(u8, diff, '\n');
+        while (lines.next()) |line| try w.print("    {s}\n", .{line});
+    }
+    try writeNumbers(w, "New comments", id, changes.new_comments);
+    try writeNumbers(w, "Edited comments", id, changes.edited_comments);
+    for (changes.commits) |commit| try w.print("  New commit: {s} {s}\n", .{ commit.hash[0..short_hash], commit.subject });
+    for (changes.events) |event| try writeEvent(app, w, id, event);
+    try w.writeAll("\n");
+}
+
+fn writeNumbers(w: *Writer, label: []const u8, id: u32, numbers: []const u32) !void {
+    if (numbers.len == 0) return;
+    try w.print("  {s}:", .{label});
+    for (numbers) |number| try w.print(" #{d}.{d}", .{ id, number });
+    try w.writeAll("\n");
 }
 
 const Entry = union(enum) {

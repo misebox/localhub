@@ -1,5 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
+const args_mod = @import("args.zig");
 const branches = @import("branches.zig");
 const cli = @import("cli.zig");
 const config_mod = @import("config.zig");
@@ -10,6 +11,7 @@ const git = @import("git.zig");
 const lock_mod = @import("lock.zig");
 const migrate = @import("migrate.zig");
 const paths = @import("paths.zig");
+const Session = @import("sessions.zig").Session;
 
 const Allocator = std.mem.Allocator;
 const Db = db_mod.Db;
@@ -27,6 +29,8 @@ pub const App = struct {
     config: config_mod.Config,
     db: Db,
     by: db_mod.By,
+    /// The Claude Code session that runs the command.
+    session: ?Session = null,
     lock: ?lock_mod.Lock = null,
 
     /// `by` is who uses it, and when.
@@ -63,6 +67,13 @@ pub const App = struct {
 
     pub fn fail(app: *App, comptime format: []const u8, args: anytype) noreturn {
         cli.fail(app.io, format, args);
+    }
+
+    /// Notes that the session works on these items, to tell it about requests for
+    /// them. A failure does not matter to the command.
+    pub fn noteWork(app: *App, ids: []const u32) void {
+        if (ids.len == 0) return;
+        if (app.session) |session| session.addItems(ids) catch {};
     }
 
     /// The branch that new branches start from and proposals merge into.
@@ -143,10 +154,36 @@ pub fn run(
         else => cli.fail(io, "cannot open {s}: {t}", .{ db_mod.db_path, err }),
     };
     defer app.close();
+    if (init.environ_map.get("CLAUDE_CODE_SESSION_ID")) |id| app.session = .init(arena, io, id);
+    app.noteWork(try itemsIn(arena, args));
     command(&app, args) catch |err| {
         if (app.db.explain(err)) |reason| app.fail("{s}", .{reason});
         return err;
     };
+}
+
+/// The items a command is about: the numbers at its start, after a subcommand.
+fn itemsIn(arena: Allocator, args: []const [:0]const u8) ![]const u32 {
+    var ids: std.ArrayList(u32) = .empty;
+    for (args, 0..) |arg, i| {
+        const target = args_mod.parseTarget(arg) orelse if (i == 0) continue else break;
+        try ids.append(arena, target.item);
+    }
+    return ids.items;
+}
+
+test itemsIn {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { []const [:0]const u8, []const u32 }{
+        .{ &.{ "13", "--json" }, &.{13} },
+        .{ &.{ "13.2", "13.4", "--note", "7" }, &.{ 13, 13 } },
+        .{ &.{ "approve", "#13" }, &.{13} },
+        .{ &.{ "create", "Title", "13" }, &.{} },
+        .{ &.{ "list", "--all" }, &.{} },
+        .{ &.{}, &.{} },
+    };
+    for (cases) |case| try std.testing.expectEqualSlices(u32, case[1], try itemsIn(arena.allocator(), case[0]));
 }
 
 /// The AI tool that runs lh, or else the user.

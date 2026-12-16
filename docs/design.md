@@ -181,10 +181,25 @@ issue と proposal を AI に見てもらう。`Ask agent` を押すと依頼に
 
 AI が `lh show 13` を実行すると、待っている依頼を見たことになる。どの AI が見てもよい。人が実行しても変わらない。
 
-`lh show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。
+`lh show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。どちらも、なければ `null`。人が実行したときは、`changes` は `null`。
 
 - 依頼した人と、添えた一言
-- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、判定、状態の変更、新しい commit
+- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、判定、状態の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
+
+```json
+{
+  "request": { "id": 57, "item": 13, "title": "Add login page", "note": "これで足りる？", "author": { "kind": "human", "name": "user" }, "createdAt": "2026-01-31T10:02:00Z" },
+  "changes": {
+    "since": "2026-01-31T09:20:00Z",
+    "oldTitle": null,
+    "bodyDiff": "@@ -1 +1 @@\n-Adds the form.\n+Adds the login form.",
+    "newComments": [4],
+    "editedComments": [2],
+    "events": [],
+    "commits": [{ "hash": "d4e5f6…", "subject": "Check the email" }]
+  }
+}
+```
 
 ### AI への届け方
 
@@ -195,8 +210,8 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 | それ以外 | `UserPromptSubmit` の hook。次に話しかけたときに知らせる |
 
 - hook は `lh ask-watch` を実行し、`additionalContext` で番号、一言、`lh show 13` を実行することを伝える。
-- セッションが `lh` で扱った item の番号を、`.localhub/tmp/ask-sessions/<session_id>` に記録する。作業中に知らせるのは、この中にある item の依頼だけにする。
-- 同じ依頼は、1 つのセッションに 1 回だけ知らせる。
+- `lh` のコマンドは、扱った item の番号を `.localhub/tmp/ask-sessions/<session_id>` に記録する。`<session_id>` は `CLAUDE_CODE_SESSION_ID` の値。作業中に知らせるのは、この中にある item の依頼だけにする。
+- 同じ依頼は、1 つのセッションに 1 回だけ知らせる。自分のセッションが出した依頼は知らせない。
 - hook のエラーは無視し、Claude Code を止めない。
 - `lh wait 13...` は、どれかの item に依頼が来るまで待ち、番号と一言を出して終了する。すでに待っている依頼があればすぐ終了する。番号を省くと、すべての item を対象にする。
 - `CLAUDE.local.md` の `## localhub` に、人の確認を待つときは `lh wait 13` をバックグラウンドで実行し、依頼に答えたら実行し直すことを書く。
@@ -352,6 +367,7 @@ erDiagram
     items ||--o{ revisions : ""
     comments ||--o{ revisions : ""
     comments ||--o{ comments : "reply"
+    items ||--o{ visits : ""
     items ||--o{ reactions : ""
     comments ||--o{ reactions : ""
     comments ||--o{ events : ""
@@ -360,6 +376,7 @@ erDiagram
 テーブルの定義は [`src/lib/schema.sql`](../src/lib/schema.sql) にある。
 
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
+- `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
 - `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
@@ -692,9 +709,3 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 proposal の状態は最後の review で決める。マージ済みなら merged、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
 
 commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体へのコメントにする。
-
-## 実装の順番
-
-1. `web/` の画面。この文書の JSON を返す仮の API で動かす。
-2. `src/lib/db.zig`、CLI、API、移行。
-3. 画面を API につなぎ、Zig の HTML 生成を消す。

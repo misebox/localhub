@@ -4,6 +4,7 @@ const items = @import("items.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
 const proposals = @import("proposals.zig");
+const visits = @import("visits.zig");
 
 const testing = std.testing;
 const By = db_mod.By;
@@ -245,4 +246,45 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try testing.expectEqual(.merged, try f.stateOf(id));
     try testing.expectEqual(.open, try f.stateOf(needed));
     try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
+}
+
+test "an agent sees a request once, and then what others changed since" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const later: By = .{ .author = user.author, .at = "2026-01-31T09:25:00Z" };
+    const id = try f.addIssue("Login", &.{});
+    const first = try comments.add(db, arena, id, .{ .body = "Use a form" }, user);
+    try testing.expectEqual(null, try visits.changesFor(db, arena, id, agent));
+
+    try items.ask(db, arena, id, " Please check ", user);
+    try testing.expectError(error.InvalidState, items.ask(db, arena, id, "", user));
+    const request = (try items.findRequest(db, arena, id)).?;
+    try testing.expectEqualStrings("Please check", request.note.?);
+    try testing.expectEqual(1, (try items.listRequests(db, arena)).len);
+    try visits.record(db, arena, id, agent);
+    try testing.expectEqual(0, (try items.listRequests(db, arena)).len);
+    try testing.expectError(error.InvalidState, items.cancelAsk(db, arena, id, user));
+
+    const own = try comments.add(db, arena, id, .{ .body = "Looks good" }, agent);
+    try items.edit(db, arena, id, .{ .title = "Sign in" }, later);
+    try items.edit(db, arena, id, .{ .title = "Sign in form" }, later);
+    try comments.edit(db, arena, id, first, "Use a dialog", null, later);
+    const second = try comments.add(db, arena, id, .{ .body = "One more" }, later);
+    try comments.setResolved(db, arena, id, own, true, null, later);
+    try items.ask(db, arena, id, "", later);
+
+    const changes = (try visits.changesFor(db, arena, id, agent)).?;
+    try testing.expectEqualStrings(agent.at, changes.since);
+    try testing.expectEqualStrings("Login", changes.old_text.?.title);
+    try testing.expectEqualSlices(u32, &.{second}, changes.new_comments);
+    try testing.expectEqualSlices(u32, &.{first}, changes.edited_comments);
+    try testing.expectEqual(1, changes.events.len);
+    try testing.expectEqual(.resolved, changes.events[0].kind);
+
+    try visits.record(db, arena, id, .{ .author = agent.author, .at = "2026-01-31T09:30:00Z" });
+    const none = (try visits.changesFor(db, arena, id, agent)).?;
+    try testing.expectEqual(null, none.old_text);
+    try testing.expectEqual(0, none.new_comments.len + none.edited_comments.len + none.events.len);
 }

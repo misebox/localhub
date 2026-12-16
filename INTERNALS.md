@@ -10,7 +10,7 @@
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
-├── tmp/                    lock files, edited files, reviews started per session
+├── tmp/                    lock files, edited files, items and requests per session
 └── cache/
 ```
 
@@ -29,7 +29,8 @@ src/
 │   ├── show.zig        lh show
 │   ├── print_json.zig  --json
 │   ├── attach.zig
-│   ├── review_watch.zig hooks that tell a session its review was cancelled
+│   ├── wait.zig        lh wait
+│   ├── ask_watch.zig   hook that tells a session about requests of lh ask
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, access checks, pages, attached files
 │   ├── memory.zig
 │   ├── status.zig
@@ -71,6 +72,8 @@ src/
 │   ├── markdown.zig    Markdown as HTML
 │   ├── highlight.zig   code as HTML with highlighted tokens
 │   ├── refs.zig        #3, #3.2 and @branch:path:line references; percent-encoding
+│   ├── visit.zig       what lh show tells first: the request, changes since the last look
+│   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
 │   ├── exclude.zig     .git/info/exclude entries
 │   ├── files.zig       append, atomic write, optional read, attached files
@@ -107,7 +110,9 @@ web/
 - config and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
-- `lh review-watch record` (PostToolUse on Bash) appends the review id from "Started review #N" to `.localhub/tmp/review-sessions/<session_id>`, and drops it on "Cancelled review #N". `lh review-watch check` (PreToolUse on every tool) drops finished reviews from that file and denies the call once when one of them has `verdict: cancelled`. Both ignore their own errors
+- A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
+- Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
+- `lh wait` reads the database every second
 - `lh serve` has a task for each connection and closes it after the response. Requests are answered one at a time, as the user and never as an agent, each with its own database connection
 - `.localhub/tmp/serve` holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart
 - Requests whose Host is not `127.0.0.1:<port>` or `localhost:<port>` get 403, against DNS rebinding. Unless `--no-auth`, they need the cookie `lh_<port>=<token>` (HttpOnly, SameSite=Strict; the port is in the name because browsers share cookies between ports). `/auth/<token>?next=<path>` sets it and redirects, and the URLs lh prints go through it. Requests that change something also need an Origin of this server and, if it is sent, `Sec-Fetch-Site: same-origin`

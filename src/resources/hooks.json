@@ -17,11 +17,21 @@
         ]
       },
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "lh review-watch record",
+            "command": "lh ask-watch",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "lh ask-watch",
             "timeout": 3
           }
         ]
@@ -45,15 +55,6 @@
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/.localhub/hooks/check-deny.sh"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "lh review-watch check",
-            "timeout": 3
           }
         ]
       }

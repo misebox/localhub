@@ -10,6 +10,7 @@ const git = @import("../lib/git.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
 const show_mod = @import("show.zig");
+const visit_mod = @import("../lib/visit.zig");
 const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
@@ -17,7 +18,7 @@ const Target = args_mod.Target;
 const comments = db_mod.comments;
 const items = db_mod.items;
 
-pub const Command = enum { show, edit, comment, reply, delete, history, resolve, unresolve, react, close, reopen };
+pub const Command = enum { show, edit, comment, reply, delete, history, resolve, unresolve, react, ask, close, reopen };
 
 /// The usage of a command, without "lh " before it.
 fn syntax(command: Command) []const u8 {
@@ -31,6 +32,7 @@ fn syntax(command: Command) []const u8 {
         .resolve => "lh resolve <id>.<n>... [--note <text>]",
         .unresolve => "lh unresolve <id>.<n>...",
         .react => "lh react <id>[.<n>] ok|not-sure|explain|what|done [--remove]",
+        .ask => "lh ask <id> [<note>] | lh ask <id> --cancel",
         .close => "lh close <id>",
         .reopen => "lh reopen <id>",
     };
@@ -42,6 +44,8 @@ fn about(command: Command) []const u8 {
         \\Show an issue or a proposal with its comments, commits and events.
         \\--json: as JSON. --web: open its page of the running `lh serve`.
         \\--no-open: print the URL only.
+        \\An agent first gets the waiting request of `lh ask`, which counts as seen
+        \\after that, and what others changed since it last looked.
         ,
         .edit => "Change a title or a text you wrote. The text before is kept in the history.",
         .comment =>
@@ -63,6 +67,11 @@ fn about(command: Command) []const u8 {
         \\  explain   Please explain
         \\  what      This surprises me
         \\  done      I did it, please check
+        ,
+        .ask =>
+        \\Ask an agent to look at an issue or a proposal, with a note if you like.
+        \\The request waits until an agent runs `lh show <id>`.
+        \\--cancel: take back the waiting request.
         ,
         .close => "Close an issue, or a proposal without merging it.",
         .reopen => "Open a closed issue or proposal again.",
@@ -87,6 +96,7 @@ pub fn runFor(comptime command: Command) *const fn (*App, []const [:0]const u8) 
                 .resolve => resolve(app, &args, true),
                 .unresolve => resolve(app, &args, false),
                 .react => react(app, &args),
+                .ask => ask(app, &args),
                 .close => close(app, try onlyItem(&args)),
                 .reopen => reopen(app, try onlyItem(&args)),
             };
@@ -112,7 +122,28 @@ fn show(app: *App, args: *Args) !void {
         _ = try items.get(&app.db, app.arena, target.item);
         return web.open(app.arena, app.io, try std.fmt.allocPrint(app.arena, "/{d}", .{target.item}), page);
     }
-    return if (is_json) print_json.item(app, target.item) else show_mod.show(app, target.item);
+    const visit = try visit_mod.start(app, target.item);
+    return if (is_json) print_json.item(app, target.item, visit) else show_mod.show(app, target.item, visit);
+}
+
+fn ask(app: *App, args: *Args) !void {
+    const target = nextTarget(args);
+    if (target.comment != null) args.fail();
+    const note = args.next() orelse "";
+    if (args.next()) |extra| args.unexpected(extra);
+    const is_cancelled = args_mod.isFlag(note, "--cancel");
+    if (!is_cancelled and args_mod.isOption(note)) args.unexpected(note);
+
+    try app.begin();
+    if (is_cancelled) {
+        try items.cancelAsk(&app.db, app.arena, target.item, app.by);
+    } else {
+        try items.ask(&app.db, app.arena, target.item, note, app.by);
+    }
+    const request = try items.findRequest(&app.db, app.arena, target.item);
+    try app.commit();
+    if (app.session) |session| if (request) |own| session.addTold(own.id) catch {};
+    try printDone(app, if (is_cancelled) "Cancelled the request for" else "Asked an agent to look at", target);
 }
 
 fn onlyItem(args: *Args) !u32 {

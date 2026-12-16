@@ -112,6 +112,8 @@ lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]   Add a commen
 lh reply <id>.<n> <text>           Reply to a comment
 lh resolve <id>.<n>... [--note <text>] / unresolve <id>.<n>...   Mark comments as handled, or open them again
 lh react <id>[.<n>] <name> [--remove]   React: ok, not-sure, explain, what, done
+lh ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a proposal, or take it back
+lh wait [<id>...]                  Wait until an agent is asked to look
 lh attach <id> <file>... [--original]   Attach files
 lh close <id> / reopen <id>        Close an issue or a proposal, or open it again
 lh memory add <pattern> [--context <ctx>]   Record pattern
@@ -127,6 +129,7 @@ lh generate hooks/commands/prompts Output Claude Code templates
 lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
                                    (never the current directory, its parents, .git or .localhub)
 lh check-deny                      PreToolUse hook: deny destructive Bash commands
+lh ask-watch                       PostToolUse and UserPromptSubmit hook: tell the session about requests of lh ask
 ```
 
 ## Denied commands

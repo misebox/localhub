@@ -162,6 +162,7 @@ fn create(app: *App, args: *Args) !void {
     }, app.by);
     _ = try app.commitsOf(id);
     try app.commit();
+    app.noteWork(&.{id});
 
     const item = try items.get(&app.db, app.arena, id);
     try app.print("Created {s}proposal #{d}: {s}\n", .{ if (is_draft) "draft " else "", id, item.title });

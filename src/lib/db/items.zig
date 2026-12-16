@@ -252,37 +252,60 @@ pub fn addEvent(db: *Db, id: u32, event: NewEvent, by: By) !void {
     , .{ id, event.kind, event.comment_id, event.commit, event.detail, by.author.kind, by.author.name, by.at });
 }
 
+pub const select_events =
+    \\SELECT e.id, e.kind, c.number, e.commit_hash, e.detail, e.author_kind, e.author, e.created_at
+    \\FROM events e LEFT JOIN comments c ON c.id = e.comment_id
+    \\
+;
+
 pub fn listEvents(db: *Db, arena: Allocator, id: u32) ![]Event {
-    return db.all(arena, Event,
-        \\SELECT e.id, e.kind, c.number, e.commit_hash, e.detail, e.author_kind, e.author, e.created_at
-        \\FROM events e LEFT JOIN comments c ON c.id = e.comment_id
-        \\WHERE e.item_id = ? ORDER BY e.id
-    , .{id});
+    return db.all(arena, Event, select_events ++ "WHERE e.item_id = ? ORDER BY e.id", .{id});
 }
 
 // ---- Requests to agents ----
 
+/// A request that waits for an agent to see it.
+pub const Request = struct {
+    /// Its event.
+    id: u32,
+    item: u32,
+    title: []const u8,
+    note: ?[]const u8,
+    author: Author,
+    created_at: []const u8,
+};
+
+const select_requests =
+    \\SELECT e.id, e.item_id, i.title, e.detail, e.author_kind, e.author, e.created_at
+    \\FROM events e JOIN items i ON i.id = e.item_id
+    \\WHERE e.kind = 'asked' AND i.is_deleted = 0 AND NOT EXISTS (
+    \\  SELECT 1 FROM events later
+    \\  WHERE later.item_id = e.item_id AND later.id > e.id AND later.kind IN ('ask_cancelled', 'seen')
+    \\)
+    \\
+;
+
+/// The requests that wait, oldest first.
+pub fn listRequests(db: *Db, arena: Allocator) ![]Request {
+    return db.all(arena, Request, select_requests ++ "ORDER BY e.id", .{});
+}
+
+pub fn findRequest(db: *Db, arena: Allocator, id: u32) !?Request {
+    return db.first(arena, Request, select_requests ++ "AND e.item_id = ?", .{id});
+}
+
 /// Asks an agent to look at the item. One request can wait at a time.
 pub fn ask(db: *Db, arena: Allocator, id: u32, note: []const u8, by: By) !void {
     _ = try getLive(db, arena, id);
-    if (try isAsked(db, arena, id)) return db.refuse(error.InvalidState, "a request for #{d} is waiting already", .{id});
+    if (try findRequest(db, arena, id) != null) return db.refuse(error.InvalidState, "a request for #{d} is waiting already", .{id});
     const trimmed = std.mem.trim(u8, note, " \t\r\n");
     try addEvent(db, id, .{ .kind = .asked, .detail = if (trimmed.len > 0) trimmed else null }, by);
 }
 
 pub fn cancelAsk(db: *Db, arena: Allocator, id: u32, by: By) !void {
     _ = try getLive(db, arena, id);
-    if (!try isAsked(db, arena, id)) return db.refuse(error.InvalidState, "no request for #{d} is waiting", .{id});
+    if (try findRequest(db, arena, id) == null) return db.refuse(error.InvalidState, "no request for #{d} is waiting", .{id});
     try addEvent(db, id, .{ .kind = .ask_cancelled }, by);
-}
-
-/// Whether a request waits for an agent to see it.
-fn isAsked(db: *Db, arena: Allocator, id: u32) !bool {
-    const last = try db.first(arena, struct { kind: EventKind },
-        \\SELECT kind FROM events
-        \\WHERE item_id = ? AND kind IN ('asked', 'ask_cancelled', 'seen') ORDER BY id DESC LIMIT 1
-    , .{id}) orelse return false;
-    return last.kind == .asked;
 }
 
 // ---- Reactions ----

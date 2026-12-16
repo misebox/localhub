@@ -5,11 +5,13 @@ const Context = @import("../api/context.zig").Context;
 const GitCache = @import("../lib/git_cache.zig").GitCache;
 const items_view = @import("../api/items.zig");
 const lists = @import("../api/lists.zig");
+const Visit = @import("../lib/visit.zig").Visit;
 
-pub fn item(app: *App, id: u32) !void {
+/// Adds the fields of `visit`.
+pub fn item(app: *App, id: u32, visit: Visit) !void {
     var cache: GitCache = .init(app.gpa);
     defer cache.deinit();
-    try app.print("{s}\n", .{try items_view.view(.{ .app = app, .cache = &cache }, id, .{})});
+    try app.print("{s}\n", .{try items_view.view(.{ .app = app, .cache = &cache }, id, visit)});
 }
 
 /// `list` is one of the functions of lists.zig. `state` is as in the API.

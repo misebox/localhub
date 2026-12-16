@@ -124,6 +124,13 @@ CREATE TABLE events (
 CREATE INDEX events_item_id ON events (item_id);
 CREATE INDEX events_comment_id ON events (comment_id);
 
+CREATE TABLE visits (
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  agent TEXT NOT NULL,
+  visited_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, agent)
+) STRICT;
+
 CREATE TABLE reactions (
   id INTEGER PRIMARY KEY,
   item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
