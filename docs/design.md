@@ -74,7 +74,13 @@ rebase や amend で履歴から外れた commit は、`replaced` を付けて c
 
 ### commit の保存
 
-コメントか判定が付いた commit と、マージまたは close した時点の先頭 commit を、`refs/lh/<番号>/<commit>` という ref で残す。ブランチの削除や rebase の後も、proposal の diff と当時のファイルを表示できる。通常の `git push` はこの ref を送らない。
+proposal の先頭 commit を、`refs/lh/<proposal の番号>/<commit>` という ref で残す。ref を付けるのは次のときである。
+
+- proposal を作成したとき
+- `lh` のコマンドか画面が、その proposal の新しい先頭 commit を見つけたとき
+- コメント、判定、マージ、close をしたとき
+
+ref からたどれる commit は git が消さない。ブランチの削除や rebase の後も、commit の履歴、diff、当時のファイルを表示できる。commit のメッセージ、作者、日時は git から読み、DB には入れない。`lh` が見る前に書き換えられた commit は残らない。通常の `git push` はこの ref を送らない。
 
 ### 判定
 
