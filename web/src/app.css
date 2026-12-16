@@ -1236,9 +1236,48 @@ tbody a:not(.row-link) {
   .conflict-sides {
     grid-template-columns: minmax(0, 1fr);
   }
-  .row-link {
-    display: inline-block;
-    min-width: 200px;
+  /* Each item is its title over a line of the rest. */
+  .so-table,
+  .so-table tbody {
+    display: block;
+  }
+  .so-table__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .so-table__row:last-child {
+    border-bottom: 0;
+  }
+  .so-table__row .so-table__cell {
+    padding: 0;
+    border: 0;
+  }
+  .so-table td:has(.row-link) {
+    flex: 0 0 100%;
+    order: -1;
+  }
+  /* The page of the item has these links. */
+  .so-table td:has(> .branches),
+  .so-table td:has(> .item-links),
+  .so-table td:empty,
+  .so-table td:has(> :empty:only-child),
+  .so-table thead:not(:has(button)),
+  .so-table th:not(:has(button)) {
+    display: none;
+  }
+  .so-table thead {
+    display: block;
+    border-bottom: 1px solid var(--rule);
+  }
+  .so-table td:last-child {
+    margin-left: auto;
+  }
+  .so-table .count::after {
+    content: " unresolved";
   }
   .branch code {
     white-space: nowrap;

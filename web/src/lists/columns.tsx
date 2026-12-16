@@ -1,8 +1,8 @@
 import { For, Show } from "solid-js";
 import type { IssueSummary, ProposalSummary } from "../api/types.ts";
+import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
-import { Time } from "../components/Time.tsx";
 import type { Column } from "../ui";
 import { nextStep } from "./nextStep.ts";
 
@@ -20,7 +20,12 @@ const updatedColumn: Column<Summary> = {
   header: "Last updated",
   align: "end",
   nowrap: true,
-  render: (_, item) => <Time at={item.updatedAt} />,
+  // Above the row's link, as the age has text on hover; so it is a link too.
+  render: (_, item) => (
+    <a href={`/${item.id}`} tabindex={-1}>
+      <Age at={item.updatedAt} />
+    </a>
+  ),
 };
 
 function TitleLink(props: { item: Summary }) {
