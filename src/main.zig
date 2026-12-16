@@ -229,6 +229,7 @@ test {
     std.testing.refAllDecls(@This());
     _ = @import("lib/exclude.zig");
     _ = @import("lib/date.zig");
+    _ = @import("lib/db.zig");
     _ = @import("lib/ids.zig");
     _ = @import("cmd/issue.zig");
     _ = @import("cmd/review.zig");

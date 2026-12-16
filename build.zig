@@ -19,6 +19,10 @@ pub fn build(b: *std.Build) void {
     });
     exe.root_module.addOptions("build_options", options);
 
+    // Always with safety checks: it holds the only copy of the data.
+    const sqbyte = b.dependency("sqbyte", .{ .target = target, .optimize = .safe });
+    exe.root_module.addImport("sqbyte", sqbyte.module("sqbyte"));
+
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);

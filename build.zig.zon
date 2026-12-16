@@ -3,7 +3,12 @@
     .version = "0.2.8",
     .fingerprint = 0x736a2a7c833af4d3,
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .sqbyte = .{
+            .url = "git+https://github.com/misebox/sqbyte#e5c2571edde159f51571eb04ecf12f217b642de7",
+            .hash = "sqbyte-0.1.0-CLLA2N4UDAAIrhdIefSXmLOyL_Fn4cFaxBknMXBbvo_n",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
