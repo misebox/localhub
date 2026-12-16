@@ -717,7 +717,7 @@ pub const open_target_script =
 /// `csrf`: for the merge form.
 /// `earlier`: unresolved findings of earlier reviews of the same issues.
 /// `commit_list`: the reviewed commits.
-pub fn writeHtml(arena: std.mem.Allocator, io: Io, w: *Io.Writer, r: Review, commit_list: []const commits.Commit, earlier: []const Finding,issue_titles: []const ?[]const u8, ctx: refs.Context, csrf: []const u8) !void {
+pub fn writeHtml(arena: std.mem.Allocator, io: Io, w: *Io.Writer, r: Review, commit_list: []const commits.Commit, earlier: []const Finding, issue_titles: []const ?[]const u8, ctx: refs.Context, csrf: []const u8) !void {
     const n = std.fmt.parseInt(u32, r.id, 10) catch 0;
     const state = if (r.merged != null) "merged" else if (r.done) "done" else "active";
     try w.print("<div class=\"head s-{s}\"><h1><span class=\"id\">#{s}</span>Review", .{ r.verdict orelse state, r.id });
@@ -906,7 +906,6 @@ const line_comment_script =
 
 /// Findings and the diff, file by file.
 fn writeBody(w: *Io.Writer, r: Review, ctx: refs.Context, acts: Actions) !void {
-
     if (countPlaced(r, .general) > 0) {
         try w.writeAll("<section class=\"group\"><h2>General</h2>\n");
         for (r.findings, r.places) |f, p| if (p == .general) try htmlFinding(w, f, false, ctx, acts);

@@ -153,9 +153,7 @@ fn check(arena: std.mem.Allocator, io: Io, input: Input) !void {
     if (finished) try writeIds(arena, io, path, kept.items);
     if (cancelled.items.len == 0) return;
 
-    const reason = try std.fmt.allocPrint(arena,
-        "Review {s} was cancelled with `lh review cancel`. Stop working on it: do not add findings or a verdict. Tell the user it was cancelled and what you had done.",
-        .{cancelled.items});
+    const reason = try std.fmt.allocPrint(arena, "Review {s} was cancelled with `lh review cancel`. Stop working on it: do not add findings or a verdict. Tell the user it was cancelled and what you had done.", .{cancelled.items});
     const output = try std.json.Stringify.valueAlloc(arena, .{
         .hookSpecificOutput = .{
             .hookEventName = "PreToolUse",

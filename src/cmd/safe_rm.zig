@@ -7,14 +7,14 @@ const protected_names = [_][]const u8{ ".git", ".localhub" };
 
 pub const usage =
     \\Usage: lh safe-rm <path> [<path>...]
-            \\
-            \\Safely delete files/directories within the current directory or /tmp.
-            \\  - Each path is judged as an absolute path, after resolving ., .. and
-            \\    symlinked parents; the resolved path is printed when deleted
-            \\  - A symlink is removed itself; its target is never touched
-            \\  - The current directory, its parents, and any .git or .localhub
-            \\    (or anything inside them) are never deleted
-            \\
+    \\
+    \\Safely delete files/directories within the current directory or /tmp.
+    \\  - Each path is judged as an absolute path, after resolving ., .. and
+    \\    symlinked parents; the resolved path is printed when deleted
+    \\  - A symlink is removed itself; its target is never touched
+    \\  - The current directory, its parents, and any .git or .localhub
+    \\    (or anything inside them) are never deleted
+    \\
 ;
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

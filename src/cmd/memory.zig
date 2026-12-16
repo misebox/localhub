@@ -21,13 +21,13 @@ const Record = struct {
 
 pub const usage =
     \\Usage: lh memory <subcommand> [args]
-            \\
-            \\Subcommands:
-            \\  add <pattern> [--context <ctx>]  Record a pattern
-            \\  search <query>                   Search patterns
-            \\  list [--limit <n>]               List the oldest n patterns (default 20)
-            \\  forget <pattern-id>              Delete a pattern
-            \\
+    \\
+    \\Subcommands:
+    \\  add <pattern> [--context <ctx>]  Record a pattern
+    \\  search <query>                   Search patterns
+    \\  list [--limit <n>]               List the oldest n patterns (default 20)
+    \\  forget <pattern-id>              Delete a pattern
+    \\
 ;
 
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
