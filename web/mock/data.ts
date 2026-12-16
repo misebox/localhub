@@ -3,7 +3,6 @@ import type {
   Attachment,
   Author,
   Comment,
-  CommentPosition,
   Commit,
   IssueState,
   ItemEvent,
@@ -18,7 +17,11 @@ import type {
 export const USER: Author = { kind: "human", name: "user" };
 export const AGENT: Author = { kind: "agent", name: "claude-code" };
 
-export type CommentRecord = Omit<Comment, "bodyHtml" | "body" | "reactions"> & { body: string };
+export type CommentRecord = Omit<Comment, "bodyHtml" | "body" | "reactions" | "position"> & {
+  body: string;
+  /** A line of its commit. */
+  position: { path: string; line: number } | null;
+};
 export interface ReactionRecord {
   /** Null for the item itself. */
   comment: number | null;
@@ -91,7 +94,7 @@ const issue = (id: number, title: string, draft: Draft = {}) => record(id, "issu
 const proposal = (id: number, title: string, draft: Draft = {}) =>
   record(id, "proposal", title, { author: AGENT, mergeability: "mergeable", ...draft });
 
-function minutesAfterStart(minutes: number): string {
+export function minutesAfterStart(minutes: number): string {
   const start = Date.UTC(2026, 7, 1);
   return new Date(start + minutes * 60_000).toISOString().replace(".000Z", "Z");
 }
@@ -141,23 +144,6 @@ export function fakeHash(seed: string): string {
 function commit(itemId: number, minute: number, subject: string, isReplaced = false): Commit {
   const committedAt = minutesAfterStart(itemId * 600 + minute);
   return { hash: fakeHash(`${itemId} ${subject}`), subject, committedAt, isReplaced };
-}
-
-function linePosition(line: number, currentLine: number | null): CommentPosition {
-  const path = "src/login.ts";
-  const isOutdated = currentLine === null;
-  return {
-    path,
-    line,
-    currentPath: isOutdated ? null : path,
-    currentLine,
-    isOutdated,
-    excerpt: [
-      { number: line - 2, html: "export async function signIn(form: FormData) {" },
-      { number: line - 1, html: "  const email = form.get(&quot;email&quot;);" },
-      { number: line, html: "  const d = await post(&quot;/session&quot;, { email });" },
-    ],
-  };
 }
 
 const LOGIN_FORM_COMMITS = [
@@ -288,7 +274,7 @@ export function createItems(): ItemRecord[] {
           category: "security",
           author: AGENT,
           commit: FORM_COMMIT,
-          position: linePosition(12, 14),
+          position: { path: "src/login.ts", line: 12 },
           isResolved: true,
         },
         { body: "Added in the next commit.", parent: 1, commit: FORM_COMMIT },
@@ -297,7 +283,7 @@ export function createItems(): ItemRecord[] {
           category: "style",
           author: AGENT,
           commit: FORM_COMMIT,
-          position: linePosition(30, null),
+          position: { path: "src/login.ts", line: 30 },
         },
         { body: "Empty text should be refused too", commit: CHECK_COMMIT },
       ]),
@@ -313,8 +299,6 @@ export function createItems(): ItemRecord[] {
       branch: "feature/issue-111-login-api",
       issues: [111],
       verdict: "approved",
-      mergeability: "conflicting",
-      conflictPaths: ["src/api/session.ts", "README.md"],
       commits: [commit(114, 1, "Add the login API")],
       events: [
         newEvent("approved", minutesAfterStart(114 * 600 + 20), {

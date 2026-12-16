@@ -15,6 +15,7 @@ import { ReactionBar } from "./ReactionBar.tsx";
 interface CommentCardProps {
   comment: Comment;
   isTarget: boolean;
+  showsCode?: boolean | undefined;
   /** Buttons after Edit and Delete. */
   actions?: JSX.Element;
   /** The button at the right of the reactions. */
@@ -60,8 +61,8 @@ export function CommentCard(props: CommentCardProps) {
           {props.actions}
         </span>
       </header>
-      <Show when={props.comment.position}>
-        {(position) => <CodeExcerpt position={position()} />}
+      <Show when={props.showsCode !== false && props.comment.position}>
+        {(position) => <CodeExcerpt position={position()} commit={props.comment.commit} />}
       </Show>
       <Show
         when={edited()}

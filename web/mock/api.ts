@@ -1,4 +1,14 @@
-import type { Author, ItemEvent } from "../src/api/types.ts";
+import type {
+  Author,
+  BranchCommits,
+  Commit,
+  CommitDetail,
+  ConflictResolution,
+  FileContent,
+  ItemEvent,
+  ProposalDiff,
+  Tree,
+} from "../src/api/types.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
 import {
   createItems,
@@ -11,8 +21,12 @@ import {
 } from "./data.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
+import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
+import { splitLines } from "./textDiff.ts";
+import { highlight } from "./highlight.ts";
 import { headCommit, isUnresolved, viewItem, viewSummary } from "./views.ts";
 
+const COMMITS_PER_PAGE = 50;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 class RequestError extends Error {
@@ -33,6 +47,8 @@ export function createMockApi({ requireResolved = false } = {}): (
   request: Request,
 ) => Promise<Response> {
   const items = createItems();
+  const repository = new Repository(items);
+  checkConflicts();
   let revision = 1;
   let nextAttachmentId = 100;
 
@@ -57,7 +73,7 @@ export function createMockApi({ requireResolved = false } = {}): (
 
   const changed = (item: ItemRecord, more: object = {}): Response => {
     revision++;
-    return Response.json({ ...viewItem(item, items, requireResolved), ...more });
+    return Response.json({ ...viewItem(item, items, repository, requireResolved), ...more });
   };
 
   function editItem(item: ItemRecord, body: Body): Response {
@@ -152,8 +168,14 @@ export function createMockApi({ requireResolved = false } = {}): (
       const message = `#${item.id} has conflicts`;
       throw new RequestError(409, "merge_conflict", message, item.conflictPaths);
     }
+    const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
+    const { files } = repository.merge(head, base);
     item.state = "merged";
+    item.mergeability = "unknown";
     item.mergeCommit = fakeHash(`merge ${item.id}`);
+    const commit = describeCommit(item.mergeCommit, `Merge ${item.branch}`);
+    repository.addMerge(BASE_BRANCH, commit, body.squash === true ? [base] : [base, head], files);
+    checkConflicts();
     item.events.push(newEvent("merged", now(), { commit: headCommit(item) }));
     if (body.keepOpen !== true) closeFinishedIssues(item);
     const isUsed = items.some((i) => i !== item && i.issues.some((id) => item.issues.includes(id)));
@@ -161,6 +183,7 @@ export function createMockApi({ requireResolved = false } = {}): (
       body.deleteBranch === true && isUsed ? "it is used in another worktree" : null;
     if (body.deleteBranch === true && !isUsed) {
       item.events.push(newEvent("branch_deleted", now(), { detail: item.branch }));
+      repository.branches.delete(item.branch ?? "");
     }
     return saved(item, { keptBranchReason });
   }
@@ -184,19 +207,165 @@ export function createMockApi({ requireResolved = false } = {}): (
     checkNotDeleted(item);
     const text = requireText(body, "body");
     const target = typeof body.parent === "number" ? findComment(item, body.parent) : null;
+    const position = readPosition(item, body);
     item.comments.push({
       number: item.comments.length + 1,
       parent: target && (target.parent ?? target.number),
       category: null,
       body: text,
       commit: headCommit(item),
-      position: null,
+      position,
       isResolved: false,
       author: USER,
       revision: 0,
       isDeleted: false,
       createdAt: now(),
     });
+    return saved(item);
+  }
+
+  /** The line a comment is on. It has to be in the newest commit. */
+  function readPosition(item: ItemRecord, body: Body): CommentRecord["position"] {
+    const position = body.position as CommentRecord["position"] | undefined;
+    if (!position) return null;
+    checkCommit(item, body);
+    const { path, line } = position;
+    const text = findCommit(headCommit(item)).files.get(path) ?? "";
+    if (splitLines(text)[line - 1] === undefined) {
+      throw new RequestError(400, "invalid_request", `There is no ${path}:${line}`);
+    }
+    return { path, line };
+  }
+
+  function checkConflicts(): void {
+    for (const item of items.filter((i) => i.kind === "proposal" && isActive(i))) {
+      if (item.branch === null) continue;
+      const head = repository.head(item.branch);
+      const { conflicts } = repository.merge(head, repository.head(BASE_BRANCH));
+      item.conflictPaths = conflicts.map((file) => file.path);
+      item.mergeability = conflicts.length > 0 ? "conflicting" : "mergeable";
+    }
+  }
+
+  function findCommit(ref: string | null): CommitRecord {
+    const commit = ref === null ? null : repository.find(ref);
+    if (!commit) throw new RequestError(404, "not_found", `There is no branch or commit ${ref}`);
+    return commit;
+  }
+
+  function viewDiff(item: ItemRecord, params: URLSearchParams): ProposalDiff {
+    const to = findCommit(params.get("to") ?? headCommit(item));
+    const base = findCommit(item.mergeCommit ?? BASE_BRANCH);
+    const from = params.has("from")
+      ? findCommit(params.get("from"))
+      : repository.mergeBase(to, item.mergeCommit ? findCommit(base.parents[0] ?? null) : base);
+    return { from: from.hash, to: to.hash, files: repository.diff(from.files, to.files) };
+  }
+
+  function viewCommit(ref: string): CommitDetail {
+    const commit = findCommit(ref);
+    const { body, author, parents } = commit;
+    const before = parents[0] ? findCommit(parents[0]).files : new Map<string, string>();
+    const files = repository.diff(before, commit.files);
+    return { ...toCommit(commit), body, author, parents, files };
+  }
+
+  function listCommits(params: URLSearchParams): BranchCommits {
+    const ref = params.get("ref") ?? BASE_BRANCH;
+    const page = Number(params.get("page") ?? 1);
+    const perPage = Number(params.get("perPage") ?? COMMITS_PER_PAGE);
+    const base = new Set(repository.log(repository.head(BASE_BRANCH)));
+    const commits = repository.log(findCommit(ref));
+    const shared = commits.filter((commit) => base.has(commit));
+    return {
+      ref,
+      baseBranch: BASE_BRANCH,
+      ownCommits: commits.filter((commit) => !base.has(commit)).map(toCommit),
+      sharedCommits: shared.slice((page - 1) * perPage, page * perPage).map(toCommit),
+      page,
+      perPage,
+      total: shared.length,
+    };
+  }
+
+  /** Splits `<branch or commit>/<path>`. No branch name can start another one. */
+  function splitPlace(params: URLSearchParams) {
+    const parts = (params.get("at") ?? "").split("/");
+    for (let end = 1; end <= parts.length; end++) {
+      const ref = parts.slice(0, end).join("/");
+      const commit = repository.find(ref);
+      if (commit) return { ref, commit, path: parts.slice(end).join("/") };
+    }
+    throw new RequestError(404, "not_found", `There is no branch or commit ${parts.join("/")}`);
+  }
+
+  function viewTree(params: URLSearchParams): Tree {
+    const { ref, commit, path } = splitPlace(params);
+    const prefix = path === "" ? "" : `${path}/`;
+    const entries = new Map<string, Tree["entries"][number]>();
+    for (const file of commit.files.keys()) {
+      if (!file.startsWith(prefix)) continue;
+      const [name = "", ...rest] = file.slice(prefix.length).split("/");
+      entries.set(name, { name, kind: rest.length > 0 ? "directory" : "file" });
+    }
+    if (entries.size === 0) throw new RequestError(404, "not_found", `${ref} has no ${path}`);
+    return {
+      ref,
+      path,
+      entries: [...entries.values()].toSorted(
+        (a, b) => a.kind.localeCompare(b.kind, "en") || a.name.localeCompare(b.name, "en"),
+      ),
+    };
+  }
+
+  function viewFile(params: URLSearchParams): FileContent {
+    const { ref, commit, path } = splitPlace(params);
+    const text = commit.files.get(path);
+    if (text === undefined) throw new RequestError(404, "not_found", `${ref} has no ${path}`);
+    const isBinaryFile = isBinary(text);
+    const lines = isBinaryFile ? [] : splitLines(text).map(highlight);
+    return { ref, path, size: new Blob([text]).size, isBinary: isBinaryFile, lines };
+  }
+
+  function viewConflicts(item: ItemRecord) {
+    if (!isActive(item)) throw invalidState(item, "resolved");
+    const [head, base] = [findCommit(item.branch), repository.head(BASE_BRANCH)];
+    const { conflicts } = repository.merge(head, base);
+    return { headCommit: head.hash, baseCommit: base.hash, files: conflicts };
+  }
+
+  function readResolution(item: ItemRecord, body: ConflictResolution) {
+    const { headCommit: head, baseCommit, files: conflicts } = viewConflicts(item);
+    if (body.headCommit !== head || body.baseCommit !== baseCommit) {
+      throw new RequestError(409, "stale_commit", "A branch has newer commits");
+    }
+    const missing = conflicts
+      .map((file) => file.path)
+      .filter((path) => !body.files.some((file) => file.path === path));
+    if (missing.length > 0) {
+      throw new RequestError(409, "merge_conflict", "Some conflicts are left", missing);
+    }
+    const [branch, base] = [findCommit(head), findCommit(baseCommit)];
+    const paths = new Set(conflicts.map((file) => file.path));
+    return { branch, base, paths, files: repository.resolve(branch, base, body.files) };
+  }
+
+  function previewResolution(item: ItemRecord, body: ConflictResolution): Response {
+    const { branch, paths, files } = readResolution(item, body);
+    const diff = repository.diff(branch.files, files).filter((file) => paths.has(file.path));
+    return Response.json({ files: diff });
+  }
+
+  function commitResolution(item: ItemRecord, body: ConflictResolution): Response {
+    const { branch, base, files } = readResolution(item, body);
+    const commit = describeCommit(
+      fakeHash(`resolve ${branch.hash} ${base.hash}`),
+      `Merge ${BASE_BRANCH} into ${item.branch}`,
+    );
+    repository.addMerge(item.branch ?? "", commit, [branch, base], files);
+    item.commits.push(commit);
+    item.verdict = null;
+    checkConflicts();
     return saved(item);
   }
 
@@ -314,8 +483,23 @@ export function createMockApi({ requireResolved = false } = {}): (
       case "DELETE attachments":
         return detach(Number(id));
     }
+    if (resource === "commits" && request.method === "GET") {
+      return Response.json(id ? viewCommit(id) : listCommits(url.searchParams));
+    }
+    if (resource === "tree") return Response.json(viewTree(url.searchParams));
+    if (resource === "blob") return Response.json(viewFile(url.searchParams));
+    if (resource === "proposals" && request.method === "GET") {
+      const item = findItem(Number(id));
+      if (part === "diff") return Response.json(viewDiff(item, url.searchParams));
+      if (part === "conflicts") return Response.json(viewConflicts(item));
+    }
     if (resource === "proposals" && request.method === "POST") {
       const item = findItem(Number(id));
+      if (part === "conflicts") {
+        const resolution = (await request.json()) as ConflictResolution;
+        if (number === "preview") return previewResolution(item, resolution);
+        if (number === "resolution") return commitResolution(item, resolution);
+      }
       checkNotDeleted(item);
       const body = (await request.json()) as Body;
       if (part === "verdicts") return judge(item, body);
@@ -335,7 +519,7 @@ export function createMockApi({ requireResolved = false } = {}): (
       .join(" ");
     switch (name) {
       case "GET":
-        return Response.json(viewItem(item, items, requireResolved));
+        return Response.json(viewItem(item, items, repository, requireResolved));
       case "PATCH":
         return editItem(item, await readBody());
       case "DELETE":
@@ -377,6 +561,10 @@ function close(item: ItemRecord): void {
   item.events.push(newEvent("closed", now(), { detail: item.state }));
   item.state = "closed";
   item.blockedReason = null;
+}
+
+function describeCommit(hash: string, subject: string): Commit {
+  return { hash, subject, committedAt: now(), isReplaced: false };
 }
 
 function isActive(item: ItemRecord): boolean {

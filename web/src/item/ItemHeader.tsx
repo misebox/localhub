@@ -17,7 +17,7 @@ interface EditedText {
   revision: number;
 }
 
-/** The title, the state and the text. `actions` change the state. */
+/** The title and the state. `actions` change the state. */
 export function ItemHeader(props: { actions?: JSX.Element }) {
   const session = useItem();
   const { item } = session;
@@ -65,19 +65,6 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
               </span>
             </div>
           </header>
-          <Show
-            when={!item.isDeleted}
-            fallback={
-              <p class="muted">
-                This {item.kind} is <HistoryButton label="deleted" />.
-              </p>
-            }
-          >
-            <Show when={item.bodyHtml} fallback={<p class="muted">No description</p>}>
-              <div class="prose" innerHTML={item.bodyHtml ?? ""} />
-            </Show>
-          </Show>
-          <ReactionBar reactions={item.reactions} path="" />
           <ConfirmDialog
             open={isDeleting()}
             title={`Delete #${item.id}?`}
@@ -96,6 +83,28 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
     >
       {(start) => <ItemEditor start={start()} onClose={() => setEdited(null)} />}
     </Show>
+  );
+}
+
+/** The text under the title, with its reactions. */
+export function ItemBody() {
+  const { item } = useItem();
+  return (
+    <>
+      <Show
+        when={!item.isDeleted}
+        fallback={
+          <p class="muted">
+            This {item.kind} is <HistoryButton label="deleted" />.
+          </p>
+        }
+      >
+        <Show when={item.bodyHtml} fallback={<p class="muted">No description</p>}>
+          <div class="prose" innerHTML={item.bodyHtml ?? ""} />
+        </Show>
+      </Show>
+      <ReactionBar reactions={item.reactions} path="" />
+    </>
   );
 }
 

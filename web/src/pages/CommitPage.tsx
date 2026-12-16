@@ -1,0 +1,48 @@
+import { useParams } from "@solidjs/router";
+import { For, Loading, Show } from "solid-js";
+import { createRemote } from "../api/createRemote.ts";
+import type { CommitDetail } from "../api/types.ts";
+import { CommitLink } from "../components/CommitLink.tsx";
+import { PageTitle } from "../components/PageTitle.tsx";
+import { Time } from "../components/Time.tsx";
+import { DiffView } from "../diff/DiffView.tsx";
+import { treeHref } from "../paths.ts";
+import { Skeleton } from "../ui";
+
+export function CommitPage() {
+  const params = useParams<{ hash: string }>();
+  const commit = createRemote<CommitDetail>(
+    () => `/api/commits/${encodeURIComponent(params.hash ?? "")}`,
+  );
+  return (
+    <Loading fallback={<Skeleton height="16rem" />}>
+      <header class="item-header">
+        <PageTitle text={commit().subject} />
+        <div class="item-meta">
+          <b>{commit().author}</b>
+          <Time at={commit().committedAt} />
+          <code>{commit().hash}</code>
+          <Show when={commit().parents.length > 0}>
+            <span>
+              {commit().parents.length > 1 ? "Parents" : "Parent"}{" "}
+              <For each={commit().parents}>
+                {(parent) => (
+                  <>
+                    <CommitLink hash={parent} />{" "}
+                  </>
+                )}
+              </For>
+            </span>
+          </Show>
+          <a class="push-end" href={treeHref(commit().hash)}>
+            Browse files
+          </a>
+        </div>
+      </header>
+      <Show when={commit().body !== ""}>
+        <p class="commit-body">{commit().body}</p>
+      </Show>
+      <DiffView files={commit().files} commit={commit().hash} />
+    </Loading>
+  );
+}

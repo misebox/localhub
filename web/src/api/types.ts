@@ -186,6 +186,113 @@ export interface Proposal extends ItemBase {
   };
 }
 
+export interface DiffLine {
+  kind: "context" | "added" | "removed";
+  oldNumber: number | null;
+  newNumber: number | null;
+  html: string;
+}
+
+export interface DiffHunk {
+  lines: DiffLine[];
+}
+
+export interface FileDiff {
+  path: string;
+  /** The name before, if the file was renamed. */
+  oldPath: string | null;
+  change: "added" | "modified" | "deleted" | "renamed";
+  isBinary: boolean;
+  addedCount: number;
+  removedCount: number;
+  hunks: DiffHunk[];
+}
+
+export interface ProposalDiff {
+  from: string;
+  to: string;
+  files: FileDiff[];
+}
+
+export interface CommitDetail extends Commit {
+  /** The message after the subject. */
+  body: string;
+  author: string;
+  parents: string[];
+  files: FileDiff[];
+}
+
+/** The commits of a branch, newest first. */
+export interface BranchCommits {
+  ref: string;
+  baseBranch: string;
+  /** All that the base branch does not have. */
+  ownCommits: Commit[];
+  /** One page of those that it has. */
+  sharedCommits: Commit[];
+  page: number;
+  perPage: number;
+  /** How many `sharedCommits` there are on all pages. */
+  total: number;
+}
+
+export interface Tree {
+  ref: string;
+  path: string;
+  entries: { name: string; kind: "directory" | "file" }[];
+}
+
+export interface FileContent {
+  ref: string;
+  path: string;
+  size: number;
+  isBinary: boolean;
+  /** The highlighted lines; empty for a binary file. */
+  lines: string[];
+}
+
+export type ConflictSide = "branch" | "base";
+
+/** A place that both sides changed. */
+export interface TextConflict {
+  kind: "conflict";
+  /** Its first line in the file of the branch. */
+  line: number;
+  branch: string;
+  base: string;
+  /** The text before both changes. */
+  origin: string;
+}
+
+export interface ConflictFile {
+  path: string;
+  kind: "text" | "deletion" | "binary" | "unsupported";
+  /** The whole file in order; only for `text`. */
+  segments: ({ kind: "merged"; text: string } | TextConflict)[];
+  /** The side without the file; only for `deletion`. */
+  deletedBy: ConflictSide | null;
+  /** The commits of each side that changed the file. */
+  branchCommits: Commit[];
+  baseCommits: Commit[];
+}
+
+export interface Conflicts {
+  headCommit: string;
+  baseCommit: string;
+  files: ConflictFile[];
+}
+
+export type FileResolution =
+  | { path: string; content: string }
+  /** The file as it is on that side, which can be without it. */
+  | { path: string; side: ConflictSide };
+
+export interface ConflictResolution {
+  headCommit: string;
+  baseCommit: string;
+  files: FileResolution[];
+}
+
 export interface MergeOptions {
   squash: boolean;
   keepOpen: boolean;

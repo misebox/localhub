@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import type { Item, ItemList, Proposal, ProposalSummary } from "../src/api/types.ts";
+import type {
+  BranchCommits,
+  Conflicts,
+  Item,
+  ItemList,
+  Proposal,
+  ProposalDiff,
+  ProposalSummary,
+} from "../src/api/types.ts";
 import { createMockApi } from "./api.ts";
 
 type Handle = ReturnType<typeof createMockApi>;
@@ -132,4 +140,78 @@ test("a person has one reaction, which a new one replaces, and the last update s
   expect(await kindsAfter("PUT", "ok")).toEqual(["ok: user", agents]);
   expect(await kindsAfter("DELETE", "done")).toEqual(["ok: user", agents]);
   expect(await kindsAfter("DELETE", "ok")).toEqual([agents]);
+});
+
+test("a line comment follows its line, and is outdated once the line changes", async () => {
+  const { comments }: Item = (await send(createMockApi(), "GET", "items/113")).body;
+  const places = comments.flatMap(({ position }) => position ?? []);
+  expect(places.map((p) => [p.line, p.currentLine, p.isOutdated])).toEqual([
+    [12, 14, false],
+    [30, null, true],
+  ]);
+  expect(places[1]?.excerpt.at(-1)?.html).toContain(" d = ");
+});
+
+test("a line comment needs a line of the newest commit", async () => {
+  const handle = createMockApi();
+  const { headCommit: commit } = (await send(handle, "GET", "items/113")).body;
+  const write = (line: number) => {
+    const position = { path: "src/login.ts", line };
+    return send(handle, "POST", "items/113/comments", { body: "Why?", commit, position });
+  };
+  expect((await write(999)).status).toBe(400);
+  const { comments }: Item = (await write(3)).body;
+  expect(comments.at(-1)?.position).toMatchObject({ currentLine: 3, isOutdated: false });
+});
+
+test("a diff names renamed files and can start at any commit", async () => {
+  const handle = createMockApi();
+  const diff: ProposalDiff = (await send(handle, "GET", "proposals/118/diff")).body;
+  expect(diff.files.map((f) => [f.oldPath, f.path, f.change])).toEqual([
+    [null, "src/main.ts", "modified"],
+    ["src/config.ts", "src/settings.ts", "renamed"],
+  ]);
+  const { commits }: Proposal = (await send(handle, "GET", "items/113")).body;
+  const later: ProposalDiff = (
+    await send(handle, "GET", `proposals/113/diff?from=${commits[1]?.hash}`)
+  ).body;
+  expect(later.files.map((f) => f.path)).toEqual(["src/login.ts"]);
+});
+
+test("a branch splits into its own commits and those of the base branch", async () => {
+  const handle = createMockApi();
+  const ref = encodeURIComponent("feature/issue-111-login");
+  const own: BranchCommits = (await send(handle, "GET", `commits?ref=${ref}`)).body;
+  expect(own.ownCommits.map((c) => c.subject)).toEqual(["Check the input", "Add the login form"]);
+  expect(own.sharedCommits[0]?.subject).toBe("Redraw the logo");
+  expect((await send(handle, "GET", "commits?ref=main")).body.ownCommits).toEqual([]);
+});
+
+test("a place splits into a branch with slashes and a path", async () => {
+  const at = encodeURIComponent("feature/issue-111-login/src");
+  const { body } = await send(createMockApi(), "GET", `tree?at=${at}`);
+  expect(body).toMatchObject({ ref: "feature/issue-111-login", path: "src" });
+  expect(body.entries[0]).toEqual({ name: "api", kind: "directory" });
+});
+
+test("settled conflicts make a merge commit that needs a new verdict", async () => {
+  const handle = createMockApi();
+  const conflicts: Conflicts = (await send(handle, "GET", "proposals/114/conflicts")).body;
+  expect(conflicts.files.map((f) => [f.path, f.kind, f.deletedBy])).toEqual([
+    ["assets/logo.png", "binary", null],
+    ["docs/old-api.md", "deletion", "base"],
+    ["src/api/session.ts", "text", null],
+  ]);
+  const { headCommit, baseCommit } = conflicts;
+  const files = conflicts.files.map(({ path }) => ({ path, side: "base" }));
+  const resolution = { headCommit, baseCommit, files };
+  const part = await send(handle, "POST", "proposals/114/conflicts/resolution", {
+    ...resolution,
+    files: files.slice(1),
+  });
+  expect(part.body.error.details).toEqual(["assets/logo.png"]);
+  const { body } = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
+  expect(body).toMatchObject({ verdict: null, mergeability: { status: "mergeable", paths: [] } });
+  const again = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
+  expect(again.body.error.code).toBe("stale_commit");
 });

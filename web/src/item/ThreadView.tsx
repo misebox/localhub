@@ -14,6 +14,8 @@ interface ThreadViewProps {
   thread: Thread;
   /** The comment in the URL. */
   target: number | null;
+  /** False where the code is next to the thread. */
+  showsCode?: boolean;
   onResolved: () => void;
 }
 
@@ -95,6 +97,7 @@ export function ThreadView(props: ThreadViewProps) {
         <CommentCard
           comment={props.thread.root}
           isTarget={props.target === props.thread.root.number}
+          showsCode={props.showsCode}
           reply={<ReplyButton comment={props.thread.root.number} />}
           actions={
             <Show when={!session.item.isDeleted}>

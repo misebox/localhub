@@ -1,64 +1,134 @@
-import { useParams } from "@solidjs/router";
-import { Loading, Show } from "solid-js";
-import type { Item } from "../api/types.ts";
+import type { JSX } from "@solidjs/web";
+import { useLocation, useParams } from "@solidjs/router";
+import { Loading, Show, type Accessor } from "solid-js";
+import type { Item, Proposal } from "../api/types.ts";
+import { CommitList } from "../components/CommitList.tsx";
+import { Tabs } from "../components/Tabs.tsx";
+import { ConflictsView } from "../conflicts/ConflictsView.tsx";
 import { Attachments } from "../item/Attachments.tsx";
 import { Conversation } from "../item/Conversation.tsx";
 import { IssueActions } from "../item/IssueActions.tsx";
 import { IssueSide } from "../item/IssueSide.tsx";
-import { createItemSession, ItemContext } from "../item/ItemContext.ts";
-import { ItemHeader } from "../item/ItemHeader.tsx";
+import { createItemSession, ItemContext, useItem } from "../item/ItemContext.ts";
+import { ItemBody, ItemHeader } from "../item/ItemHeader.tsx";
 import { ProposalActions } from "../item/ProposalActions.tsx";
+import { ProposalFiles } from "../item/ProposalFiles.tsx";
 import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
 import { Alert, Skeleton } from "../ui";
 
-export function ItemPage() {
+/** The title and the tabs of an item, around the page of a tab. */
+export function ItemLayout(props: { children?: JSX.Element }) {
   const params = useParams<{ id: string }>();
   return (
     <Show when={params.id} keyed>
-      {(id) => <ItemView id={id} />}
+      {(id) => <ItemFrame id={id}>{props.children}</ItemFrame>}
     </Show>
   );
 }
 
 /** One item; another id gets a new one, so that no draft moves to it. */
-function ItemView(props: { id: string }) {
+function ItemFrame(props: { id: string; children?: JSX.Element }) {
   const session = createItemSession(() => props.id);
   return (
     <ItemContext value={session}>
       <Loading fallback={<Skeleton height="16rem" />}>
-        <div class="item-columns">
-          <div>
-            <ItemHeader
-              actions={
-                <>
-                  <Show when={asIssue(session.item)}>
-                    {(issue) => <IssueActions issue={issue()} />}
-                  </Show>
-                  <Show when={asProposal(session.item)}>
-                    {(proposal) => <ProposalActions proposal={proposal()} />}
-                  </Show>
-                </>
-              }
-            />
-            <Show when={asIssue(session.item)?.blockedReason}>
-              {(reason) => <Alert variant="warning">Blocked: {reason()}</Alert>}
-            </Show>
-            <Show when={asProposal(session.item)}>
-              {(proposal) => <ProposalPanel proposal={proposal()} />}
-            </Show>
-            <Show when={!session.item.isDeleted || session.item.attachments.length > 0}>
-              <Attachments />
-            </Show>
-            <Conversation />
-          </div>
-          <Show when={asIssue(session.item)}>{(issue) => <IssueSide issue={issue()} />}</Show>
-          <Show when={asProposal(session.item)}>
-            {(proposal) => <ProposalSide proposal={proposal()} />}
-          </Show>
-        </div>
+        <ItemHeader
+          actions={
+            <>
+              <Show when={asIssue(session.item)}>
+                {(issue) => <IssueActions issue={issue()} />}
+              </Show>
+              <Show when={asProposal(session.item)}>
+                {(proposal) => <ProposalActions proposal={proposal()} />}
+              </Show>
+            </>
+          }
+        />
+        <Show when={asProposal(session.item)}>
+          {(proposal) => <ProposalTabs proposal={proposal()} />}
+        </Show>
+        {props.children}
       </Loading>
     </ItemContext>
+  );
+}
+
+function ProposalTabs(props: { proposal: Proposal }) {
+  const location = useLocation();
+  const tab = (label: string, path: string) => {
+    const href = `/${props.proposal.id}${path}`;
+    return { label, href, isCurrent: location.pathname === href };
+  };
+  return (
+    <Tabs
+      label="Proposal"
+      tabs={[
+        tab("Conversation", ""),
+        tab(`Commits ${props.proposal.commits.length}`, "/commits"),
+        tab("Files", "/files"),
+        ...(props.proposal.mergeability.status === "conflicting"
+          ? [tab("Conflicts", "/conflicts")]
+          : []),
+      ]}
+    />
+  );
+}
+
+export function ConversationPage() {
+  const session = useItem();
+  return (
+    <div class="item-columns">
+      <div>
+        <ItemBody />
+        <Show when={asIssue(session.item)?.blockedReason}>
+          {(reason) => <Alert variant="warning">Blocked: {reason()}</Alert>}
+        </Show>
+        <Show when={asProposal(session.item)}>
+          {(proposal) => <ProposalPanel proposal={proposal()} />}
+        </Show>
+        <Show when={!session.item.isDeleted || session.item.attachments.length > 0}>
+          <Attachments />
+        </Show>
+        <Conversation />
+      </div>
+      <Show when={asIssue(session.item)}>{(issue) => <IssueSide issue={issue()} />}</Show>
+      <Show when={asProposal(session.item)}>
+        {(proposal) => <ProposalSide proposal={proposal()} />}
+      </Show>
+    </div>
+  );
+}
+
+export function ProposalCommitsPage() {
+  return (
+    <OfProposal>
+      {(proposal) => (
+        <Show
+          when={proposal().commits.length > 0}
+          fallback={<p class="muted">There are no commits yet.</p>}
+        >
+          <CommitList commits={proposal().commits.toReversed()} />
+        </Show>
+      )}
+    </OfProposal>
+  );
+}
+
+export function ProposalFilesPage() {
+  return <OfProposal>{(proposal) => <ProposalFiles proposal={proposal()} />}</OfProposal>;
+}
+
+export function ConflictsPage() {
+  return <OfProposal>{(proposal) => <ConflictsView proposal={proposal()} />}</OfProposal>;
+}
+
+function OfProposal(props: { children: (proposal: Accessor<Proposal>) => JSX.Element }) {
+  const session = useItem();
+  return (
+    <Show when={asProposal(session.item)} fallback={<p class="muted">Only proposals have this.</p>}>
+      {(proposal) => props.children(proposal)}
+    </Show>
   );
 }
 

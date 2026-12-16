@@ -97,6 +97,11 @@ function OpenPanel(props: OpenPanelProps) {
           <li>{formatCount(unresolved(), "unresolved comment")}</li>
         </Show>
       </ul>
+      <Show when={props.proposal.mergeability.status === "conflicting"}>
+        <p>
+          <a href={`/${props.proposal.id}/conflicts`}>Resolve conflicts</a>
+        </p>
+      </Show>
       <ErrorText message={judgement.error()} />
       <div class="panel-buttons">
         <Button

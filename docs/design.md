@@ -95,7 +95,7 @@ ref からたどれる commit は git が消さない。ブランチの削除や
 
 proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル名付き）、`unknown`（ブランチがない）のどれかを出す。一覧は `conflicting` の proposal に印を付ける。コンフリクトがあっても approve はできる。
 
-`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でその箇所を変えた commit も出し、その画面にリンクする。`lh show 13` も、ファイル名と行番号を出す。
+`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でそのファイルを変えた commit も出し、その画面にリンクする。`lh show 13` も、ファイル名と行番号を出す。
 
 どちらかを取り込むだけでは直らないもの（両方の変更に合わせて別の箇所も直す場合など）は、この表示を見て、ブランチに解消用の commit を足す。commit すると自動で調べ直し、`mergeable` になれば表示が消える。解消のしかたは問わない。普通の commit でも、次の 2 つの方法で作る merge commit でもよい。
 
@@ -527,7 +527,7 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `{ "state": "closed" }`。`blocked` には `reason` が要る |
-| `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ |
+| `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す。`"commit": "d4e5f6…", "position": { "path": "login.ts", "line": 12 }` |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
@@ -537,17 +537,20 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `GET /api/attachments/5/preview` | `{ "sourceHtml": "…", "bodyHtml": null }`。コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
 | `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
-| `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff |
+| `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff。省くと、`from` はベースブランチとの merge-base、`to` は先頭 commit |
 | `POST /api/proposals/13/verdicts` | `{ "verdict": "approved", "commit": "d4e5f6…" }` |
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
-| `POST /api/proposals/13/conflicts/resolution` | 2 つの commit と、ファイルごとの解決後の内容か削除。merge commit を作る |
+| `POST /api/proposals/13/conflicts/preview` | `resolution` と同じ内容を送る。`{ "files": […] }` で、解決後のファイルとブランチの先頭との diff を返す。何も変えない |
+| `POST /api/proposals/13/conflicts/resolution` | `{ "headCommit": "d4e5f6…", "baseCommit": "c0ffee…", "files": […] }`。merge commit を作る |
 | `POST /api/proposals/13/merge` | `{ "commit": "d4e5f6…", "squash": false, "keepOpen": false, "deleteBranch": true }`。応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null` |
-| `GET /api/commits?ref=&page=&perPage=` | ブランチの commit。ベースブランチにないものと、あるものを分ける |
-| `GET /api/commits/d4e5f6` | commit のメッセージと解析済みの diff |
-| `GET /api/tree?ref=&path=` | ファイル一覧 |
-| `GET /api/blob?ref=&path=` | ファイルの中身 |
+| `GET /api/commits?ref=&page=&perPage=` | ブランチの commit を新しい順に返す。`ownCommits` はベースブランチにないものすべて、`sharedCommits` はあるものの 1 ページ分 |
+| `GET /api/commits/d4e5f6` | commit のメッセージと、最初の親からの解析済みの diff |
+| `GET /api/tree?at=` | ファイル一覧。`at` は `<ブランチか commit>/<パス>` |
+| `GET /api/blob?at=` | ファイルの中身。ハイライト済みの HTML を 1 行ずつ返す |
 
-判定、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
+`at` は、実在するブランチ名か commit で始まる部分と、残りのパスに分ける。git では `a` と `a/b` の 2 つのブランチを同時に作れないので、分け方は 1 つに決まる。応答の `ref` と `path` に、分けた結果を入れる。
+
+判定、行コメント、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
 
 一覧の応答:
 
@@ -659,6 +662,60 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
 }
 ```
 
+解析済みの diff のファイル:
+
+```json
+{
+  "path": "src/settings.ts",
+  "oldPath": "src/config.ts",
+  "change": "renamed",
+  "isBinary": false,
+  "addedCount": 1,
+  "removedCount": 1,
+  "hunks": [
+    {
+      "lines": [
+        { "kind": "context", "oldNumber": 6, "newNumber": 6, "html": "" },
+        { "kind": "removed", "oldNumber": 7, "newNumber": null, "html": "…" },
+        { "kind": "added", "oldNumber": null, "newNumber": 7, "html": "…" }
+      ]
+    }
+  ]
+}
+```
+
+- `change` は `added`、`modified`、`deleted`、`renamed`。`oldPath` は `renamed` のときだけ。
+- `html` は、トークンを `<span class="hl-keyword">` のように囲む。種類は `keyword`、`string`、`number`、`comment`。
+
+コンフリクトの応答:
+
+```json
+{
+  "headCommit": "d4e5f6…",
+  "baseCommit": "c0ffee…",
+  "files": [
+    {
+      "path": "src/session.ts",
+      "kind": "text",
+      "segments": [
+        { "kind": "merged", "text": "const COOKIE = 1;\n" },
+        { "kind": "conflict", "line": 2, "branch": "const DAYS = 14;\n", "base": "const DAYS = 30;\n", "origin": "const DAYS = 7;\n" }
+      ],
+      "deletedBy": null,
+      "branchCommits": [{ "hash": "d4e5f6…", "subject": "Add login API", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }],
+      "baseCommits": []
+    }
+  ]
+}
+```
+
+- `kind` は `text`、`deletion`（片方が変更、片方が削除）、`binary`、`unsupported`（画面では解決できないもの）。
+- `segments` は `text` のときだけで、つなげるとファイル全体になる。`line` はブランチ側の行番号。
+- `deletedBy` は `deletion` のときだけで、`branch` か `base`。
+- `branchCommits` と `baseCommits` は、分岐してからそのファイルを変えた commit。
+
+解決は、ファイルごとに `{ "path": "…", "content": "…" }` か、どちらかの側をそのまま使う `{ "path": "…", "side": "base" }` を送る。削除した側を選ぶと、ファイルを削除する。足りないファイルがあれば 409 `merge_conflict` を返す。
+
 item を削除すると、`body` と `bodyHtml` が `null` になる。`title` は残る。
 
 Markdown とリンク、シンタックスハイライト、diff の解析は Zig で行い、`bodyHtml` と解析済みの diff を返す。`bodyHtml` は生の HTML をエスケープしてある。時系列の並べ替えは画面の関数で行う。
@@ -672,12 +729,12 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/` | 進行中の issue と proposal |
 | `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/13` | item。`/13#2` はコメント 2 |
-| `/13/files` | proposal の diff |
+| `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
 | `/13/commits` | proposal の commit 履歴 |
 | `/commits/<branch>` | ブランチの commit 履歴。ベースブランチにないものを先に分けて出す。ブランチ名のリンク先 |
 | `/commit/<hash>` | commit のメッセージと、展開した diff |
-| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル |
+| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目 |
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
@@ -685,8 +742,10 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 - コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
 - resolve 済みのスレッドは折りたたみ、番号と本文の先頭を出す。移動先になると開く。
-- proposal のページは Conversation、Commits、Files のタブを持つ。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
+- proposal のページは Conversation、Commits、Files のタブを持つ。コンフリクトがあれば Conflicts も出す。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
+- Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。diff の下でも判定とマージができる。
+- 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。
 
 ### ビルド

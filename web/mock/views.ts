@@ -1,5 +1,6 @@
 import type {
   Comment,
+  CommentPosition,
   IssueState,
   IssueSummary,
   Item,
@@ -10,7 +11,12 @@ import type {
 } from "../src/api/types.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
 import type { CommentRecord, ItemRecord } from "./data.ts";
+import { highlight } from "./highlight.ts";
 import { renderMarkdown } from "./markdown.ts";
+import type { Repository } from "./repository.ts";
+import { splitLines } from "./textDiff.ts";
+
+const EXCERPT_LINES = 3;
 
 export function viewSummary(
   item: ItemRecord,
@@ -47,6 +53,7 @@ export function viewSummary(
 export function viewItem(
   item: ItemRecord,
   all: readonly ItemRecord[],
+  repository: Repository,
   requireResolved: boolean,
 ): Item {
   const refs = (isIncluded: (other: ItemRecord) => boolean): ItemRef[] =>
@@ -59,7 +66,7 @@ export function viewItem(
     body: item.isDeleted ? null : item.body,
     bodyHtml: item.isDeleted ? null : renderMarkdown(item.body),
     reactions: viewReactions(item, null),
-    comments: item.comments.map((comment) => viewComment(item, comment)),
+    comments: item.comments.map((comment) => viewComment(item, comment, repository)),
     events: item.events,
     attachments: item.attachments.map(({ id, name, mediaType, size, author }) => ({
       id,
@@ -108,10 +115,34 @@ export function headCommit(item: ItemRecord): string | null {
   return item.commits.at(-1)?.hash ?? null;
 }
 
-function viewComment(item: ItemRecord, comment: CommentRecord): Comment {
+function viewComment(item: ItemRecord, comment: CommentRecord, repository: Repository): Comment {
   const reactions = viewReactions(item, comment.number);
-  if (comment.isDeleted) return { ...comment, reactions, body: null, bodyHtml: null };
-  return { ...comment, reactions, bodyHtml: renderMarkdown(comment.body) };
+  const position = viewPosition(item, comment, repository);
+  if (comment.isDeleted) return { ...comment, position, reactions, body: null, bodyHtml: null };
+  return { ...comment, position, reactions, bodyHtml: renderMarkdown(comment.body) };
+}
+
+function viewPosition(
+  item: ItemRecord,
+  { commit, position }: CommentRecord,
+  repository: Repository,
+): CommentPosition | null {
+  const made = repository.find(commit ?? "");
+  const head = repository.find(headCommit(item) ?? "");
+  if (!position || !made || !head) return null;
+  const { path, line } = position;
+  const current = repository.followLine(made, head, position);
+  const first = Math.max(0, line - EXCERPT_LINES);
+  return {
+    path,
+    line,
+    currentPath: current?.path ?? null,
+    currentLine: current?.line ?? null,
+    isOutdated: current === null,
+    excerpt: splitLines(made.files.get(path) ?? "")
+      .slice(first, line)
+      .map((text, i) => ({ number: first + i + 1, html: highlight(text) })),
+  };
 }
 
 function viewReactions(item: ItemRecord, comment: number | null): Reaction[] {
