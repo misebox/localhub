@@ -9,6 +9,7 @@ import type {
   ProposalDiff,
   Tree,
 } from "../src/api/types.ts";
+import { findAgentRequest } from "../src/item/agentRequest.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
 import {
   createItems,
@@ -417,6 +418,24 @@ export function createMockApi({ requireResolved = false } = {}): (
     return changed(item);
   }
 
+  function askAgent(item: ItemRecord, body: Body): Response {
+    checkNotDeleted(item);
+    if (findAgentRequest(item)?.seen === null) {
+      throw new RequestError(409, "invalid_state", `A request for #${item.id} is waiting`);
+    }
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    item.events.push(newEvent("asked", now(), { detail: note === "" ? null : note }));
+    return changed(item);
+  }
+
+  function cancelAsk(item: ItemRecord): Response {
+    if (findAgentRequest(item)?.seen !== null) {
+      throw new RequestError(409, "invalid_state", `No request for #${item.id} is waiting`);
+    }
+    item.events.push(newEvent("ask_cancelled", now()));
+    return changed(item);
+  }
+
   async function attach(item: ItemRecord, url: URL, request: Request): Promise<Response> {
     checkNotDeleted(item);
     const content = new Uint8Array(await request.arrayBuffer());
@@ -526,6 +545,10 @@ export function createMockApi({ requireResolved = false } = {}): (
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
+      case "POST ask":
+        return askAgent(item, await readBody());
+      case "DELETE ask":
+        return cancelAsk(item);
       case "PUT reactions :number":
       case "DELETE reactions :number":
         return react(item, null, number, request.method === "PUT");

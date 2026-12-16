@@ -104,7 +104,10 @@ export type ItemEventKind =
   | "merged"
   | "branch_started"
   | "branch_deleted"
-  | "deleted";
+  | "deleted"
+  | "asked"
+  | "ask_cancelled"
+  | "seen";
 
 export interface ItemEvent {
   id: number;
@@ -114,7 +117,7 @@ export interface ItemEvent {
   /** The newest commit of the proposal at that time. */
   commit: string | null;
   /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`,
-   * the state before for `closed`. */
+   * the state before for `closed`, the note for `asked`. */
   detail: string | null;
   author: Author;
   createdAt: string;

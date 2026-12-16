@@ -168,6 +168,39 @@ issue と proposal の本文、コメント、返信に付けられる。短い�
 - 判定、resolve、未解決の数、Last updated は変えない。
 - 削除したものには付けられない。
 
+## AI への確認の依頼
+
+issue と proposal を AI に見てもらう。`Ask agent` を押すと依頼になる。一言添えられる。
+
+- 編集しただけでは依頼にならない。
+- 1 つの item で待てる依頼は 1 つ。AI が見るまでは取り消せる。
+- 依頼、取り消し、AI が見たことは、イベントに残す。どれも Last updated を変えない。
+- 画面の見出しに、`waiting for agent`、AI が見たら `Seen by claude-code` と時刻を出す。AI がその後にコメントすると消す。
+
+### AI が見る
+
+AI が `lh show 13` を実行すると、待っている依頼を見たことになる。どの AI が見てもよい。人が実行しても変わらない。
+
+`lh show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。
+
+- 依頼した人と、添えた一言
+- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、判定、状態の変更、新しい commit
+
+### AI への届け方
+
+| AI の状態 | 届け方 |
+|---|---|
+| その item を扱っていて作業中 | `PostToolUse` の hook。次のツールの実行後に知らせる |
+| 待機中で、`lh wait` を動かしている | `lh wait` が終了し、AI が動き出す |
+| それ以外 | `UserPromptSubmit` の hook。次に話しかけたときに知らせる |
+
+- hook は `lh ask-watch` を実行し、`additionalContext` で番号、一言、`lh show 13` を実行することを伝える。
+- セッションが `lh` で扱った item の番号を、`.localhub/tmp/ask-sessions/<session_id>` に記録する。作業中に知らせるのは、この中にある item の依頼だけにする。
+- 同じ依頼は、1 つのセッションに 1 回だけ知らせる。
+- hook のエラーは無視し、Claude Code を止めない。
+- `lh wait 13...` は、どれかの item に依頼が来るまで待ち、番号と一言を出して終了する。すでに待っている依頼があればすぐ終了する。番号を省くと、すべての item を対象にする。
+- `CLAUDE.local.md` の `## localhub` に、人の確認を待つときは `lh wait 13` をバックグラウンドで実行し、依頼に答えたら実行し直すことを書く。
+
 ## 書いた人
 
 アカウントは持たず、種類（`human` / `agent`）と名前だけを記録する。
@@ -253,6 +286,9 @@ lh unresolve 13.2...
 lh react 13 <name> [--remove]
 lh react 13.2 <name> [--remove]
 lh attach 13 <file>... [--original]
+lh ask 13 [<note>]
+lh ask 13 --cancel
+lh wait [13...]
 lh close 13
 lh reopen 13
 ```
@@ -433,7 +469,8 @@ CREATE TABLE events (
   kind TEXT NOT NULL CHECK (kind IN (
     'approved', 'changes_requested', 'resolved', 'unresolved',
     'blocked', 'unblocked', 'closed', 'reopened', 'readied', 'drafted',
-    'merged', 'branch_started', 'branch_deleted', 'deleted'
+    'merged', 'branch_started', 'branch_deleted', 'deleted',
+    'asked', 'ask_cancelled', 'seen'
   )),
   comment_id INTEGER REFERENCES comments (id) ON DELETE CASCADE,
   commit_hash TEXT,
@@ -481,7 +518,7 @@ CREATE TABLE legacy_reviews (
 CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 ```
 
-- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit とリアクションでは変わらない。
+- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
@@ -533,6 +570,8 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
 | `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。自分の前のリアクションと入れ替わる |
 | `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分のリアクションを外す |
+| `POST /api/items/13/ask` | `{ "note": "…" }`。`note` は空でもよい。待っている依頼があれば 409 `invalid_state` |
+| `DELETE /api/items/13/ask` | 待っている依頼を取り消す |
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
 | `GET /api/attachments/5/preview` | `{ "sourceHtml": "…", "bodyHtml": null }`。コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
@@ -648,7 +687,7 @@ proposal の応答:
 - `approveBlockers` は approve を止めている理由のエラーコード。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
-イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態。
+イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言。
 
 issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。
 

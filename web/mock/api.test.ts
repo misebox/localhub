@@ -215,3 +215,16 @@ test("settled conflicts make a merge commit that needs a new verdict", async () 
   const again = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
   expect(again.body.error.code).toBe("stale_commit");
 });
+
+test("one request to an agent waits at a time, and it can be cancelled", async () => {
+  const handle = createMockApi();
+  const before: Item = (await send(handle, "GET", "items/117")).body;
+  const ask = () => send(handle, "POST", "items/117/ask", { note: " Is it clear? " });
+  const asked: Item = (await ask()).body;
+  expect(asked.events.at(-1)).toMatchObject({ kind: "asked", detail: "Is it clear?" });
+  expect(asked.updatedAt).toBe(before.updatedAt);
+  expect((await ask()).status).toBe(409);
+  expect((await send(handle, "DELETE", "items/117/ask")).status).toBe(200);
+  expect((await send(handle, "DELETE", "items/117/ask")).status).toBe(409);
+  expect((await ask()).status).toBe(200);
+});

@@ -261,6 +261,10 @@ export function createItems(): ItemRecord[] {
     issue(112, "ログイン画面の入力チェックを直す", {
       body: "空のメールアドレスで送信できてしまう。",
       dependsOn: [111],
+      events: [
+        newEvent("asked", minutesAfterStart(112 * 600 + 10), { detail: "この直し方でいいか見て" }),
+        newEvent("seen", minutesAfterStart(112 * 600 + 11), { author: AGENT }),
+      ],
     }),
     proposal(113, "Add the login form", {
       body: "Adds the form of #111.",
@@ -316,6 +320,11 @@ export function createItems(): ItemRecord[] {
       state: "draft",
       mergeability: "unknown",
       comments: comments(116, [{ body: "Cookies?" }, { body: "A table?" }, { body: "Redis?" }]),
+      events: [
+        newEvent("asked", minutesAfterStart(116 * 600 + 40), {
+          detail: "Compare the three stores",
+        }),
+      ],
     }),
     issue(117, "Escape <script> & friends in titles", {
       body: "<script>console.log('raw HTML must not run')</script>",

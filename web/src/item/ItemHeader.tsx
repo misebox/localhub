@@ -5,6 +5,7 @@ import { PageTitle } from "../components/PageTitle.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
 import { Button, TextField } from "../ui";
+import { AgentRequestLine, AskAgentButton } from "./AskAgent.tsx";
 import { Composer } from "./Composer.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { HistoryButton } from "./HistoryButton.tsx";
@@ -61,9 +62,11 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
                     Delete
                   </Button>
                 </Show>
+                <AskAgentButton />
                 {props.actions}
               </span>
             </div>
+            <AgentRequestLine />
           </header>
           <ConfirmDialog
             open={isDeleting()}

@@ -21,6 +21,9 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   branch_started: "started",
   branch_deleted: "deleted",
   deleted: "deleted it",
+  asked: "asked an agent to look at it",
+  ask_cancelled: "cancelled the request",
+  seen: "saw the request",
 };
 
 export function EventLine(props: { event: ItemEvent }) {
@@ -47,6 +50,9 @@ function Detail(props: { event: ItemEvent }) {
       </Show>
       <Show when={props.event.comment}>{(comment) => <CommentLink comment={comment()} />}</Show>
       <Show when={props.event.kind === "blocked"}>{props.event.detail}</Show>
+      <Show when={props.event.kind === "asked" && props.event.detail}>
+        {(note) => <span class="agent-request-note">{note()}</span>}
+      </Show>
     </>
   );
 }
