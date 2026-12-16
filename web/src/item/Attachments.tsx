@@ -28,12 +28,15 @@ export function Attachments() {
     <section class="attachments">
       <div class="section-bar">
         <h2>Attachments</h2>
+        <Show when={item.attachments.length === 0}>
+          <span class="muted">None</span>
+        </Show>
         <Show when={!item.isDeleted}>
           <FileButton isBusy={upload.isBusy()} onPick={addFiles} />
         </Show>
       </div>
       <ErrorText message={upload.error()} />
-      <Show when={item.attachments.length > 0} fallback={<p class="muted">No attachments</p>}>
+      <Show when={item.attachments.length > 0}>
         <ul>
           <For each={item.attachments}>{(attachment) => <AttachmentRow file={attachment} />}</For>
         </ul>

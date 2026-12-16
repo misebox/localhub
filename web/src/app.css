@@ -541,14 +541,14 @@ tbody a:not(.row-link) {
 .section-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
   margin-top: 32px;
 }
 .section-bar h2 {
   margin: 0;
 }
-.attachments > p {
-  margin: 8px 0 0;
+.section-bar > :last-child:not(h2, .muted) {
+  margin-left: auto;
 }
 .attachments > ul {
   margin: 8px 0 0;
@@ -941,6 +941,11 @@ tbody a:not(.row-link) {
 .code-table tr:hover .line-number button::before,
 .code-table .line-number button:focus-visible::before {
   opacity: 1;
+}
+@media (hover: none) {
+  .code-table .line-number button::before {
+    opacity: 0.35;
+  }
 }
 .line-notes > td {
   padding: 12px 14px 12px;
