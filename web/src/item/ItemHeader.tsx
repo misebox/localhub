@@ -9,6 +9,7 @@ import { Composer } from "./Composer.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { HistoryButton } from "./HistoryButton.tsx";
 import { useItem } from "./ItemContext.ts";
+import { ReactionBar } from "./ReactionBar.tsx";
 
 interface EditedText {
   title: string;
@@ -76,6 +77,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
               <div class="prose" innerHTML={item.bodyHtml ?? ""} />
             </Show>
           </Show>
+          <ReactionBar reactions={item.reactions} path="" />
           <ConfirmDialog
             open={isDeleting()}
             title={`Delete #${item.id}?`}

@@ -33,7 +33,31 @@ export function ThreadView(props: ThreadViewProps) {
     if (isDone && resolved) props.onResolved();
   }
 
+  const lastComment = () => props.thread.replies.at(-1) ?? props.thread.root;
+
   let section: HTMLElement | undefined;
+
+  /** Stands on the last comment only, as a thread has one place to reply. */
+  function ReplyButton(own: { comment: number }) {
+    return (
+      <Show
+        when={
+          own.comment === lastComment().number && replyDraft() === null && !session.item.isDeleted
+        }
+      >
+        <Button
+          size="sm"
+          variant="ghost"
+          class="push-end"
+          // Keeps the selection until the click reads it.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setReplyDraft(section ? quoteText(selectedText(section)) : "")}
+        >
+          Reply
+        </Button>
+      </Show>
+    );
+  }
 
   return (
     <section
@@ -71,6 +95,7 @@ export function ThreadView(props: ThreadViewProps) {
         <CommentCard
           comment={props.thread.root}
           isTarget={props.target === props.thread.root.number}
+          reply={<ReplyButton comment={props.thread.root.number} />}
           actions={
             <Show when={!session.item.isDeleted}>
               <Show when={isUnresolved(props.thread)}>
@@ -99,40 +124,29 @@ export function ThreadView(props: ThreadViewProps) {
           <div class="replies">
             <For each={props.thread.replies} keyed={(reply) => reply.number}>
               {(reply) => (
-                <CommentCard comment={reply()} isTarget={props.target === reply().number} />
+                <CommentCard
+                  comment={reply()}
+                  isTarget={props.target === reply().number}
+                  reply={<ReplyButton comment={reply().number} />}
+                />
               )}
             </For>
           </div>
         </Show>
-        <Show when={!session.item.isDeleted}>
-          <Show
-            when={replyDraft() !== null}
-            fallback={
-              <Button
-                size="sm"
-                variant="ghost"
-                // Keeps the selection until the click reads it.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setReplyDraft(section ? quoteText(selectedText(section)) : "")}
-              >
-                Reply
-              </Button>
-            }
-          >
-            <Composer
-              label="Reply"
-              submitLabel="Reply"
-              text={replyDraft() ?? ""}
-              rows={3}
-              autofocus
-              onSubmit={async (body) => {
-                const parent = props.thread.root.number;
-                await session.send("POST", "/comments", { body, parent });
-                setReplyDraft(null);
-              }}
-              onCancel={() => setReplyDraft(null)}
-            />
-          </Show>
+        <Show when={!session.item.isDeleted && replyDraft() !== null}>
+          <Composer
+            label="Reply"
+            submitLabel="Reply"
+            text={replyDraft() ?? ""}
+            rows={3}
+            autofocus
+            onSubmit={async (body) => {
+              const parent = props.thread.root.number;
+              await session.send("POST", "/comments", { body, parent });
+              setReplyDraft(null);
+            }}
+            onCancel={() => setReplyDraft(null)}
+          />
         </Show>
       </Show>
     </section>

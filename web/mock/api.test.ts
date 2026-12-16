@@ -114,3 +114,21 @@ test("a draft without a branch cannot be opened", async () => {
   const { body } = await send(createMockApi(), "PUT", "items/116/state", { state: "open" });
   expect(body.error.code).toBe("invalid_state");
 });
+
+test("a reaction counts once, replaces its opposite and keeps the last update", async () => {
+  const handle = createMockApi();
+  const before: Item = (await send(handle, "GET", "items/111")).body;
+  await send(handle, "PUT", "items/111/comments/1/reactions/not_sure");
+  await send(handle, "PUT", "items/111/comments/1/reactions/done");
+  await send(handle, "PUT", "items/111/comments/1/reactions/ok");
+  const { body } = await send(handle, "PUT", "items/111/comments/1/reactions/ok");
+  const after = body as Item;
+  const own = after.comments[0]?.reactions.filter((r) => r.authors.some((a) => a.name === "user"));
+  expect(own?.map((r) => [r.kind, r.authors.length])).toEqual([
+    ["ok", 1],
+    ["done", 1],
+  ]);
+  expect(after.updatedAt).toBe(before.updatedAt);
+  const removed: Item = (await send(handle, "DELETE", "items/111/comments/1/reactions/ok")).body;
+  expect(removed.comments[0]?.reactions.map((r) => r.kind)).toEqual(["explain", "done"]);
+});

@@ -10,6 +10,7 @@ import type {
   ItemKind,
   Mergeability,
   ProposalState,
+  ReactionKind,
   Revision,
   Verdict,
 } from "../src/api/types.ts";
@@ -17,7 +18,13 @@ import type {
 export const USER: Author = { kind: "human", name: "user" };
 export const AGENT: Author = { kind: "agent", name: "claude-code" };
 
-export type CommentRecord = Omit<Comment, "bodyHtml" | "body"> & { body: string };
+export type CommentRecord = Omit<Comment, "bodyHtml" | "body" | "reactions"> & { body: string };
+export interface ReactionRecord {
+  /** Null for the item itself. */
+  comment: number | null;
+  kind: ReactionKind;
+  author: Author;
+}
 export type RevisionRecord = Revision & { comment: number | null };
 export type AttachmentRecord = Omit<Attachment, "url"> & { content: Uint8Array<ArrayBuffer> };
 
@@ -34,6 +41,7 @@ export interface ItemRecord {
   events: ItemEvent[];
   attachments: AttachmentRecord[];
   revisions: RevisionRecord[];
+  reactions: ReactionRecord[];
   createdAt: string;
   updatedAt: string;
   blockedReason: string | null;
@@ -62,6 +70,7 @@ const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRe
   events: [],
   attachments: [],
   revisions: [],
+  reactions: [],
   createdAt: minutesAfterStart(id * 600),
   updatedAt: minutesAfterStart(id * 600 + 90),
   blockedReason: null,
@@ -216,6 +225,12 @@ export function createItems(): ItemRecord[] {
   return [
     ...finishedItems(),
     issue(111, "Add a login page", {
+      reactions: [
+        { comment: null, kind: "ok", author: AGENT },
+        { comment: 1, kind: "explain", author: AGENT },
+        { comment: 2, kind: "ok", author: USER },
+        { comment: 4, kind: "done", author: AGENT },
+      ],
       body: LOGIN_PAGE_BODY,
       branches: ["feature/issue-111-login", "feature/issue-111-login-api"],
       comments: comments(111, [

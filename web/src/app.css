@@ -447,6 +447,88 @@ tbody a:not(.row-link) {
   overflow-wrap: anywhere;
 }
 
+/* Reactions */
+.comment > footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.reaction-bar {
+  flex: 1;
+  min-width: 0;
+}
+.prose + .reaction-bar,
+.muted + .reaction-bar {
+  margin-top: 12px;
+}
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.reaction-icon {
+  display: inline-flex;
+  margin-left: -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.reaction-icon:hover,
+.reaction-icon[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+.reaction-choices {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.reaction {
+  position: relative;
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--ink);
+  font: 13px/1.6 var(--ui);
+  cursor: pointer;
+}
+.reaction-choices > .reaction {
+  border-color: transparent;
+  background: none;
+}
+.reaction-choices > .reaction:hover {
+  background: var(--soft);
+}
+.reaction:disabled {
+  cursor: default;
+}
+.reactions .reaction[aria-pressed="true"] {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, var(--page));
+}
+.reaction:hover::after,
+.reaction:focus-visible::after {
+  content: attr(data-label);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--page);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Attachments */
 .section-bar {
   display: flex;
@@ -629,12 +711,15 @@ tbody a:not(.row-link) {
   font-variant-numeric: tabular-nums;
 }
 .replies {
-  margin: 12px 0 8px;
+  margin: 12px 0 0;
 }
 .replies .comment {
   position: relative;
-  padding: 8px 8px 12px 36px;
+  padding: 8px 0 12px 36px;
   border-top: 1px solid var(--rule);
+}
+.replies .comment:last-child {
+  padding-bottom: 8px;
 }
 /* The elbow from the comment above to the reply's author. */
 .replies .comment::before {

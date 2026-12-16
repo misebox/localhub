@@ -150,6 +150,25 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 - resolve はスレッドの先頭のコメントに付く。issue のコメントも resolve できる。
 - AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
 
+### リアクション
+
+issue と proposal の本文、コメント、返信に付けられる。短い返信の代わりに使う。
+
+| 表示 | CLI の名前 | 伝わること |
+|---|---|---|
+| 👍 Sounds good | `ok` | 賛成。それでいい |
+| 🤔 Not sure | `not-sure` | 悩んでいる。まだ決めきれない |
+| ❓ Please explain | `explain` | 意味が分からない。説明してほしい |
+| ❗ What?! | `what` | 驚いた。思っていたのと違う |
+| ✅ Done | `done` | やった。確認してほしい |
+
+- 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、もう一度選ぶと外れる。
+- 付いたものは、絵文字と付けた人の名前を並べて表示する。文字はホバーしたときに出す。
+- 同じ人が同じものに付けられるのは、1 種類につき 1 つ。付けた人だけが外せる。
+- `ok` と `not-sure` は、片方を付けるともう片方が外れる。ほかは同時に付けられる。
+- 判定、resolve、未解決の数、Last updated は変えない。
+- 削除したものには付けられない。
+
 ## 書いた人
 
 アカウントは持たず、種類（`human` / `agent`）と名前だけを記録する。
@@ -232,6 +251,8 @@ lh history 13
 lh history 13.2
 lh resolve 13.2... [--note <text>]
 lh unresolve 13.2...
+lh react 13 <name> [--remove]
+lh react 13.2 <name> [--remove]
 lh attach 13 <file>... [--original]
 lh close 13
 lh reopen 13
@@ -296,6 +317,8 @@ erDiagram
     items ||--o{ revisions : ""
     comments ||--o{ revisions : ""
     comments ||--o{ comments : "reply"
+    items ||--o{ reactions : ""
+    comments ||--o{ reactions : ""
     comments ||--o{ events : ""
 ```
 
@@ -425,6 +448,19 @@ CREATE TABLE events (
 CREATE INDEX events_item_id ON events (item_id);
 CREATE INDEX events_comment_id ON events (comment_id);
 
+CREATE TABLE reactions (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  comment_id INTEGER REFERENCES comments (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('ok', 'not_sure', 'explain', 'what', 'done')),
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
+  author TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX reactions_item ON reactions (item_id, kind, author_kind, author) WHERE comment_id IS NULL;
+CREATE UNIQUE INDEX reactions_comment ON reactions (comment_id, kind, author_kind, author) WHERE comment_id IS NOT NULL;
+CREATE INDEX reactions_item_id ON reactions (item_id);
+
 CREATE TABLE attachments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
@@ -446,7 +482,8 @@ CREATE TABLE legacy_reviews (
 CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 ```
 
-- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit では変わらない。
+- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit とリアクションでは変わらない。
+- `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
 - `closed` のイベントの `detail` に、閉じる前の状態を入れる。`reopen` はこれを使う。
@@ -495,6 +532,8 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
+| `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。付いていても成功する |
+| `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分のリアクションを外す |
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
 | `GET /api/attachments/5/preview` | `{ "sourceHtml": "…", "bodyHtml": null }`。コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
@@ -571,6 +610,7 @@ proposal の応答:
   "commits": [
     { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
   ],
+  "reactions": [],
   "comments": [
     {
       "number": 1,
@@ -580,6 +620,7 @@ proposal の応答:
       "bodyHtml": "<p>No input check</p>",
       "commit": "a1b2c3…",
       "position": { "path": "login.ts", "line": 12, "currentPath": "login.ts", "currentLine": 14, "isOutdated": false, "excerpt": [{ "number": 12, "html": "const email = …" }] },
+      "reactions": [{ "kind": "done", "authors": [{ "kind": "human", "name": "user" }] }],
       "isResolved": false,
       "author": { "kind": "agent", "name": "claude-code" },
       "revision": 0,

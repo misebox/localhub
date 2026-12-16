@@ -66,7 +66,7 @@ export function createItemSession(id: Accessor<string>): ItemSession {
 /** What tells the entries of a list apart when it is read again. */
 function entryKey(entry: unknown): unknown {
   if (typeof entry !== "object" || entry === null) return entry;
-  for (const key of ["id", "number", "hash", "name"]) {
+  for (const key of ["id", "number", "hash", "name", "kind"]) {
     if (key in entry) return Object.entries(entry).find(([name]) => name === key)?.[1];
   }
   return undefined;

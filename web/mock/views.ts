@@ -6,7 +6,9 @@ import type {
   ItemRef,
   ProposalState,
   ProposalSummary,
+  Reaction,
 } from "../src/api/types.ts";
+import { REACTIONS } from "../src/item/reactions.ts";
 import type { CommentRecord, ItemRecord } from "./data.ts";
 import { renderMarkdown } from "./markdown.ts";
 
@@ -56,7 +58,8 @@ export function viewItem(
     title: item.title,
     body: item.isDeleted ? null : item.body,
     bodyHtml: item.isDeleted ? null : renderMarkdown(item.body),
-    comments: item.comments.map(viewComment),
+    reactions: viewReactions(item, null),
+    comments: item.comments.map((comment) => viewComment(item, comment)),
     events: item.events,
     attachments: item.attachments.map(({ id, name, mediaType, size, author }) => ({
       id,
@@ -105,9 +108,19 @@ export function headCommit(item: ItemRecord): string | null {
   return item.commits.at(-1)?.hash ?? null;
 }
 
-function viewComment(comment: CommentRecord): Comment {
-  if (comment.isDeleted) return { ...comment, body: null, bodyHtml: null };
-  return { ...comment, bodyHtml: renderMarkdown(comment.body) };
+function viewComment(item: ItemRecord, comment: CommentRecord): Comment {
+  const reactions = viewReactions(item, comment.number);
+  if (comment.isDeleted) return { ...comment, reactions, body: null, bodyHtml: null };
+  return { ...comment, reactions, bodyHtml: renderMarkdown(comment.body) };
+}
+
+function viewReactions(item: ItemRecord, comment: number | null): Reaction[] {
+  return REACTIONS.map(({ kind }) => ({
+    kind,
+    authors: item.reactions
+      .filter((reaction) => reaction.comment === comment && reaction.kind === kind)
+      .map((reaction) => reaction.author),
+  })).filter(({ authors }) => authors.length > 0);
 }
 
 export function isUnresolved(comment: CommentRecord): boolean {

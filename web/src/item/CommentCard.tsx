@@ -10,12 +10,15 @@ import { Composer } from "./Composer.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { HistoryButton } from "./HistoryButton.tsx";
 import { useItem } from "./ItemContext.ts";
+import { ReactionBar } from "./ReactionBar.tsx";
 
 interface CommentCardProps {
   comment: Comment;
   isTarget: boolean;
   /** Buttons after Edit and Delete. */
   actions?: JSX.Element;
+  /** The button at the right of the reactions. */
+  reply?: JSX.Element;
 }
 
 export function CommentCard(props: CommentCardProps) {
@@ -89,6 +92,12 @@ export function CommentCard(props: CommentCardProps) {
           />
         )}
       </Show>
+      <footer>
+        <Show when={!props.comment.isDeleted}>
+          <ReactionBar reactions={props.comment.reactions} path={path()} />
+        </Show>
+        {props.reply}
+      </footer>
       <ConfirmDialog
         open={isDeleting()}
         title="Delete the comment?"

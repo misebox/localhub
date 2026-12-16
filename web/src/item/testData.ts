@@ -12,6 +12,7 @@ export function testComment(number: number, rest: Partial<Comment> = {}): Commen
     bodyHtml: "<p>text</p>",
     commit: null,
     position: null,
+    reactions: [],
     isResolved: false,
     author,
     revision: 0,

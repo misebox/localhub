@@ -19,6 +19,7 @@ const proposal: Proposal = {
   verdict: "approved",
   approveBlockers: [],
   mergeability: { status: "mergeable", paths: [] },
+  reactions: [],
   comments: [testComment(1), testComment(2, { isResolved: true })],
   events: [],
   attachments: [],

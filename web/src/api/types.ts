@@ -51,6 +51,13 @@ export interface ItemRef {
   state: IssueState | ProposalState;
 }
 
+export type ReactionKind = "ok" | "not_sure" | "explain" | "what" | "done";
+
+export interface Reaction {
+  kind: ReactionKind;
+  authors: Author[];
+}
+
 /** Where a line comment is. */
 export interface CommentPosition {
   path: string;
@@ -74,6 +81,7 @@ export interface Comment {
   /** The newest commit of the proposal when it was written. */
   commit: string | null;
   position: CommentPosition | null;
+  reactions: Reaction[];
   isResolved: boolean;
   author: Author;
   /** How many times it was edited. */
@@ -127,6 +135,7 @@ interface ItemBase {
   /** Null once deleted, like bodyHtml. */
   body: string | null;
   bodyHtml: string | null;
+  reactions: Reaction[];
   comments: Comment[];
   events: ItemEvent[];
   attachments: Attachment[];

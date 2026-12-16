@@ -1,4 +1,5 @@
-import type { Author, ItemEvent } from "../src/api/types.ts";
+import type { Author, ItemEvent, ReactionKind } from "../src/api/types.ts";
+import { REACTIONS } from "../src/item/reactions.ts";
 import {
   createItems,
   fakeHash,
@@ -27,6 +28,12 @@ class RequestError extends Error {
 
 type Body = Record<string, unknown>;
 
+/** What a new reaction takes the place of. */
+const REPLACED: Partial<Record<ReactionKind, ReactionKind[]>> = {
+  ok: ["not_sure"],
+  not_sure: ["ok"],
+};
+
 /** The API of docs/design.md over data in memory. */
 export function createMockApi({ requireResolved = false } = {}): (
   request: Request,
@@ -51,6 +58,10 @@ export function createMockApi({ requireResolved = false } = {}): (
 
   const saved = (item: ItemRecord, more: object = {}): Response => {
     item.updatedAt = now();
+    return changed(item, more);
+  };
+
+  const changed = (item: ItemRecord, more: object = {}): Response => {
     revision++;
     return Response.json({ ...viewItem(item, items, requireResolved), ...more });
   };
@@ -225,6 +236,25 @@ export function createMockApi({ requireResolved = false } = {}): (
     return saved(item);
   }
 
+  function react(
+    item: ItemRecord,
+    comment: CommentRecord | null,
+    name: string | undefined,
+    isOn: boolean,
+  ): Response {
+    checkNotDeleted(item);
+    if (comment?.isDeleted) throw new RequestError(409, "invalid_state", "It is deleted");
+    const kind = REACTIONS.find((reaction) => reaction.kind === name)?.kind;
+    if (!kind) throw new RequestError(400, "invalid_request", `There is no reaction ${name}`);
+    const target = comment?.number ?? null;
+    const removed = [kind, ...(isOn ? (REPLACED[kind] ?? []) : [])];
+    item.reactions = item.reactions.filter(
+      (r) => r.comment !== target || !isUser(r.author) || !removed.includes(r.kind),
+    );
+    if (isOn) item.reactions.push({ comment: target, kind, author: USER });
+    return changed(item);
+  }
+
   async function attach(item: ItemRecord, url: URL, request: Request): Promise<Response> {
     checkNotDeleted(item);
     const content = new Uint8Array(await request.arrayBuffer());
@@ -274,7 +304,7 @@ export function createMockApi({ requireResolved = false } = {}): (
 
   async function route(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const [root, resource, id, part, number, action] = url.pathname.split("/").slice(1);
+    const [root, resource, id, part, number, action, detail] = url.pathname.split("/").slice(1);
     if (root === "files" && request.method === "GET") return sendFile(Number(resource), url);
 
     switch (`${request.method} ${resource}`) {
@@ -307,7 +337,9 @@ export function createMockApi({ requireResolved = false } = {}): (
     const item = findItem(Number(id));
     if (request.method === "POST" && part === "attachments") return attach(item, url, request);
     const readBody = async () => (await request.json()) as Body;
-    const name = [request.method, part, number && ":number", action].filter(Boolean).join(" ");
+    const name = [request.method, part, number && ":number", action, detail && ":kind"]
+      .filter(Boolean)
+      .join(" ");
     switch (name) {
       case "GET":
         return Response.json(viewItem(item, items, requireResolved));
@@ -317,6 +349,12 @@ export function createMockApi({ requireResolved = false } = {}): (
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
+      case "PUT reactions :number":
+      case "DELETE reactions :number":
+        return react(item, null, number, request.method === "PUT");
+      case "PUT comments :number reactions :kind":
+      case "DELETE comments :number reactions :kind":
+        return react(item, findComment(item, Number(number)), detail, request.method === "PUT");
       case "GET revisions":
         return Response.json({ revisions: listRevisions(item, url.searchParams.get("comment")) });
       case "POST comments":
@@ -400,9 +438,13 @@ function checkNotDeleted(item: ItemRecord): void {
 }
 
 function checkAuthor(author: Author): void {
-  if (author.kind !== USER.kind || author.name !== USER.name) {
+  if (!isUser(author)) {
     throw new RequestError(403, "not_author", `Only ${author.name} can change it`);
   }
+}
+
+function isUser(author: Author): boolean {
+  return author.kind === USER.kind && author.name === USER.name;
 }
 
 function requireText(body: Body, key: string): string {
