@@ -20,6 +20,9 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 const schema = @embedFile("schema.sql");
 const schema_version = 1;
 const busy_timeout = "PRAGMA busy_timeout = 5000";
+/// Makes the database smaller when an attached file is deleted. Only a database
+/// without tables takes this setting.
+const auto_vacuum = "PRAGMA auto_vacuum = full";
 
 pub const Error = sqbyte.Error || error{
     /// A newer lh wrote the database.
@@ -54,6 +57,9 @@ pub const Author = struct {
         return a.kind == b.kind and std.mem.eql(u8, a.name, b.name);
     }
 };
+
+/// A value that is bytes, not text.
+pub const Blob = struct { bytes: []const u8 };
 
 /// Who makes a change, and when: UTC as "2026-01-31T09:15:00Z".
 pub const By = struct { author: Author, at: []const u8 };
@@ -112,6 +118,7 @@ pub const Db = struct {
     }
 
     fn create(db: *Db) Error!void {
+        try db.handle.exec(auto_vacuum);
         try db.begin();
         errdefer db.rollback();
         // Another process may have created it while this one waited.
@@ -167,6 +174,7 @@ pub const Db = struct {
 };
 
 fn toValue(arg: anytype) Value {
+    if (@TypeOf(arg) == Blob) return .{ .blob = arg.bytes };
     return switch (@typeInfo(@TypeOf(arg))) {
         .null => .null,
         .optional => if (arg) |some| toValue(some) else .null,
@@ -185,7 +193,7 @@ fn readRow(arena: Allocator, comptime T: type, statement: *const sqbyte.Statemen
 }
 
 fn readColumns(arena: Allocator, comptime T: type, statement: *const sqbyte.Statement, next_column: *usize) Error!T {
-    if (@typeInfo(T) == .@"struct") {
+    if (T != Blob and @typeInfo(T) == .@"struct") {
         var row: T = undefined;
         inline for (@typeInfo(T).@"struct".field_names) |name| {
             @field(row, name) = try readColumns(arena, @FieldType(T, name), statement, next_column);
@@ -197,11 +205,13 @@ fn readColumns(arena: Allocator, comptime T: type, statement: *const sqbyte.Stat
     return switch (T) {
         []const u8 => try arena.dupe(u8, read),
         ?[]const u8 => if (read) |text| try arena.dupe(u8, text) else null,
+        Blob => .{ .bytes = try arena.dupe(u8, read.bytes) },
         else => read,
     };
 }
 
 fn readValue(comptime T: type, value: Value) error{UnexpectedValue}!T {
+    if (T == Blob) return if (value == .blob) .{ .bytes = value.blob } else error.UnexpectedValue;
     switch (@typeInfo(T)) {
         .optional => |optional| return if (value == .null) null else try readValue(optional.child, value),
         .bool => return value == .int and value.int != 0,
@@ -279,6 +289,9 @@ test "a database is kept, a rolled back change is not, and a newer one is refuse
         defer db.close();
         const count = (try db.first(testing.allocator, Count, "SELECT count(*) FROM items", .{})).?;
         try testing.expectEqual(1, count.items);
+        const Mode = struct { auto_vacuum: u8 };
+        const full = 1;
+        try testing.expectEqual(full, (try db.first(testing.allocator, Mode, "PRAGMA auto_vacuum", .{})).?.auto_vacuum);
         try db.run("PRAGMA user_version = 2", .{});
     }
     try testing.expectError(error.NewerDatabase, Db.open(testing.allocator, path));

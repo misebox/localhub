@@ -1,5 +1,6 @@
 const std = @import("std");
 const db_mod = @import("../db.zig");
+const attachments = @import("attachments.zig");
 const items = @import("items.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
@@ -246,6 +247,47 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try testing.expectEqual(.merged, try f.stateOf(id));
     try testing.expectEqual(.open, try f.stateOf(needed));
     try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
+}
+
+test "attachments with the same content share it until the last is deleted" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+    const part_size = 1 << 20;
+    const content = try arena.alloc(u8, 2 * part_size + 3);
+    for (content, 0..) |*byte, i| byte.* = @truncate(i % 251);
+    const new: attachments.New = .{ .name = "a.bin", .media_type = "application/octet-stream", .content = content };
+    const first = try attachments.add(db, arena, id, new, user);
+    const second = try attachments.add(db, arena, id, new, agent);
+    const empty = try attachments.add(db, arena, id, .{ .name = "empty.txt", .media_type = "text/plain", .content = "" }, user);
+
+    const attachment = try attachments.get(db, arena, second);
+    try testing.expectEqual(content.len, attachment.size);
+    try testing.expectEqualSlices(u8, content, try attachments.read(db, arena, attachment));
+    for ([_]attachments.Range{
+        .{ .start = 2, .end = 4 },
+        .{ .start = part_size, .end = 2 * part_size },
+        .{ .start = part_size - 1, .end = part_size + 1 },
+        .{ .start = part_size - 1, .end = content.len },
+        .{ .start = content.len - 1, .end = content.len },
+    }) |range| {
+        var written: std.Io.Writer.Allocating = .init(arena);
+        try attachments.write(db, attachment, range, &written.writer);
+        try testing.expectEqualSlices(u8, content[@intCast(range.start)..@intCast(range.end)], written.written());
+    }
+    try testing.expectEqualStrings("", try attachments.read(db, arena, try attachments.get(db, arena, empty)));
+
+    const Counts = struct { files: u32, parts: u32 };
+    const count = "SELECT (SELECT count(*) FROM files), (SELECT count(*) FROM file_parts)";
+    try testing.expectEqual(Counts{ .files = 2, .parts = 3 }, try db.first(arena, Counts, count, .{}));
+    try testing.expectError(error.Constraint, db.run("DELETE FROM files", .{}));
+    try testing.expectError(error.NotAuthor, attachments.delete(db, arena, first, agent));
+    try attachments.delete(db, arena, first, user);
+    try testing.expectEqualSlices(u8, content, try attachments.read(db, arena, attachment));
+    try attachments.delete(db, arena, second, agent);
+    try testing.expectEqual(Counts{ .files = 1, .parts = 0 }, try db.first(arena, Counts, count, .{}));
 }
 
 test "an agent sees a request once, and then what others changed since" {

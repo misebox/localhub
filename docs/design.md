@@ -245,7 +245,8 @@ issue、proposal、コメントは、書いた人だけが編集と削除をで�
 
 ## 添付
 
-- 本体は `.localhub/files/<SHA-256>` に置く。同じ内容は 1 つだけ保存する。DB には名前、種類、サイズを入れる。
+- 本体は DB に入れる。1 MB ずつの blob に分けて `file_parts` に置き、動画のシークでは必要な部分だけを読む。
+- 同じ内容は 1 つだけ保存する。`attachments` は名前と種類を持ち、`files` を参照する。
 - 1 ファイル 100 MB まで。
 - 本文には `![画面](/files/5/login.webp)` の形で入る。
 - 添付を付けた人だけが削除できる。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
@@ -348,6 +349,7 @@ lh pr unlink 13 <issue>...
 - 外部キーを検査する（sqbyte の初期値）。
 - 書き込みは lh のロックを取り、`BEGIN IMMEDIATE` で 1 つのトランザクションにまとめる。git の操作を伴うときも、同じロックの中で行う。
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
+- `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
 - `config`、`memory/`、`hooks/` はファイルのまま。
@@ -360,6 +362,8 @@ erDiagram
     items ||--o{ comments : ""
     items ||--o{ events : ""
     items ||--o{ attachments : ""
+    files ||--|{ attachments : ""
+    files ||--o{ file_parts : ""
     issues ||--o{ issue_branches : ""
     issues ||--o{ issue_dependencies : ""
     issues ||--o{ edited_files : ""

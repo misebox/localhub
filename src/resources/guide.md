@@ -331,8 +331,8 @@ can still run any of these commands yourself.
 
 Everything is in `.localhub/` at the repository root:
 
-    lh.db                   issues, proposals and comments (SQLite 3 format)
-    files/                  attached files
+    lh.db                   issues, proposals, comments and attached files
+                            (SQLite 3 format)
     memory/patterns.jsonl   remembered patterns
     config                  settings (see `settings`)
 

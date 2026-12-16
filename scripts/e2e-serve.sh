@@ -173,9 +173,11 @@ has "content-range: bytes 2-4/7"
 has "content-disposition: attachment"
 [ "$(tail -c 3 "$out")" = "Tit" ] || fail "wrong range"
 more_headers=""
+http 200 HEAD /files/1/a%20b.md
+has "content-length: 7"
+! grep -qF "# Title" "$out" || fail "HEAD sent the content"
 http 200 DELETE /api/attachments/1
 http 404 GET /files/1/a%20b.md
-[ -z "$(ls .localhub/files)" ] || fail "the content of a deleted attachment is still there"
 
 # ── proposals ─────────────────────────────────────────────────────────
 git checkout -q -b work

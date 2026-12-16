@@ -1,15 +1,14 @@
-//! `lh attach`: copies files into `.localhub/files/` and adds them to an item.
+//! `lh attach`: copies files into the database and adds them to an item.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const attachments = @import("../lib/db.zig").attachments;
-const files = @import("../lib/files.zig");
 const media_types = @import("../lib/media_types.zig");
 const paths = @import("../lib/paths.zig");
 const refs = @import("../lib/refs.zig");
 
-const max_size = files.max_attached_size;
+const max_size = attachments.max_size;
 const webp_quality = "85";
 
 pub const usage =
@@ -47,14 +46,13 @@ pub fn run(app: *App, list: []const [:0]const u8) anyerror!void {
     }
     try app.begin();
     for (contents) |file| {
-        const sha256 = try files.store(app.arena, app.io, file.content);
+        const media_type = media_types.ofName(file.name);
         const id = try attachments.add(&app.db, app.arena, target.item, .{
             .name = file.name,
-            .media_type = media_types.ofName(file.name),
-            .size = file.content.len,
-            .sha256 = &sha256,
+            .media_type = media_type,
+            .content = file.content,
         }, app.by);
-        const mark = if (std.mem.startsWith(u8, media_types.ofName(file.name), "image/")) "!" else "";
+        const mark = if (std.mem.startsWith(u8, media_type, "image/")) "!" else "";
         try app.print("{s}[{s}]({s})\n", .{ mark, file.name, try refs.fileUrl(app.arena, id, file.name) });
     }
     try app.commit();

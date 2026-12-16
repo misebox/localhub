@@ -144,19 +144,32 @@ CREATE UNIQUE INDEX reactions_item ON reactions (item_id, author_kind, author) W
 CREATE UNIQUE INDEX reactions_comment ON reactions (comment_id, author_kind, author) WHERE comment_id IS NOT NULL;
 CREATE INDEX reactions_item_id ON reactions (item_id);
 
+CREATE TABLE files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sha256 TEXT NOT NULL UNIQUE,
+  size INTEGER NOT NULL
+) STRICT;
+
+-- The content of a file in parts of 1 MB (the last may be shorter), numbered from 0.
+CREATE TABLE file_parts (
+  file_id INTEGER NOT NULL REFERENCES files (id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (file_id, number)
+) STRICT;
+
 CREATE TABLE attachments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL REFERENCES files (id) ON DELETE RESTRICT,
   name TEXT NOT NULL,
   media_type TEXT NOT NULL,
-  size INTEGER NOT NULL,
-  sha256 TEXT NOT NULL,
   author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'agent')),
   author TEXT NOT NULL,
   created_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX attachments_item_id ON attachments (item_id);
-CREATE INDEX attachments_sha256 ON attachments (sha256);
+CREATE INDEX attachments_file_id ON attachments (file_id);
 
 CREATE TABLE legacy_reviews (
   review_id INTEGER PRIMARY KEY,

@@ -15,7 +15,6 @@ const config_mod = @import("../lib/config.zig");
 const Context = @import("../api/context.zig").Context;
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
-const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const GitCache = @import("../lib/git_cache.zig").GitCache;
 const migrate = @import("../lib/migrate.zig");
@@ -28,6 +27,7 @@ const web = @import("../lib/web.zig");
 const Allocator = std.mem.Allocator;
 const App = app_mod.App;
 const Header = std.http.Header;
+const Range = db_mod.attachments.Range;
 const Status = std.http.Status;
 
 const syntax = "lh serve [--port <n>] [--no-open] [--no-auth]";
@@ -165,6 +165,8 @@ const Reply = struct {
     status: Status = .ok,
     content_type: []const u8 = "application/json",
     body: []const u8 = "",
+    /// Sent instead of `body`.
+    file: ?struct { attachment: db_mod.attachments.Attachment, range: Range } = null,
     headers: []const Header = &.{},
 };
 
@@ -208,7 +210,7 @@ const Server = struct {
             defer server.mutex.unlock(server.io);
             break :blk try server.replyTo(arena, request);
         };
-        try incoming.respond(reply.body, .{
+        const options: std.http.Server.Request.RespondOptions = .{
             .status = reply.status,
             .keep_alive = false,
             .extra_headers = try std.mem.concat(arena, Header, &.{
@@ -221,7 +223,17 @@ const Server = struct {
                 },
                 reply.headers,
             }),
+        };
+        const file = reply.file orelse return incoming.respond(reply.body, options);
+
+        var db: db_mod.Db = try .open(server.gpa, db_mod.db_path);
+        defer db.close();
+        var body = try incoming.respondStreaming(&.{}, .{
+            .content_length = file.range.end - file.range.start,
+            .respond_options = options,
         });
+        if (request.method != .HEAD) try db_mod.attachments.write(&db, file.attachment, file.range, &body.writer);
+        try writer.interface.flush();
     }
 
     fn replyTo(server: *Server, arena: Allocator, request: Request) !Reply {
@@ -274,7 +286,7 @@ fn readHead(arena: Allocator, incoming: *std.http.Server.Request) !Request {
 fn readBody(arena: Allocator, incoming: *std.http.Server.Request) !?[]const u8 {
     var buffer: [16 << 10]u8 = undefined;
     const reader = try incoming.readerExpectContinue(&buffer);
-    return reader.allocRemaining(arena, .limited(files.max_attached_size + 1)) catch |err| switch (err) {
+    return reader.allocRemaining(arena, .limited(db_mod.attachments.max_size + 1)) catch |err| switch (err) {
         error.StreamTooLong => {
             _ = try reader.discardRemaining();
             return null;
@@ -431,10 +443,7 @@ fn sendFile(app: *App, request: Request) !Reply {
         error.NotFound => return apiRefusal(app.arena, .not_found, "not_found", app.db.refusal),
         else => return err,
     };
-    const file = Io.Dir.cwd().openFile(app.io, try files.attachedPath(app.arena, attachment.sha256), .{}) catch
-        return apiRefusal(app.arena, .not_found, "not_found", "the content of the file is missing");
-    defer file.close(app.io);
-    const size = try file.length(app.io);
+    const size = attachment.size;
 
     var headers: std.ArrayList(Header) = .empty;
     try headers.append(app.arena, .{ .name = "accept-ranges", .value = "bytes" });
@@ -454,19 +463,14 @@ fn sendFile(app: *App, request: Request) !Reply {
             try headers.append(app.arena, .{ .name = "content-range", .value = text });
         }
     }
-    const content = try app.arena.alloc(u8, @intCast(range.end - range.start));
-    const length = try file.readPositionalAll(app.io, content, range.start);
     const is_text = std.mem.startsWith(u8, attachment.media_type, "text/");
     return .{
         .status = status,
         .content_type = if (is_text) try std.fmt.allocPrint(app.arena, "{s}; charset=utf-8", .{attachment.media_type}) else attachment.media_type,
-        .body = content[0..length],
+        .file = .{ .attachment = attachment, .range = range },
         .headers = headers.items,
     };
 }
-
-/// `end` is after the last byte.
-const Range = struct { start: u64, end: u64 };
 
 /// Null for what cannot be answered with one part: the whole file is sent then.
 fn parseRange(text: []const u8, size: u64) ?Range {

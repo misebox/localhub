@@ -5,8 +5,7 @@
 ```
 .localhub/
 ├── config                  key=value settings
-├── lh.db                   issues, proposals, comments and events (tables in src/lib/schema.sql)
-├── files/<SHA-256>         contents of attached files
+├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema.sql)
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
@@ -76,7 +75,7 @@ src/
 │   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
 │   ├── exclude.zig     .git/info/exclude entries
-│   ├── files.zig       append, atomic write, optional read, attached files
+│   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
 │   ├── git_cache.zig   results of git commands that never change
 │   ├── lock.zig        flock wrapper

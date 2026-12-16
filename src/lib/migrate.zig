@@ -262,7 +262,7 @@ const Migration = struct {
     user: db_mod.Author,
     base_branch: []const u8,
     issues: []const OldIssue,
-    /// Keeps neither commits nor attached files.
+    /// Keeps no commits in git.
     is_trial: bool,
     comment_count: usize = 0,
 
@@ -504,13 +504,8 @@ const Migration = struct {
         const patch = try files.readOptional(m.io, m.arena, path, max_patch_size) orelse return;
         if (patch.len == 0) return;
         const name = try std.fmt.allocPrint(m.arena, "review-{d}.patch", .{try std.fmt.parseInt(u32, review.id, 10)});
-        const sha256 = if (m.is_trial) files.sha256(patch) else try files.store(m.arena, m.io, patch);
-        _ = try db_mod.attachments.add(m.db, m.arena, proposal, .{
-            .name = name,
-            .media_type = "text/plain",
-            .size = patch.len,
-            .sha256 = &sha256,
-        }, m.byAgent(at));
+        const new: db_mod.attachments.New = .{ .name = name, .media_type = "text/plain", .content = patch };
+        _ = try db_mod.attachments.add(m.db, m.arena, proposal, new, m.byAgent(at));
     }
 };
 
