@@ -1,4 +1,4 @@
-import type { Comment, Item, ItemEvent } from "../api/types.ts";
+import type { Comment, Commit, Item, ItemEvent } from "../api/types.ts";
 
 export interface Thread {
   root: Comment;
@@ -7,9 +7,12 @@ export interface Thread {
   resolution: ItemEvent | null;
 }
 
-export type TimelineEntry =
-  | { key: string; at: string; thread: Thread }
-  | { key: string; at: string; event: ItemEvent };
+interface EntryBase {
+  key: string;
+  at: string;
+}
+type Note = EntryBase & { madeOn: string | null } & ({ thread: Thread } | { event: ItemEvent });
+export type TimelineEntry = (EntryBase & { commit: Commit }) | Note;
 
 type Conversation = Pick<Item, "comments" | "events">;
 
@@ -25,17 +28,46 @@ export function listThreads({ comments, events }: Conversation): Thread[] {
     }));
 }
 
-/** Threads and the events of the item itself, oldest first. */
-export function buildTimeline(item: Conversation): TimelineEntry[] {
+/**
+ * Commits, threads and events, oldest first. What was made on a commit stands
+ * under it, even if a newer commit is older than the note.
+ */
+export function buildTimeline(item: Conversation & { commits?: Commit[] }): TimelineEntry[] {
   const threads = listThreads(item).map((thread) => ({
     key: `comment-${thread.root.number}`,
     at: thread.root.createdAt,
+    madeOn: thread.root.commit,
     thread,
   }));
-  const events = item.events
-    .filter((event) => event.comment === null)
-    .map((event) => ({ key: `event-${event.id}`, at: event.createdAt, event }));
-  return [...threads, ...events].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const events = item.events.filter(isShown).map((event) => ({
+    key: `event-${event.id}`,
+    at: event.createdAt,
+    madeOn: event.commit,
+    event,
+  }));
+  const commits = (item.commits ?? [])
+    .map((commit) => ({ key: `commit-${commit.hash}`, at: commit.committedAt, commit }))
+    .toSorted(byTime);
+
+  const notes: Note[] = [...threads, ...events].toSorted(byTime);
+  const groupOf = (note: Note): number => {
+    const own = commits.findIndex(({ commit }) => commit.hash === note.madeOn);
+    return own === -1 ? commits.findLastIndex((commit) => byTime(commit, note) <= 0) : own;
+  };
+  return [
+    ...notes.filter((note) => groupOf(note) === -1),
+    ...commits.flatMap((commit, i) => [commit, ...notes.filter((note) => groupOf(note) === i)]),
+  ];
+}
+
+/** Events of a comment show on its thread; on a proposal, also when it was resolved. */
+function isShown(event: ItemEvent): boolean {
+  if (event.comment === null) return true;
+  return event.commit !== null && (event.kind === "resolved" || event.kind === "unresolved");
+}
+
+function byTime(a: EntryBase, b: EntryBase): number {
+  return Date.parse(a.at) - Date.parse(b.at);
 }
 
 export function isUnresolved({ root }: Thread): boolean {

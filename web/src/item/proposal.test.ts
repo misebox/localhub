@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import type { Proposal } from "../api/types.ts";
+import { listApproveProblems, listMergeProblems, stateBeforeClose } from "./proposal.ts";
+import { testComment, testEvent } from "./testData.ts";
+
+const proposal: Proposal = {
+  kind: "proposal",
+  id: 13,
+  title: "Add login page",
+  body: "",
+  bodyHtml: "",
+  state: "open",
+  branch: "login",
+  baseBranch: "main",
+  headCommit: "a",
+  mergeCommit: null,
+  issues: [],
+  commits: [],
+  verdict: "approved",
+  approveBlockers: [],
+  mergeability: { status: "mergeable", paths: [] },
+  comments: [testComment(1), testComment(2, { isResolved: true })],
+  events: [],
+  attachments: [],
+  author: { kind: "human", name: "user" },
+  revision: 0,
+  isDeleted: false,
+  createdAt: "2026-01-31T09:00:00Z",
+  updatedAt: "2026-01-31T09:00:00Z",
+};
+
+test("an approved proposal without conflicts can be merged, even with open comments", () => {
+  expect(listMergeProblems(proposal)).toEqual([]);
+});
+
+test("every problem is named", () => {
+  const blocked: Proposal = {
+    ...proposal,
+    verdict: null,
+    approveBlockers: ["unresolved_comments"],
+    mergeability: { status: "conflicting", paths: ["a.ts"] },
+  };
+  expect(listApproveProblems(blocked)).toEqual(["1 comment to resolve first"]);
+  expect(listMergeProblems(blocked)).toEqual([
+    "Not approved",
+    "1 comment to resolve first",
+    "Conflicts with main",
+  ]);
+});
+
+test("a proposal reopens to the state before its last close", () => {
+  const events = [testEvent(1, { detail: "open" }), testEvent(2, { detail: "draft" })];
+  expect(stateBeforeClose(events)).toBe("draft");
+  expect(stateBeforeClose(events.slice(0, 1))).toBe("open");
+});

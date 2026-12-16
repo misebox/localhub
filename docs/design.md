@@ -66,7 +66,9 @@ stateDiagram-v2
 | その後の変更 | 表示 |
 |---|---|
 | その行は変わっていない | 今の行番号に合わせて、その行の下 |
-| その行が変わった、または消えた | `outdated` を付け、当時のコードと一緒に時系列にだけ表示 |
+| その行が変わった、または消えた | `outdated` を付け、時系列にだけ表示 |
+
+時系列では、どの行コメントにも当時のコードを付ける。
 
 位置は、コメントの commit と先頭 commit の `git diff` から求める。ファイル名の変更も追う。`outdated` になっても resolve はしない。
 
@@ -481,7 +483,7 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/repository` | 名前、設定、ブランチ、件数、`userName` |
+| `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "requireResolved": false, "deleteBranchOnMerge": true } }` |
 | `GET /api/revision` | DB と ref が変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
 | `GET /api/items?kind=&state=&q=&verdict=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
@@ -498,10 +500,10 @@ CREATE INDEX legacy_reviews_proposal_id ON legacy_reviews (proposal_id);
 | `DELETE /api/attachments/5` | 削除 |
 | `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
 | `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff |
-| `POST /api/proposals/13/verdicts` | `{ "verdict": "approve", "commit": "d4e5f6…" }` |
+| `POST /api/proposals/13/verdicts` | `{ "verdict": "approved", "commit": "d4e5f6…" }` |
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
 | `POST /api/proposals/13/conflicts/resolution` | 2 つの commit と、ファイルごとの解決後の内容か削除。merge commit を作る |
-| `POST /api/proposals/13/merge` | `{ "commit": "d4e5f6…", "squash": false, "keepOpen": false, "deleteBranch": true }` |
+| `POST /api/proposals/13/merge` | `{ "commit": "d4e5f6…", "squash": false, "keepOpen": false, "deleteBranch": true }`。応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null` |
 | `GET /api/commits?ref=&page=&perPage=` | ブランチの commit。ベースブランチにないものと、あるものを分ける |
 | `GET /api/commits/d4e5f6` | commit のメッセージと解析済みの diff |
 | `GET /api/tree?ref=&path=` | ファイル一覧 |
@@ -561,8 +563,10 @@ proposal の応答:
   "branch": "feature/issue-3-login",
   "baseBranch": "main",
   "headCommit": "d4e5f6…",
+  "mergeCommit": null,
   "issues": [{ "id": 3, "title": "Login", "state": "open" }],
-  "approval": { "isApproved": false, "blockers": ["unresolved_comments"] },
+  "verdict": null,
+  "approveBlockers": ["unresolved_comments"],
   "mergeability": { "status": "conflicting", "baseCommit": "c0ffee…", "paths": ["login.ts"] },
   "commits": [
     { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
@@ -575,7 +579,7 @@ proposal の応答:
       "body": "No input check",
       "bodyHtml": "<p>No input check</p>",
       "commit": "a1b2c3…",
-      "position": { "path": "login.ts", "line": 12, "currentPath": "login.ts", "currentLine": 14, "isOutdated": false },
+      "position": { "path": "login.ts", "line": 12, "currentPath": "login.ts", "currentLine": 14, "isOutdated": false, "excerpt": [{ "number": 12, "html": "const email = …" }] },
       "isResolved": false,
       "author": { "kind": "agent", "name": "claude-code" },
       "revision": 0,
@@ -597,9 +601,13 @@ proposal の応答:
 }
 ```
 
+- `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
+- `approveBlockers` は approve を止めている理由のエラーコード。
+- `excerpt` は、コメントを付けた commit での、その行までの 3 行。
+
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態。
 
-issue の応答は、`branch`、`baseBranch`、`headCommit`、`issues`、`approval`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。
+issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。
 
 ```json
 {

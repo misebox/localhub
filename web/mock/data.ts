@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import type {
   Attachment,
   Author,
   Comment,
+  CommentPosition,
+  Commit,
   IssueState,
   ItemEvent,
   ItemKind,
@@ -40,6 +43,9 @@ export interface ItemRecord {
   issues: number[];
   verdict: Verdict | null;
   mergeability: Mergeability;
+  conflictPaths: string[];
+  commits: Commit[];
+  mergeCommit: string | null;
 }
 
 type Draft = Partial<Omit<ItemRecord, "id" | "kind" | "title">>;
@@ -65,6 +71,9 @@ const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRe
   issues: [],
   verdict: null,
   mergeability: "unknown",
+  conflictPaths: [],
+  commits: [],
+  mergeCommit: null,
   ...draft,
 });
 
@@ -85,6 +94,8 @@ function comments(itemId: number, drafts: Partial<CommentRecord>[]): CommentReco
     parent: null,
     category: null,
     body: "",
+    commit: null,
+    position: null,
     isResolved: false,
     author: USER,
     revision: 0,
@@ -101,8 +112,51 @@ export function newEvent(
   createdAt: string,
   rest: Partial<ItemEvent> = {},
 ): ItemEvent {
-  return { id: nextEventId++, kind, comment: null, detail: null, author: USER, createdAt, ...rest };
+  return {
+    id: nextEventId++,
+    kind,
+    comment: null,
+    commit: null,
+    detail: null,
+    author: USER,
+    createdAt,
+    ...rest,
+  };
 }
+
+/** A made-up hash that is the same every time. */
+export function fakeHash(seed: string): string {
+  return createHash("sha1").update(seed).digest("hex");
+}
+
+function commit(itemId: number, minute: number, subject: string, isReplaced = false): Commit {
+  const committedAt = minutesAfterStart(itemId * 600 + minute);
+  return { hash: fakeHash(`${itemId} ${subject}`), subject, committedAt, isReplaced };
+}
+
+function linePosition(line: number, currentLine: number | null): CommentPosition {
+  const path = "src/login.ts";
+  const isOutdated = currentLine === null;
+  return {
+    path,
+    line,
+    currentPath: isOutdated ? null : path,
+    currentLine,
+    isOutdated,
+    excerpt: [
+      { number: line - 2, html: "export async function signIn(form: FormData) {" },
+      { number: line - 1, html: "  const email = form.get(&quot;email&quot;);" },
+      { number: line, html: "  const d = await post(&quot;/session&quot;, { email });" },
+    ],
+  };
+}
+
+const LOGIN_FORM_COMMITS = [
+  commit(113, 0, "Add the form", true),
+  commit(113, 2, "Add the login form"),
+  commit(113, 35, "Check the input"),
+];
+const [, FORM_COMMIT = "", CHECK_COMMIT = ""] = LOGIN_FORM_COMMITS.map(({ hash }) => hash);
 
 const FINISHED_PAIRS = 55;
 
@@ -122,6 +176,8 @@ const finishedItems = () =>
         issues: [issueId],
         verdict: isRejected ? "changes_requested" : "approved",
         mergeability: "unknown",
+        commits: [commit(issueId + 1, 1, `Finish task ${i + 1}`)],
+        mergeCommit: isRejected ? null : fakeHash(`merge ${issueId + 1}`),
         comments: comments(
           issueId + 1,
           Array.from({ length: i % 5 }, (__, n) => ({ body: `Note ${n + 1}`, isResolved: true })),
@@ -209,18 +265,47 @@ export function createItems(): ItemRecord[] {
       body: "Adds the form of #111.",
       branch: "feature/issue-111-login",
       issues: [111],
-      verdict: "changes_requested",
+      verdict: null,
+      commits: LOGIN_FORM_COMMITS,
       comments: comments(113, [
-        { body: "No input check", category: "security", author: AGENT },
-        { body: "Added in the next commit.", parent: 1 },
-        { body: "The name is hard to understand", category: "style", author: AGENT },
+        {
+          body: "No input check",
+          category: "security",
+          author: AGENT,
+          commit: FORM_COMMIT,
+          position: linePosition(12, 14),
+          isResolved: true,
+        },
+        { body: "Added in the next commit.", parent: 1, commit: FORM_COMMIT },
+        {
+          body: "The name `d` is hard to understand",
+          category: "style",
+          author: AGENT,
+          commit: FORM_COMMIT,
+          position: linePosition(30, null),
+        },
+        { body: "Empty text should be refused too", commit: CHECK_COMMIT },
       ]),
+      events: [
+        newEvent("changes_requested", minutesAfterStart(113 * 600 + 31), { commit: FORM_COMMIT }),
+        newEvent("resolved", minutesAfterStart(113 * 600 + 37), {
+          comment: 1,
+          commit: CHECK_COMMIT,
+        }),
+      ],
     }),
     proposal(114, "Add the login API", {
       branch: "feature/issue-111-login-api",
       issues: [111],
       verdict: "approved",
       mergeability: "conflicting",
+      conflictPaths: ["src/api/session.ts", "README.md"],
+      commits: [commit(114, 1, "Add the login API")],
+      events: [
+        newEvent("approved", minutesAfterStart(114 * 600 + 20), {
+          commit: fakeHash("114 Add the login API"),
+        }),
+      ],
     }),
     issue(115, "Wait for the new certificate", {
       state: "blocked",
@@ -242,6 +327,7 @@ export function createItems(): ItemRecord[] {
       {
         branch: "feature/issue-117-a-rather-long-branch-name-for-narrow-screens",
         issues: [111, 117],
+        commits: [commit(118, 1, "Read the base branch from the config")],
       },
     ),
   ];

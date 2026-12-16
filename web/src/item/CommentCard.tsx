@@ -4,6 +4,8 @@ import type { Comment } from "../api/types.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { Time } from "../components/Time.tsx";
 import { Button } from "../ui";
+import { CodeExcerpt } from "./CodeExcerpt.tsx";
+import { CommentLink } from "./CommentLink.tsx";
 import { Composer } from "./Composer.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { HistoryButton } from "./HistoryButton.tsx";
@@ -29,9 +31,7 @@ export function CommentCard(props: CommentCardProps) {
     <article class={["comment", { "is-target": props.isTarget }]} id={String(props.comment.number)}>
       <header>
         <AuthorName author={props.comment.author} />
-        <a class="permalink" href={`/${session.item.id}#${props.comment.number}`} noscroll>
-          #{session.item.id}.{props.comment.number}
-        </a>
+        <CommentLink comment={props.comment.number} />
         <Time at={props.comment.createdAt} />
         <Show when={props.comment.category}>
           <span class="tag">{props.comment.category}</span>
@@ -57,6 +57,9 @@ export function CommentCard(props: CommentCardProps) {
           {props.actions}
         </span>
       </header>
+      <Show when={props.comment.position}>
+        {(position) => <CodeExcerpt position={position()} />}
+      </Show>
       <Show
         when={edited()}
         fallback={

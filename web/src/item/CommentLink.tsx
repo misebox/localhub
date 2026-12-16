@@ -1,0 +1,10 @@
+import { useItem } from "./ItemContext.ts";
+
+export function CommentLink(props: { comment: number }) {
+  const { item } = useItem();
+  return (
+    <a class="permalink" href={`/${item.id}#${props.comment}`} noscroll>
+      #{item.id}.{props.comment}
+    </a>
+  );
+}

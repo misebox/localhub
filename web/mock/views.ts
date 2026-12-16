@@ -42,7 +42,11 @@ export function viewSummary(
   };
 }
 
-export function viewItem(item: ItemRecord, all: readonly ItemRecord[]): Item {
+export function viewItem(
+  item: ItemRecord,
+  all: readonly ItemRecord[],
+  requireResolved: boolean,
+): Item {
   const refs = (isIncluded: (other: ItemRecord) => boolean): ItemRef[] =>
     all
       .filter((other) => !other.isDeleted && isIncluded(other))
@@ -86,8 +90,19 @@ export function viewItem(item: ItemRecord, all: readonly ItemRecord[]): Item {
     state: item.state as ProposalState,
     branch: item.branch,
     baseBranch: "main",
+    headCommit: headCommit(item),
+    mergeCommit: item.mergeCommit,
     issues: refs((other) => item.issues.includes(other.id)),
+    commits: item.commits,
+    verdict: item.verdict,
+    approveBlockers:
+      requireResolved && item.comments.some(isUnresolved) ? ["unresolved_comments"] : [],
+    mergeability: { status: item.mergeability, paths: item.conflictPaths },
   };
+}
+
+export function headCommit(item: ItemRecord): string | null {
+  return item.commits.at(-1)?.hash ?? null;
 }
 
 function viewComment(comment: CommentRecord): Comment {
@@ -95,6 +110,6 @@ function viewComment(comment: CommentRecord): Comment {
   return { ...comment, bodyHtml: renderMarkdown(comment.body) };
 }
 
-function isUnresolved(comment: CommentRecord): boolean {
+export function isUnresolved(comment: CommentRecord): boolean {
   return comment.parent === null && !comment.isResolved && !comment.isDeleted;
 }

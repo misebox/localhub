@@ -12,7 +12,8 @@
     "Alert",
     "Skeleton",
     "Dialog",
-    "TextArea"
+    "TextArea",
+    "Checkbox"
   ],
   "componentsVersion": "0.3.0"
 }

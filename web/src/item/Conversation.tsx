@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router";
 import { createEffect, createMemo, For, Match, Show, Switch } from "solid-js";
+import { CommitLine } from "./CommitLine.tsx";
 import { CommentNav } from "./CommentNav.tsx";
 import { Composer } from "./Composer.tsx";
 import { EventLine } from "./EventLine.tsx";
@@ -51,6 +52,7 @@ export function Conversation() {
                   />
                 )}
               </Match>
+              <Match when={commitOf(entry())}>{(commit) => <CommitLine commit={commit()} />}</Match>
               <Match when={eventOf(entry())}>{(event) => <EventLine event={event()} />}</Match>
             </Switch>
           )}
@@ -70,6 +72,10 @@ export function Conversation() {
 
 function threadOf(entry: TimelineEntry) {
   return "thread" in entry ? entry.thread : null;
+}
+
+function commitOf(entry: TimelineEntry) {
+  return "commit" in entry ? entry.commit : null;
 }
 
 function eventOf(entry: TimelineEntry) {

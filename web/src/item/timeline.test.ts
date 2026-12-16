@@ -1,39 +1,10 @@
 import { expect, test } from "bun:test";
-import type { Comment, ItemEvent } from "../api/types.ts";
+import { at, testComment as comment, testCommit, testEvent as event } from "./testData.ts";
 import { buildTimeline, listThreads, nextUnresolved, stepThread } from "./timeline.ts";
-
-const author = { kind: "human", name: "user" } as const;
-
-const comment = (number: number, rest: Partial<Comment> = {}): Comment => ({
-  number,
-  parent: null,
-  category: null,
-  body: "text",
-  bodyHtml: "<p>text</p>",
-  isResolved: false,
-  author,
-  revision: 0,
-  isDeleted: false,
-  createdAt: `2026-01-31T09:0${number}:00Z`,
-  ...rest,
-});
-
-const event = (id: number, rest: Partial<ItemEvent>): ItemEvent => ({
-  id,
-  kind: "closed",
-  comment: null,
-  detail: null,
-  author,
-  createdAt: "2026-01-31T09:00:00Z",
-  ...rest,
-});
 
 test("the timeline mixes threads and events by time, with replies in their thread", () => {
   const comments = [comment(1), comment(2, { parent: 1 }), comment(4)];
-  const events = [
-    event(1, { createdAt: "2026-01-31T09:03:00Z" }),
-    event(2, { kind: "resolved", comment: 1 }),
-  ];
+  const events = [event(1, { createdAt: at(3) }), event(2, { kind: "resolved", comment: 1 })];
   const keys = buildTimeline({ comments, events }).map((entry) => entry.key);
   expect(keys).toEqual(["comment-1", "event-1", "comment-4"]);
 });
@@ -66,4 +37,33 @@ test("the next unresolved thread skips resolved and deleted ones and itself", ()
   const threads = listThreads({ comments, events: [] });
   expect(nextUnresolved(threads, 2)).toBe(1);
   expect(nextUnresolved(threads.slice(1), 2)).toBeNull();
+});
+
+test("entries stand under the commit they were made on, not under a later one", () => {
+  const comments = [comment(2, { commit: "a" }), comment(6, { commit: "a" })];
+  const events = [
+    event(1, { kind: "readied", createdAt: at(1) }),
+    event(2, { kind: "resolved", comment: 2, commit: "b", createdAt: at(7) }),
+    event(3, { kind: "approved", commit: "b", createdAt: at(8) }),
+  ];
+  const commits = [testCommit("b", 5), testCommit("a", 0)];
+  const keys = buildTimeline({ comments, events, commits }).map((entry) => entry.key);
+  expect(keys).toEqual([
+    "commit-a",
+    "event-1",
+    "comment-2",
+    "comment-6",
+    "commit-b",
+    "event-2",
+    "event-3",
+  ]);
+});
+
+test("entries before the first commit come first", () => {
+  const timeline = buildTimeline({
+    comments: [comment(1)],
+    events: [],
+    commits: [testCommit("a", 5)],
+  });
+  expect(timeline.map((entry) => entry.key)).toEqual(["comment-1", "commit-a"]);
 });

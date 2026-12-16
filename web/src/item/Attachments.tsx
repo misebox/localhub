@@ -33,9 +33,11 @@ export function Attachments() {
         </Show>
       </div>
       <ErrorText message={upload.error()} />
-      <ul>
-        <For each={item.attachments}>{(attachment) => <AttachmentRow file={attachment} />}</For>
-      </ul>
+      <Show when={item.attachments.length > 0} fallback={<p class="muted">No attachments</p>}>
+        <ul>
+          <For each={item.attachments}>{(attachment) => <AttachmentRow file={attachment} />}</For>
+        </ul>
+      </Show>
     </section>
   );
 }

@@ -1,0 +1,167 @@
+import { createSignal, For, Show } from "solid-js";
+import { sendJson } from "../api/client.ts";
+import type { Proposal, Verdict } from "../api/types.ts";
+import { CommitLink } from "../components/CommitLink.tsx";
+import { ErrorText } from "../components/ErrorText.tsx";
+import { StateLabel } from "../components/StateLabel.tsx";
+import { formatCount } from "../format.ts";
+import { Alert, Button } from "../ui";
+import { createTask } from "./createTask.ts";
+import { useItem } from "./ItemContext.ts";
+import { MergeDialog } from "./MergeDialog.tsx";
+import { countUnresolved, listApproveProblems, listMergeProblems } from "./proposal.ts";
+
+/** How far the proposal is from a merge, and the buttons to get there. */
+export function ProposalPanel(props: { proposal: Proposal }) {
+  const [keptBranchReason, setKeptBranchReason] = createSignal<string | null>(null);
+  return (
+    <Show when={!props.proposal.isDeleted}>
+      <Show when={props.proposal.state === "draft"}>
+        <DraftPanel proposal={props.proposal} />
+      </Show>
+      <Show when={props.proposal.state === "open"}>
+        <OpenPanel proposal={props.proposal} onMerged={setKeptBranchReason} />
+      </Show>
+      <Show when={props.proposal.mergeCommit}>
+        {(hash) => (
+          <p>
+            Merged into {props.proposal.baseBranch} as <CommitLink hash={hash()} />
+          </p>
+        )}
+      </Show>
+      <Show when={keptBranchReason()}>
+        {(reason) => <Alert variant="warning">The branch was kept: {reason()}</Alert>}
+      </Show>
+    </Show>
+  );
+}
+
+function DraftPanel(props: { proposal: Proposal }) {
+  const { send } = useItem();
+  const change = createTask();
+  return (
+    <section class="panel">
+      <p>
+        {props.proposal.branch === null
+          ? "A draft without a branch. It needs one before it can be opened."
+          : "A draft cannot be approved or merged."}
+      </p>
+      <ErrorText message={change.error()} />
+      <Show when={props.proposal.branch !== null}>
+        <div class="panel-buttons">
+          <Button
+            variant="primary"
+            loading={change.isBusy()}
+            onClick={() => void change.run(() => send("PUT", "/state", { state: "open" }))}
+          >
+            Ready for review
+          </Button>
+        </div>
+      </Show>
+    </section>
+  );
+}
+
+interface OpenPanelProps {
+  proposal: Proposal;
+  onMerged: (keptBranchReason: string | null) => void;
+}
+
+function OpenPanel(props: OpenPanelProps) {
+  const session = useItem();
+  const judgement = createTask();
+  const [isMerging, setIsMerging] = createSignal(false);
+  const approveProblems = () => listApproveProblems(props.proposal);
+  const mergeProblems = () => listMergeProblems(props.proposal);
+  const unresolved = () => countUnresolved(props.proposal);
+
+  const judge = (verdict: Verdict) =>
+    void judgement.run(async () => {
+      const { id, headCommit: commit } = props.proposal;
+      await sendJson("POST", `/api/proposals/${id}/verdicts`, { verdict, commit });
+      session.reload();
+    });
+
+  return (
+    <section class="panel">
+      <ul class="checks">
+        <li>
+          <Show when={props.proposal.verdict} fallback="No verdict for the newest commit">
+            {(verdict) => <StateLabel state={verdict()} />}
+          </Show>
+        </li>
+        <li>
+          <MergeabilityText proposal={props.proposal} />
+        </li>
+        <Show when={unresolved() > 0}>
+          <li>{formatCount(unresolved(), "unresolved comment")}</li>
+        </Show>
+      </ul>
+      <ErrorText message={judgement.error()} />
+      <div class="panel-buttons">
+        <Button
+          disabled={approveProblems().length > 0 || props.proposal.verdict === "approved"}
+          loading={judgement.isBusy()}
+          onClick={() => judge("approved")}
+        >
+          Approve
+        </Button>
+        <Button
+          disabled={props.proposal.verdict === "changes_requested"}
+          loading={judgement.isBusy()}
+          onClick={() => judge("changes_requested")}
+        >
+          Request changes
+        </Button>
+        <Button
+          variant="primary"
+          disabled={mergeProblems().length > 0}
+          onClick={() => setIsMerging(true)}
+        >
+          Merge
+        </Button>
+      </div>
+      <Problems title="Cannot approve yet:" problems={approveProblems()} />
+      <Problems title="Cannot merge yet:" problems={mergeProblems()} />
+      <MergeDialog
+        open={isMerging()}
+        proposal={props.proposal}
+        onMerged={props.onMerged}
+        onClose={() => setIsMerging(false)}
+      />
+    </section>
+  );
+}
+
+function MergeabilityText(props: { proposal: Proposal }) {
+  return (
+    <Show
+      when={props.proposal.mergeability.status === "conflicting"}
+      fallback={
+        props.proposal.mergeability.status === "mergeable"
+          ? `No conflicts with ${props.proposal.baseBranch}`
+          : "The branch was not found"
+      }
+    >
+      <StateLabel state="conflicts" /> with {props.proposal.baseBranch} in{" "}
+      <For each={props.proposal.mergeability.paths}>
+        {(path, i) => (
+          <>
+            {i() > 0 ? ", " : ""}
+            <code>{path}</code>
+          </>
+        )}
+      </For>
+    </Show>
+  );
+}
+
+function Problems(props: { title: string; problems: readonly string[] }) {
+  return (
+    <Show when={props.problems.length > 0}>
+      <p class="muted">
+        {props.title} {props.problems.join(", ")}
+      </p>
+    </Show>
+  );
+}

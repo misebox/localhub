@@ -1,6 +1,7 @@
 import type { Author, ItemEvent } from "../src/api/types.ts";
 import {
   createItems,
+  fakeHash,
   newEvent,
   USER,
   type CommentRecord,
@@ -9,7 +10,7 @@ import {
 } from "./data.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
-import { viewItem, viewSummary } from "./views.ts";
+import { headCommit, isUnresolved, viewItem, viewSummary } from "./views.ts";
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
@@ -27,7 +28,9 @@ class RequestError extends Error {
 type Body = Record<string, unknown>;
 
 /** The API of docs/design.md over data in memory. */
-export function createMockApi(): (request: Request) => Promise<Response> {
+export function createMockApi({ requireResolved = false } = {}): (
+  request: Request,
+) => Promise<Response> {
   const items = createItems();
   let revision = 1;
   let nextAttachmentId = 100;
@@ -46,10 +49,10 @@ export function createMockApi(): (request: Request) => Promise<Response> {
     throw new RequestError(404, "not_found", `There is no attachment ${id}`);
   };
 
-  const saved = (item: ItemRecord): Response => {
+  const saved = (item: ItemRecord, more: object = {}): Response => {
     item.updatedAt = now();
     revision++;
-    return Response.json(viewItem(item, items));
+    return Response.json({ ...viewItem(item, items, requireResolved), ...more });
   };
 
   function editItem(item: ItemRecord, body: Body): Response {
@@ -79,7 +82,8 @@ export function createMockApi(): (request: Request) => Promise<Response> {
 
   function changeState(item: ItemRecord, body: Body): Response {
     checkNotDeleted(item);
-    if (item.kind !== "issue" || body.state === item.state) throw invalidState(item, body.state);
+    if (body.state === item.state || item.state === "merged") throw invalidState(item, body.state);
+    if (item.kind === "proposal") return changeProposalState(item, body.state);
     if (body.state === "closed") {
       close(item);
     } else if (body.state === "blocked" && item.state === "open") {
@@ -97,6 +101,80 @@ export function createMockApi(): (request: Request) => Promise<Response> {
     return saved(item);
   }
 
+  function changeProposalState(item: ItemRecord, state: unknown): Response {
+    if (state === "closed") {
+      close(item);
+      return saved(item);
+    }
+    if (state !== "draft" && state !== "open") throw invalidState(item, state);
+    if (state === "open" && item.branch === null) {
+      throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
+    }
+    const other = items.find(
+      (i) => i !== item && i.branch !== null && i.branch === item.branch && isActive(i),
+    );
+    if (other) {
+      const message = `${item.branch} already has #${other.id}`;
+      throw new RequestError(409, "branch_has_proposal", message, [`#${other.id}`]);
+    }
+    const kind = state === "open" ? "readied" : "drafted";
+    item.events.push(newEvent(item.state === "closed" ? "reopened" : kind, now()));
+    item.state = state;
+    return saved(item);
+  }
+
+  function judge(item: ItemRecord, body: Body): Response {
+    checkCommit(item, body);
+    const { verdict } = body;
+    if (item.state !== "open") throw invalidState(item, verdict);
+    if (verdict !== "approved" && verdict !== "changes_requested") {
+      throw new RequestError(400, "invalid_request", "The verdict is unknown");
+    }
+    if (verdict === "approved") checkResolved(item);
+    item.verdict = verdict;
+    item.events.push(newEvent(verdict, now(), { commit: headCommit(item) }));
+    return saved(item);
+  }
+
+  function merge(item: ItemRecord, body: Body): Response {
+    checkCommit(item, body);
+    if (item.state !== "open") throw invalidState(item, "merged");
+    if (item.verdict !== "approved") {
+      throw new RequestError(409, "not_approved", `#${item.id} is not approved`);
+    }
+    checkResolved(item);
+    if (item.mergeability !== "mergeable") {
+      const message = `#${item.id} has conflicts`;
+      throw new RequestError(409, "merge_conflict", message, item.conflictPaths);
+    }
+    item.state = "merged";
+    item.mergeCommit = fakeHash(`merge ${item.id}`);
+    item.events.push(newEvent("merged", now(), { commit: headCommit(item) }));
+    if (body.keepOpen !== true) closeFinishedIssues(item);
+    const isUsed = items.some((i) => i !== item && i.issues.some((id) => item.issues.includes(id)));
+    const keptBranchReason =
+      body.deleteBranch === true && isUsed ? "it is used in another worktree" : null;
+    if (body.deleteBranch === true && !isUsed) {
+      item.events.push(newEvent("branch_deleted", now(), { detail: item.branch }));
+    }
+    return saved(item, { keptBranchReason });
+  }
+
+  function closeFinishedIssues(merged: ItemRecord): void {
+    for (const issue of items) {
+      const isNeeded = items.some((i) => i.state === "open" && i.issues.includes(issue.id));
+      if (!merged.issues.includes(issue.id) || isNeeded || issue.state === "closed") continue;
+      close(issue);
+    }
+  }
+
+  function checkResolved(item: ItemRecord): void {
+    const unresolved = item.comments.filter(isUnresolved).map((c) => `${item.id}.${c.number}`);
+    if (!requireResolved || unresolved.length === 0) return;
+    const message = `${unresolved.length} comments are unresolved`;
+    throw new RequestError(409, "unresolved_comments", message, unresolved);
+  }
+
   function addComment(item: ItemRecord, body: Body): Response {
     checkNotDeleted(item);
     const text = requireText(body, "body");
@@ -106,6 +184,8 @@ export function createMockApi(): (request: Request) => Promise<Response> {
       parent: target && (target.parent ?? target.number),
       category: null,
       body: text,
+      commit: headCommit(item),
+      position: null,
       isResolved: false,
       author: USER,
       revision: 0,
@@ -140,7 +220,8 @@ export function createMockApi(): (request: Request) => Promise<Response> {
     }
     comment.isResolved = body.resolved;
     const kind = body.resolved ? "resolved" : "unresolved";
-    item.events.push(newEvent(kind, now(), { comment: comment.number }));
+    const about = { comment: comment.number, commit: headCommit(item) };
+    item.events.push(newEvent(kind, now(), about));
     return saved(item);
   }
 
@@ -198,13 +279,24 @@ export function createMockApi(): (request: Request) => Promise<Response> {
 
     switch (`${request.method} ${resource}`) {
       case "GET repository":
-        return Response.json({ name: "example", baseBranch: "main", userName: USER.name });
+        return Response.json({
+          name: "example",
+          userName: USER.name,
+          settings: { baseBranch: "main", requireResolved, deleteBranchOnMerge: true },
+        });
       case "GET revision":
         return Response.json({ revision: String(revision) });
       case "GET attachments":
         return previewAttachment(Number(id));
       case "DELETE attachments":
         return detach(Number(id));
+    }
+    if (resource === "proposals" && request.method === "POST") {
+      const item = findItem(Number(id));
+      checkNotDeleted(item);
+      const body = (await request.json()) as Body;
+      if (part === "verdicts") return judge(item, body);
+      if (part === "merge") return merge(item, body);
     }
     if (resource !== "items") throw noSuchPage(url);
     if (!id) {
@@ -218,7 +310,7 @@ export function createMockApi(): (request: Request) => Promise<Response> {
     const name = [request.method, part, number && ":number", action].filter(Boolean).join(" ");
     switch (name) {
       case "GET":
-        return Response.json(viewItem(item, items));
+        return Response.json(viewItem(item, items, requireResolved));
       case "PATCH":
         return editItem(item, await readBody());
       case "DELETE":
@@ -254,6 +346,16 @@ function close(item: ItemRecord): void {
   item.events.push(newEvent("closed", now(), { detail: item.state }));
   item.state = "closed";
   item.blockedReason = null;
+}
+
+function isActive(item: ItemRecord): boolean {
+  return item.state === "draft" || item.state === "open";
+}
+
+function checkCommit(item: ItemRecord, body: Body): void {
+  if (body.commit !== headCommit(item)) {
+    throw new RequestError(409, "stale_commit", `${item.branch} has newer commits`);
+  }
 }
 
 function findComment(item: ItemRecord, number: number): CommentRecord {

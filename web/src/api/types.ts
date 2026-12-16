@@ -51,6 +51,18 @@ export interface ItemRef {
   state: IssueState | ProposalState;
 }
 
+/** Where a line comment is. */
+export interface CommentPosition {
+  path: string;
+  line: number | null;
+  /** The same place in the newest commit; null if the line is gone. */
+  currentPath: string | null;
+  currentLine: number | null;
+  isOutdated: boolean;
+  /** The lines up to `line` as they were in the comment's commit. */
+  excerpt: { number: number; html: string }[];
+}
+
 export interface Comment {
   number: number;
   /** The comment it replies to. */
@@ -59,6 +71,9 @@ export interface Comment {
   /** Null once deleted, like bodyHtml. */
   body: string | null;
   bodyHtml: string | null;
+  /** The newest commit of the proposal when it was written. */
+  commit: string | null;
+  position: CommentPosition | null;
   isResolved: boolean;
   author: Author;
   /** How many times it was edited. */
@@ -88,7 +103,10 @@ export interface ItemEvent {
   kind: ItemEventKind;
   /** The comment it is about, or null for the item itself. */
   comment: number | null;
-  /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`. */
+  /** The newest commit of the proposal at that time. */
+  commit: string | null;
+  /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`,
+   * the state before for `closed`. */
   detail: string | null;
   author: Author;
   createdAt: string;
@@ -131,12 +149,38 @@ export interface Issue extends ItemBase {
   dependents: ItemRef[];
 }
 
+export interface Commit {
+  hash: string;
+  subject: string;
+  committedAt: string;
+  /** Whether a rebase or an amend took it out of the branch. */
+  isReplaced: boolean;
+}
+
 export interface Proposal extends ItemBase {
   kind: "proposal";
   state: ProposalState;
   branch: string | null;
   baseBranch: string;
+  headCommit: string | null;
+  mergeCommit: string | null;
   issues: ItemRef[];
+  commits: Commit[];
+  /** The last verdict, or null if there is none for the newest commit. */
+  verdict: Verdict | null;
+  /** Error codes of what stops an approval, such as `unresolved_comments`. */
+  approveBlockers: string[];
+  mergeability: {
+    status: Mergeability;
+    /** The files with conflicts. */
+    paths: string[];
+  };
+}
+
+export interface MergeOptions {
+  squash: boolean;
+  keepOpen: boolean;
+  deleteBranch: boolean;
 }
 
 export type Item = Issue | Proposal;
@@ -156,6 +200,10 @@ export interface AttachmentPreview {
 
 export interface Repository {
   name: string;
-  baseBranch: string;
   userName: string;
+  settings: {
+    baseBranch: string;
+    requireResolved: boolean;
+    deleteBranchOnMerge: boolean;
+  };
 }

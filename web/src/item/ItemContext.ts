@@ -8,10 +8,13 @@ export interface ItemSession {
   item: Item;
   /** Sends a change to `/api/items/<id><path>`, then reads the item again. */
   send: (method: string, path: string, body?: unknown) => Promise<void>;
+  /** Reads the item again, after a change sent in another way. */
+  reload: () => void;
   attach: (file: File) => Promise<Attachment>;
   detach: (attachment: Attachment) => Promise<void>;
   /** Whether the user of these pages wrote it, and so can edit and delete it. */
   isOwn: (author: Author) => boolean;
+  repository: Repository;
 }
 
 export const ItemContext = createContext<ItemSession>();
@@ -41,6 +44,7 @@ export function createItemSession(id: Accessor<string>): ItemSession {
       await sendJson(method, `/api/items/${id()}${path}`, body);
       refresh(item);
     },
+    reload: () => refresh(item),
     async attach(original) {
       const file = await shrinkImage(original);
       const path = `/api/items/${id()}/attachments?name=${encodeURIComponent(file.name)}`;
@@ -55,10 +59,15 @@ export function createItemSession(id: Accessor<string>): ItemSession {
       refresh(item);
     },
     isOwn: (author) => author.kind === "human" && author.name === repository.userName,
+    repository,
   };
 }
 
-/** Comments have a number, branches a name and everything else an id. */
-function entryKey(entry: { id?: number; number?: number; name?: string }) {
-  return entry.id ?? entry.number ?? entry.name;
+/** What tells the entries of a list apart when it is read again. */
+function entryKey(entry: unknown): unknown {
+  if (typeof entry !== "object" || entry === null) return entry;
+  for (const key of ["id", "number", "hash", "name"]) {
+    if (key in entry) return Object.entries(entry).find(([name]) => name === key)?.[1];
+  }
+  return undefined;
 }

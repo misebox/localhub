@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Item, ItemList, ProposalSummary } from "../src/api/types.ts";
+import type { Item, ItemList, Proposal, ProposalSummary } from "../src/api/types.ts";
 import { createMockApi } from "./api.ts";
 
 type Handle = ReturnType<typeof createMockApi>;
@@ -28,7 +28,7 @@ test("the active state leaves out merged and closed proposals", async () => {
 test("proposals without a verdict go last in both directions", async () => {
   for (const dir of ["asc", "desc"]) {
     const { items } = await listProposals(`state=active&sort=verdict&dir=${dir}`);
-    expect(items.slice(2).map((item) => item.id)).toEqual([118, 116]);
+    expect(items.slice(1).map((item) => item.id)).toEqual([118, 116, 113]);
   }
 });
 
@@ -79,4 +79,38 @@ test("a deleted issue is closed, hidden in lists and keeps its history", async (
   expect((list.body as ItemList<ProposalSummary>).items.some((i) => i.id === 112)).toBe(false);
   const history = await send(handle, "GET", "items/112/revisions");
   expect(history.body.revisions).toHaveLength(1);
+});
+
+test("a merge needs an approval of the newest commit, then closes the issue", async () => {
+  const handle = createMockApi();
+  const { headCommit: commit } = (await send(handle, "GET", "items/118")).body;
+  const early = await send(handle, "POST", "proposals/118/merge", { commit });
+  expect(early.body.error.code).toBe("not_approved");
+  const stale = await send(handle, "POST", "proposals/118/verdicts", {
+    verdict: "approved",
+    commit: "old",
+  });
+  expect(stale.body.error.code).toBe("stale_commit");
+  await send(handle, "POST", "proposals/118/verdicts", { verdict: "approved", commit });
+  const { body } = await send(handle, "POST", "proposals/118/merge", { commit });
+  expect(body.state).toBe("merged");
+  const states = (body as Proposal).issues.map(({ id, state }) => [id, state]);
+  expect(states).toEqual([
+    [111, "open"],
+    [117, "closed"],
+  ]);
+});
+
+test("unresolved comments stop an approval only if the project asks for it", async () => {
+  const handle = createMockApi({ requireResolved: true });
+  const { headCommit: commit, approveBlockers } = (await send(handle, "GET", "items/113")).body;
+  expect(approveBlockers).toEqual(["unresolved_comments"]);
+  const verdict = { verdict: "approved", commit };
+  const { body } = await send(handle, "POST", "proposals/113/verdicts", verdict);
+  expect(body.error.code).toBe("unresolved_comments");
+});
+
+test("a draft without a branch cannot be opened", async () => {
+  const { body } = await send(createMockApi(), "PUT", "items/116/state", { state: "open" });
+  expect(body.error.code).toBe("invalid_state");
 });

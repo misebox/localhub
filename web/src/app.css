@@ -457,6 +457,9 @@ tbody a:not(.row-link) {
 .section-bar h2 {
   margin: 0;
 }
+.attachments > p {
+  margin: 8px 0 0;
+}
 .attachments > ul {
   margin: 8px 0 0;
   padding: 0;
@@ -488,6 +491,101 @@ tbody a:not(.row-link) {
 }
 .preview .prose {
   margin-top: 12px;
+}
+
+/* Proposal */
+.panel {
+  margin-top: 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.panel > p {
+  margin: 8px 0 0;
+}
+.panel > p:first-child {
+  margin-top: 0;
+}
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checks li + li {
+  margin-top: 4px;
+}
+.panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.panel-buttons > .so-button--primary {
+  margin-left: auto;
+}
+.options {
+  display: grid;
+  gap: 10px;
+}
+.warning-text {
+  color: var(--blocked);
+}
+.commit-link code {
+  color: var(--signal);
+}
+.commit {
+  position: relative;
+  margin: 24px 0 16px;
+  padding-left: 16px;
+}
+.commit::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.commit.is-replaced {
+  color: var(--muted);
+}
+.commit.is-replaced::before {
+  background: var(--edge);
+}
+.excerpt-box {
+  margin: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.excerpt-box > p {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+.excerpt-box table {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid var(--rule);
+  font: 12.5px/1.65 var(--mono);
+}
+.excerpt-box td {
+  padding: 0 8px;
+}
+.excerpt-box tr:last-child {
+  background: color-mix(in srgb, var(--signal) 8%, transparent);
+}
+.line-number {
+  width: 1%;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+.line-code {
+  white-space: pre;
+  tab-size: 4;
 }
 
 /* Conversation */

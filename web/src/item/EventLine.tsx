@@ -2,13 +2,15 @@ import { Show } from "solid-js";
 import type { ItemEvent, ItemEventKind } from "../api/types.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
+import { CommentLink } from "./CommentLink.tsx";
+import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
 
 const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   approved: "approved",
   changes_requested: "requested changes",
-  resolved: "resolved a comment",
-  unresolved: "unresolved a comment",
+  resolved: "resolved",
+  unresolved: "unresolved",
   blocked: "marked it as blocked:",
   unblocked: "unblocked it",
   closed: "closed it",
@@ -24,7 +26,13 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
 export function EventLine(props: { event: ItemEvent }) {
   return (
     <p class="event">
-      <AuthorName author={props.event.author} /> {EVENT_TEXT[props.event.kind]}{" "}
+      <AuthorName author={props.event.author} />{" "}
+      <Show
+        when={props.event.kind === "approved" || props.event.kind === "changes_requested"}
+        fallback={EVENT_TEXT[props.event.kind]}
+      >
+        <StateLabel state={props.event.kind} />
+      </Show>{" "}
       <Detail event={props.event} /> <Time at={props.event.createdAt} />
     </p>
   );
@@ -37,6 +45,7 @@ function Detail(props: { event: ItemEvent }) {
       <Show when={isBranch() && props.event.detail}>
         {(branch) => <BranchLink branch={branch()} />}
       </Show>
+      <Show when={props.event.comment}>{(comment) => <CommentLink comment={comment()} />}</Show>
       <Show when={props.event.kind === "blocked"}>{props.event.detail}</Show>
     </>
   );
