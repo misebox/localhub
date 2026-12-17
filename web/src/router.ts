@@ -1,6 +1,10 @@
 import { createRouter } from "@solidjs/router";
 import { BlobPage } from "./pages/BlobPage.tsx";
 import { BranchCommitsPage } from "./pages/BranchCommitsPage.tsx";
+import { BranchesPage } from "./pages/BranchesPage.tsx";
+import { CommandPage, CommandsPage } from "./pages/CommandsPage.tsx";
+import { RunPage } from "./pages/RunPage.tsx";
+import { TriggersPage } from "./pages/TriggersPage.tsx";
 import { CommitPage } from "./pages/CommitPage.tsx";
 import { IssuesPage } from "./pages/IssuesPage.tsx";
 import {
@@ -30,6 +34,11 @@ export const Router = createRouter({
     { path: "/project", component: PolicyPage },
     { path: "/project/memory", component: MemoryPage },
     { path: "/project/settings", component: SettingsPage },
+    { path: "/project/commands", component: CommandsPage },
+    { path: "/project/commands/:name", component: CommandPage },
+    { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
+    { path: "/project/triggers", component: TriggersPage },
+    { path: "/branches", component: BranchesPage },
     { path: "/commits/*ref", component: BranchCommitsPage },
     { path: "/commit/:hash", component: CommitPage },
     { path: "/tree/*at", component: TreePage },

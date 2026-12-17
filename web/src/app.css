@@ -195,9 +195,63 @@ main > .so-alert {
   --g: var(--g-check);
 }
 .s-changes-requested,
-.s-conflicts {
+.s-conflicts,
+.s-failed {
   --s: var(--danger);
   --g: var(--g-mark);
+}
+.s-succeeded {
+  --s: var(--open);
+  --g: var(--g-check);
+}
+.s-running {
+  --s: var(--blocked);
+  --g: var(--g-ring);
+}
+.s-cancelled,
+.s-interrupted {
+  --s: var(--muted);
+  --g: var(--g-slash);
+}
+
+/* The output of a run */
+.run-log {
+  max-height: 70vh;
+  overflow: auto;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--soft);
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.row-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.job ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.job li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.run-select {
+  min-width: 9rem;
+}
+.ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.ref-list a {
+  white-space: nowrap;
 }
 .label {
   position: relative;

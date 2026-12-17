@@ -19,7 +19,21 @@ export function listMergeProblems(proposal: Proposal): string[] {
     problems.push(`Conflicts with ${proposal.baseBranch}`);
   }
   if (proposal.mergeability.status === "unknown") problems.push("The branch was not found");
+  const checkProblem = describeCheckProblem(proposal);
+  if (checkProblem) problems.push(checkProblem);
   return problems;
+}
+
+/** Why Proposal Check stops a merge; null if it does not. */
+function describeCheckProblem({ isCheckRequired, check, headCommit }: Proposal): string | null {
+  if (!isCheckRequired) return null;
+  if (check === null || check.commit !== headCommit) {
+    return "Proposal Check has not run on the newest commit";
+  }
+  if (check.state === "succeeded") return null;
+  return check.state === "waiting" || check.state === "running"
+    ? "Proposal Check is running"
+    : `Proposal Check ${check.state}`;
 }
 
 export function countUnresolved(proposal: Pick<Proposal, "comments" | "events">): number {

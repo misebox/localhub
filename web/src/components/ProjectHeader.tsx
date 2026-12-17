@@ -4,6 +4,8 @@ import { Tabs } from "./Tabs.tsx";
 const TABS = [
   { label: "Policy", href: "/project" },
   { label: "Memory", href: "/project/memory" },
+  { label: "Commands", href: "/project/commands" },
+  { label: "Triggers", href: "/project/triggers" },
   { label: "Settings", href: "/project/settings" },
 ] as const;
 

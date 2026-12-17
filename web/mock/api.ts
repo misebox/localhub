@@ -2,17 +2,23 @@ import type {
   Author,
   Branch,
   BranchCommits,
+  CommandFields,
   Commit,
   CommitDetail,
   ConflictResolution,
+  EnvVar,
   FileContent,
   IssueState,
   ItemEvent,
+  ItemRef,
   Policy,
   ProposalDiff,
   Repository as RepositoryView,
   Tree,
+  Trigger,
 } from "../src/api/types.ts";
+import { Commands, MAX_COMMANDS } from "./commands.ts";
+import { RequestError } from "./errors.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
 import {
@@ -36,21 +42,11 @@ import { headCommit, isUnresolved, viewItem, viewSummary } from "./views.ts";
 const COMMITS_PER_PAGE = 50;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
-class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 type Body = Record<string, unknown>;
 
 /** The API of docs/design.md over data in memory. */
 export function createMockApi(
-  options: { requireResolved?: boolean } = {},
+  options: { requireResolved?: boolean; clock?: () => number } = {},
 ): (request: Request) => Promise<Response> {
   let { requireResolved = false } = options;
   let [projectName, baseBranch, deleteBranchOnMerge] = ["example", "", true];
@@ -58,6 +54,8 @@ export function createMockApi(
   const items = createItems();
   const repository = new Repository(items);
   checkConflicts();
+  const commands = new Commands(options.clock ?? Date.now);
+  seedCommands();
   let revision = 1;
   let nextAttachmentId = 100;
 
@@ -82,8 +80,31 @@ export function createMockApi(
 
   const changed = (item: ItemRecord, more: object = {}): Response => {
     revision++;
-    return Response.json({ ...viewItem(item, items, repository, requireResolved), ...more });
+    return Response.json({ ...view(item), ...more });
   };
+
+  const view = (item: ItemRecord) => {
+    const found = viewItem(item, items, repository, requireResolved);
+    if (found.kind !== "proposal") return found;
+    return {
+      ...found,
+      check: commands.latestOf(item.id, "proposal_check"),
+      isCheckRequired: commands.isCheckRequired && commands.triggers.proposal_check.length > 0,
+      afterMerge: commands.latestOf(item.id, "after_merge"),
+    };
+  };
+
+  function startCheck(item: ItemRecord): Response {
+    checkNotDeleted(item);
+    if (!isActive(item)) throw invalidState(item, "checked");
+    const place = checkPlace(item);
+    if (place === null) throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
+    if (commands.startCheck(place) === null) {
+      const message = "Proposal Check has no commands";
+      throw new RequestError(409, "invalid_state", message);
+    }
+    return changed(item);
+  }
 
   function add(item: ItemRecord): Response {
     items.push(item);
@@ -92,6 +113,25 @@ export function createMockApi(
   }
 
   const nextId = () => Math.max(...items.map((item) => item.id)) + 1;
+
+  /** Commands as a project has them, with Proposal Check run on the active proposals. */
+  function seedCommands(): void {
+    commands.create({ name: "test", line: "bun test", isShortcut: true });
+    commands.create({ name: "lint", line: "bun run lint", dir: "web", isShortcut: true });
+    commands.create({
+      name: "build",
+      line: "bun run build",
+      envFiles: [".env.example"],
+      env: [{ name: "NODE_ENV", value: "production" }],
+    });
+    commands.setTrigger("proposal_check", { commands: ["test", "lint"] });
+    commands.setTrigger("after_merge", { commands: ["build"] });
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
+    for (const item of items.filter(isActive)) {
+      const place = checkPlace(item);
+      if (place) commands.startCheck(place, hourAgo);
+    }
+  }
 
   function createIssue(body: Body): Response {
     const draft = {
@@ -116,20 +156,21 @@ export function createMockApi(
     const issues = body.issues ? readIssueIds(body.issues) : owner ? [owner.id] : [];
     const commits = branch === null ? [] : viewNewCommits(branch);
     const title = body.title ?? items.find((i) => i.id === issues[0])?.title;
-    return add(
-      newRecord(
-        nextId(),
-        "proposal",
-        requireText({ title: title ?? commits[0]?.subject }, "title"),
-        {
-          ...readNew(body),
-          state: body.isDraft === true ? "draft" : "open",
-          branch,
-          issues,
-          commits,
-        },
-      ),
+    const item = newRecord(
+      nextId(),
+      "proposal",
+      requireText({ title: title ?? commits[0]?.subject }, "title"),
+      {
+        ...readNew(body),
+        state: body.isDraft === true ? "draft" : "open",
+        branch,
+        issues,
+        commits,
+      },
     );
+    const place = checkPlace(item);
+    if (place) commands.startCheck(place);
+    return add(item);
   }
 
   /** The commits that only the branch has, oldest first. */
@@ -179,15 +220,101 @@ export function createMockApi(
   function listBranches(): Branch[] {
     return [...repository.branches.keys()].map((name) => {
       const issue = items.find((i) => i.kind === "issue" && i.branches.includes(name));
+      const proposals = items
+        .filter((i) => i.kind === "proposal" && i.branch === name)
+        .toReversed();
+      const linked = proposals.flatMap((proposal) => proposal.issues).map(findItem);
+      const issues = [...new Set([...(issue ? [issue] : []), ...linked])];
       return {
         name,
         baseBranch: BASE_BRANCH,
         issue: issue
           ? { id: issue.id, title: issue.title, state: issue.state as IssueState }
           : null,
-        proposal: items.find((i) => i.branch === name && isActive(i))?.id ?? null,
+        proposal: proposals.find(isActive)?.id ?? null,
+        lastCommit: toCommit(repository.head(name)),
+        proposals: proposals.map(refOf),
+        issues: issues.map(refOf),
+        isBase: name === BASE_BRANCH,
+        deleteBlocker: deleteBlocker(name),
       };
     });
+  }
+
+  /** Why a branch cannot be deleted, or null; as `DELETE /api/branches` decides it. */
+  function deleteBlocker(name: string): string | null {
+    if (name === BASE_BRANCH) return "it is the base branch";
+    const proposals = items.filter((i) => i.kind === "proposal" && i.branch === name);
+    const active = proposals.find(isActive);
+    if (active) return `#${active.id} is open on it`;
+    const head = repository.head(name);
+    if (proposals.some((p) => p.state === "merged" && headCommit(p) === head.hash)) return null;
+    if (!repository.log(repository.head(BASE_BRANCH)).includes(head)) {
+      return "it has commits that are not merged";
+    }
+    const issue = items.find((i) => i.kind === "issue" && i.branches.includes(name));
+    return issue && issue.state !== "closed" ? `#${issue.id} is not closed` : null;
+  }
+
+  function deleteBranch(name: string): Response {
+    if (!repository.branches.has(name)) {
+      throw new RequestError(404, "not_found", `there is no branch ${name}`);
+    }
+    const blocker = deleteBlocker(name);
+    if (blocker) throw new RequestError(409, "invalid_state", `cannot delete ${name}: ${blocker}`);
+    repository.branches.delete(name);
+    revision++;
+    return Response.json({ branches: listBranches() });
+  }
+
+  function changes(response: object): Response {
+    revision++;
+    return Response.json(response);
+  }
+
+  async function answerCommands(request: Request, parts: string[]): Promise<Response | null> {
+    const [resource, name = "", part] = parts.map(decodeURIComponent);
+    const readBody = async () => (await request.json()) as Body;
+    switch (`${request.method} ${resource}${name ? " :name" : ""}${part ? ` ${part}` : ""}`) {
+      case "GET commands":
+        return Response.json({ commands: commands.list(), maxCount: MAX_COMMANDS });
+      case "POST commands":
+        return changes(commands.create(readFields(await readBody())));
+      case "GET commands :name": {
+        const command = commands.find(name);
+        return Response.json({ command: commands.view(command), runs: commands.runsOf(command) });
+      }
+      case "PATCH commands :name":
+        return changes(commands.edit(name, readFields(await readBody())));
+      case "DELETE commands :name":
+        commands.delete(name);
+        return changes({ commands: commands.list(), maxCount: MAX_COMMANDS });
+      case "POST commands :name runs": {
+        const command = commands.find(name);
+        const body = await readBody();
+        const branch = typeof body.branch === "string" ? body.branch : BASE_BRANCH;
+        const origin =
+          typeof body.branch === "string" ? ("branch" as const) : ("shortcut" as const);
+        const commit = findCommit(branch).hash;
+        return changes(commands.start(command, { origin, branch, commit, proposal: null }));
+      }
+      case "GET runs :name":
+        return Response.json(commands.viewRunWithLog(Number(name)));
+      case "POST runs :name cancel":
+        return changes(commands.cancel(Number(name)));
+      case "GET triggers":
+        return Response.json(commands.viewTriggers());
+      case "PUT triggers :name": {
+        const trigger = { "proposal-check": "proposal_check", "after-merge": "after_merge" }[name];
+        if (trigger === undefined) return null;
+        return changes(commands.setTrigger(trigger as Trigger, await readBody()));
+      }
+      case "DELETE branches": {
+        const url = new URL(request.url);
+        return deleteBranch(url.searchParams.get("name") ?? "");
+      }
+    }
+    return null;
   }
 
   const viewPolicy = (): Policy => ({
@@ -328,6 +455,7 @@ export function createMockApi(
       const message = `#${item.id} has conflicts in ${item.conflictPaths.join(", ")}`;
       throw new RequestError(409, "merge_conflict", message);
     }
+    commands.checkPassed(item.id, headCommit(item) ?? "");
     const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
     const { files } = repository.merge(head, base);
     item.state = "merged";
@@ -345,6 +473,8 @@ export function createMockApi(
       item.events.push(newEvent("branch_deleted", now(), { detail: item.branch }));
       repository.branches.delete(item.branch ?? "");
     }
+    const after = { origin: "after_merge" as const, branch: BASE_BRANCH, proposal: item.id };
+    commands.startAfterMerge({ ...after, commit: item.mergeCommit ?? "" });
     return saved(item, { keptBranchReason });
   }
 
@@ -644,6 +774,8 @@ export function createMockApi(
     const url = new URL(request.url);
     const [root, resource, id, part, number, action, detail] = url.pathname.split("/").slice(1);
     if (root === "files" && request.method === "GET") return sendFile(Number(resource), url);
+    const answer = await answerCommands(request, url.pathname.split("/").slice(2));
+    if (answer) return answer;
 
     switch (`${request.method} ${resource}`) {
       case "GET repository":
@@ -661,7 +793,8 @@ export function createMockApi(
       case "POST issues":
         return createIssue((await request.json()) as Body);
       case "GET revision":
-        return Response.json({ revision: String(revision) });
+        // A run that ends changes the data too.
+        return Response.json({ revision: `${revision}.${commands.countEnded()}` });
       case "GET attachments":
         return previewAttachment(Number(id));
       case "DELETE attachments":
@@ -685,6 +818,7 @@ export function createMockApi(
         if (number === "preview") return previewResolution(item, resolution);
         if (number === "resolution") return commitResolution(item, resolution);
       }
+      if (part === "check") return startCheck(item);
       checkNotDeleted(item);
       const body = (await request.json()) as Body;
       if (part === "verdicts") return judge(item, body);
@@ -704,7 +838,7 @@ export function createMockApi(
       .join(" ");
     switch (name) {
       case "GET":
-        return Response.json(viewItem(item, items, repository, requireResolved));
+        return Response.json(view(item));
       case "PATCH":
         return editItem(item, await readBody());
       case "DELETE":
@@ -753,6 +887,31 @@ export function createMockApi(
       return Response.json({ error: { code, message } }, { status: error.status });
     }
   };
+}
+
+/** Where Proposal Check of a proposal runs; null without a branch. */
+function checkPlace(item: ItemRecord) {
+  const commit = headCommit(item);
+  if (item.branch === null || commit === null) return null;
+  return { origin: "proposal_check" as const, branch: item.branch, commit, proposal: item.id };
+}
+
+function refOf(item: ItemRecord): ItemRef {
+  return { id: item.id, title: item.title, state: item.state as ItemRef["state"] };
+}
+
+/** The fields of a command that a body sets. */
+function readFields(body: Body): CommandFields {
+  const fields: CommandFields = {};
+  for (const key of ["name", "line", "dir"] as const) {
+    if (typeof body[key] === "string") fields[key] = body[key];
+  }
+  if (Array.isArray(body.envFiles)) fields.envFiles = body.envFiles.map(String);
+  if (Array.isArray(body.env)) {
+    fields.env = (body.env as EnvVar[]).map(({ name, value }) => ({ name, value }));
+  }
+  if (typeof body.isShortcut === "boolean") fields.isShortcut = body.isShortcut;
+  return fields;
 }
 
 /** What new issues and proposals have in common. */

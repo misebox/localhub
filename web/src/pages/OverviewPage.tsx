@@ -1,10 +1,13 @@
-import { createMemo, createSignal, isPending, Loading, Show } from "solid-js";
-import type { IssueSummary, ItemKind, ProposalSummary } from "../api/types.ts";
+import { createMemo, createSignal, Errored, isPending, Loading, Show } from "solid-js";
+import { createRemote } from "../api/createRemote.ts";
+import type { Command, IssueSummary, ItemKind, ProposalSummary, Triggers } from "../api/types.ts";
+import { JobSummary } from "../commands/JobSummary.tsx";
+import { ShortcutButtons } from "../commands/RunControls.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { ACTIVE_PROPOSAL_COLUMNS, ISSUE_COLUMNS } from "../lists/columns.tsx";
 import { createItemList } from "../lists/createItemList.ts";
 import { LISTS, markSortable, parseListQuery, sortBy, type ListQuery } from "../lists/listQuery.ts";
-import { Skeleton, Table, type Column } from "../ui";
+import { Alert, Skeleton, Table, type Column } from "../ui";
 
 // Outside the page, so that coming back to it keeps the order.
 const orders = { issue: createOrder("issue"), proposal: createOrder("proposal") };
@@ -21,8 +24,38 @@ export function OverviewPage() {
   return (
     <>
       <PageTitle text="Overview" />
+      <Errored fallback={null}>
+        <Loading>
+          <Commands />
+        </Loading>
+      </Errored>
       <ActiveItems kind="proposal" title="Proposals" columns={ACTIVE_PROPOSAL_COLUMNS} />
       <ActiveItems kind="issue" title="Issues" columns={ISSUE_COLUMNS} />
+    </>
+  );
+}
+
+/** A failed After Merge, and the buttons of the shortcut commands. */
+function Commands() {
+  const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
+  const triggers = createRemote<Triggers>(() => "/api/triggers");
+  const failed = () => {
+    const job = triggers().afterMerge.latest;
+    return job && (job.state === "failed" || job.state === "interrupted") ? job : null;
+  };
+  return (
+    <>
+      <Show when={failed()}>
+        {(job) => (
+          <Alert variant="danger">
+            <p>
+              After Merge of <a href={`/${job().proposal}`}>#{job().proposal}</a> {job().state}.
+            </p>
+            <JobSummary job={job()} />
+          </Alert>
+        )}
+      </Show>
+      <ShortcutButtons commands={list().commands} />
     </>
   );
 }

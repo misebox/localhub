@@ -190,6 +190,12 @@ export interface Proposal extends ItemBase {
     /** The files with conflicts. */
     paths: string[];
   };
+  /** The newest Proposal Check, or null if there was none. */
+  check: Job | null;
+  /** Whether the newest commit must pass Proposal Check to be merged. */
+  isCheckRequired: boolean;
+  /** The newest After Merge of the proposal. */
+  afterMerge: Job | null;
 }
 
 export interface DiffLine {
@@ -343,6 +349,88 @@ export interface Branch {
   issue: ItemRef | null;
   /** Its draft or open proposal. */
   proposal: number | null;
+  lastCommit: Commit;
+  /** All its proposals, newest first. */
+  proposals: ItemRef[];
+  /** The issue it was made for, and those of its proposals. */
+  issues: ItemRef[];
+  isBase: boolean;
+  /** Why it cannot be deleted, or null if it can. */
+  deleteBlocker: string | null;
+}
+
+export type Trigger = "proposal_check" | "after_merge";
+export type RunOrigin = "cli" | "shortcut" | "branch" | Trigger;
+export type RunState = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type JobState = "waiting" | RunState;
+
+export interface EnvVar {
+  name: string;
+  value: string;
+}
+
+/** A line of shell with a name, which runs in a worktree. */
+export interface Command {
+  id: number;
+  name: string;
+  line: string;
+  /** Where it runs, from the root of the worktree; empty for the root. */
+  dir: string;
+  /** Read in order before it runs, from the root of the repository. */
+  envFiles: string[];
+  /** Set after the files. */
+  env: EnvVar[];
+  /** Whether the overview page has a button for it. */
+  isShortcut: boolean;
+  triggers: Trigger[];
+  lastRun: Run | null;
+}
+
+/** What `PATCH /api/commands/<name>` and `POST /api/commands` take. */
+export type CommandFields = Partial<
+  Pick<Command, "name" | "line" | "dir" | "envFiles" | "env" | "isShortcut">
+>;
+
+/** One run of a command. */
+export interface Run {
+  id: number;
+  /** The name and the line as they were when it ran. */
+  name: string;
+  line: string;
+  /** The command as it is named now; null once it is deleted. */
+  commandName: string | null;
+  state: RunState;
+  exitCode: number | null;
+  origin: RunOrigin;
+  branch: string | null;
+  commit: string | null;
+  proposal: number | null;
+  author: Author;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface RunWithLog extends Run {
+  /** The last 1000 lines of its output. */
+  log: string;
+}
+
+/** A run of the commands of a trigger. */
+export interface Job {
+  id: number;
+  state: JobState;
+  proposal: number | null;
+  commit: string | null;
+  /** Why it stopped before its commands. */
+  note: string | null;
+  runs: { id: number; name: string; state: RunState; exitCode: number | null }[];
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface Triggers {
+  proposalCheck: { commands: string[]; isRequired: boolean };
+  afterMerge: { commands: string[]; latest: Job | null };
 }
 
 /** The rules for all work in the project. */

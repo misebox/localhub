@@ -56,6 +56,7 @@ function TopBar() {
           <a href="/">Overview</a>
           <a href="/issues">Issues</a>
           <a href="/proposals">Proposals</a>
+          <a href="/branches">Branches</a>
           <a href="/project">Project</a>
         </nav>
       </div>

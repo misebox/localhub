@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Proposal } from "../api/types.ts";
+import type { Job, Proposal } from "../api/types.ts";
 import { listApproveProblems, listMergeProblems, stateBeforeClose } from "./proposal.ts";
 import { testComment, testEvent } from "./testData.ts";
 
@@ -19,6 +19,9 @@ const proposal: Proposal = {
   verdict: "approved",
   approveBlockers: [],
   mergeability: { status: "mergeable", paths: [] },
+  check: null,
+  isCheckRequired: false,
+  afterMerge: null,
   reactions: [],
   comments: [testComment(1), testComment(2, { isResolved: true })],
   events: [],
@@ -47,6 +50,27 @@ test("every problem is named", () => {
     "1 comment to resolve first",
     "Conflicts with main",
   ]);
+});
+
+test("a required Proposal Check stops a merge until the newest commit passes", () => {
+  const check: Job = {
+    id: 1,
+    state: "failed",
+    proposal: 13,
+    commit: "a",
+    note: null,
+    runs: [],
+    createdAt: "2026-01-31T09:00:00Z",
+    finishedAt: "2026-01-31T09:01:00Z",
+  };
+  const required = { ...proposal, isCheckRequired: true };
+  expect(listMergeProblems({ ...proposal, check })).toEqual([]);
+  expect(listMergeProblems(required)).toEqual(["Proposal Check has not run on the newest commit"]);
+  expect(listMergeProblems({ ...required, check })).toEqual(["Proposal Check failed"]);
+  expect(listMergeProblems({ ...required, check: { ...check, commit: "b" } })).toEqual([
+    "Proposal Check has not run on the newest commit",
+  ]);
+  expect(listMergeProblems({ ...required, check: { ...check, state: "succeeded" } })).toEqual([]);
 });
 
 test("a proposal reopens to the state before its last close", () => {
