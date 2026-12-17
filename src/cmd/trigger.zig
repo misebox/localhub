@@ -25,7 +25,9 @@ pub const usage =
     \\                       merge commit after each merge. If one runs, the newest
     \\                       merge waits for it
     \\
-    \\Both run in a worktree of lh under .lh-worktrees/, in the background.
+    \\Both run in a worktree of lh under .lh-worktrees/, in the background. They
+    \\run code that an agent may have written, without asking: keep commands that
+    \\hold production keys or passwords out of them.
     \\
 ;
 

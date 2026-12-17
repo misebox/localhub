@@ -23,10 +23,17 @@ function createOrder(kind: ItemKind) {
 export function OverviewPage() {
   return (
     <>
-      <PageTitle text="Overview" />
+      <div class="title-bar">
+        <PageTitle text="Overview" />
+        <Errored fallback={null}>
+          <Loading>
+            <Shortcuts />
+          </Loading>
+        </Errored>
+      </div>
       <Errored fallback={null}>
         <Loading>
-          <Commands />
+          <FailedAfterMerge />
         </Loading>
       </Errored>
       <ActiveItems kind="proposal" title="Proposals" columns={ACTIVE_PROPOSAL_COLUMNS} />
@@ -35,28 +42,29 @@ export function OverviewPage() {
   );
 }
 
-/** A failed After Merge, and the buttons of the shortcut commands. */
-function Commands() {
+function Shortcuts() {
   const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
+  return <ShortcutButtons commands={list().commands} />;
+}
+
+/** The last After Merge, if it failed. */
+function FailedAfterMerge() {
   const triggers = createRemote<Triggers>(() => "/api/triggers");
   const failed = () => {
     const job = triggers().afterMerge.latest;
     return job && (job.state === "failed" || job.state === "interrupted") ? job : null;
   };
   return (
-    <>
-      <Show when={failed()}>
-        {(job) => (
-          <Alert variant="danger">
-            <p>
-              After Merge of <a href={`/${job().proposal}`}>#{job().proposal}</a> {job().state}.
-            </p>
-            <JobSummary job={job()} />
-          </Alert>
-        )}
-      </Show>
-      <ShortcutButtons commands={list().commands} />
-    </>
+    <Show when={failed()}>
+      {(job) => (
+        <Alert variant="danger">
+          <p>
+            After Merge of <a href={`/${job().proposal}`}>#{job().proposal}</a> {job().state}.
+          </p>
+          <JobSummary job={job()} />
+        </Alert>
+      )}
+    </Show>
   );
 }
 

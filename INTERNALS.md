@@ -10,8 +10,10 @@
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
+├── logs/<name>/<run>.log   the last 1000 lines of each run; the newest 20 of a command
 ├── tmp/                    lock files, edited files, items and requests per session
 └── cache/
+.lh-worktrees/run-<n>/      detached worktrees where commands run, reused when idle
 ```
 
 ## Source structure
@@ -32,6 +34,9 @@ src/
 │   ├── wait.zig        lh wait
 │   ├── ask_watch.zig   hook that tells a session about requests of lh ask
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, access checks, pages, attached files
+│   ├── command.zig     lh command
+│   ├── run.zig         lh run, and lh run-job, which runs a job in the background
+│   ├── trigger.zig     lh trigger: Proposal Check and After Merge
 │   ├── memory.zig
 │   ├── policy.zig
 │   ├── status.zig
@@ -52,6 +57,7 @@ src/
 │   ├── repository.zig  commits, directories, files
 │   ├── project.zig     settings, branches, policy, patterns
 │   ├── conflicts.zig   showing and resolving conflicts
+│   ├── commands.zig    commands, runs and triggers
 │   └── attachments.zig
 ├── lib/                shared utilities
 │   ├── app.zig         what item commands share: config, database, lock, author
@@ -59,6 +65,7 @@ src/
 │   ├── branches.zig    proposal branches: commits, following lines, moving and deleting
 │   ├── creating.zig    creating issues and proposals, for the CLI and the API
 │   ├── merging.zig     merging a proposal, for the CLI and the API
+│   ├── running.zig     running commands: jobs in their own process, worktrees, environment, logs
 │   ├── conflicts.zig   conflicts of a merge, and its tree once they are resolved
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write, checked changes
@@ -66,7 +73,7 @@ src/
 │   ├── patterns.zig    patterns.jsonl read
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
-│   ├── db/             issues, proposals, comments and attachments, and their rules
+│   ├── db/             issues, proposals, comments, attachments, commands and jobs, and their rules
 │   ├── schema/         the tables: 1.sql, and what each later version adds
 │   ├── migrate.zig     moves issues and reviews from files to the database
 │   ├── migrate/        readers of those files

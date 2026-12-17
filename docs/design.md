@@ -433,18 +433,24 @@ lh memory forget <id>
 lh config get [<key>]
 lh config set <key> <value>
 lh command list
+lh command show <name>
 lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
-lh command edit <name> [--name <new>] [--command <command>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut|--no-shortcut]
+lh command edit <name> [--name <new>] [--command <command>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <KEY=VALUE>]... [--no-env] [--shortcut|--no-shortcut]
 lh command remove <name>
 lh run <name>
-lh run list [<name>]
+lh run list [<name>] [--all]
 lh run show <run> / cancel <run>
 lh trigger show
-lh trigger check <name>... [--required|--optional]
-lh trigger after-merge <name>...
+lh trigger check <name>... | --none [--required|--optional]
+lh trigger after-merge <name>... | --none
 lh pr check <id>
 ```
 
+- `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
+- `list`、`show`、`cancel` はコマンドの名前に使えない。
+- `lh run list` は新しい 20 件を出す。`--all` で全件。
+- `lh trigger check` に名前を渡さず `--required` か `--optional` だけを付けると、必須かどうかだけを変える。`--none` は一覧を空にする。
+- `lh run <name>` は出力を端末にも出し、コマンドの終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
@@ -524,7 +530,7 @@ erDiagram
 | 401 | `unauthorized` |
 | 403 | `forbidden_origin`、`not_author` |
 | 404 | `not_found` |
-| 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes` |
+| 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes`、`command_in_use`、`check_not_passed` |
 | 413 | `file_too_large` |
 | 500 | `internal_error` |
 
@@ -534,7 +540,20 @@ erDiagram
 |---|---|
 | `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true } }`。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
 | `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。応答は `GET /api/repository` と同じ |
-| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`proposal` は draft か open の proposal の番号 |
+| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は draft か open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
+| `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
+| `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["proposal_check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
+| `POST /api/commands` | `{ "name": "test", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
+| `GET /api/commands/test` | `{ "command": {…}, "runs": [ラン] }`。ランは新しい順に 50 件。名前は大文字と小文字を区別しない |
+| `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
+| `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
+| `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。そのブランチの最新 commit で実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
+| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`proposal_check`、`after_merge` |
+| `POST /api/runs/7/cancel` | ランと、トリガーなら後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
+| `GET /api/triggers` | `{ "proposalCheck": { "commands": ["test", "lint"], "isRequired": true }, "afterMerge": { "commands": ["build"], "latest": ジョブ } }`。`latest` は最後の After Merge で、なければ `null` |
+| `PUT /api/triggers/proposal-check` | `{ "commands": ["test", "lint"], "isRequired": true }`。変えるものだけを送る。応答は `GET /api/triggers` と同じ |
+| `PUT /api/triggers/after-merge` | `{ "commands": ["build"] }`。応答は `GET /api/triggers` と同じ |
+| `POST /api/proposals/13/check` | Proposal Check を最新の commit で実行する。実行中のものは中止する。コマンドがなければ 409 `invalid_state`。応答は item |
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
@@ -635,6 +654,18 @@ proposal の応答:
   "verdict": null,
   "approveBlockers": ["unresolved_comments"],
   "mergeability": { "status": "conflicting", "paths": ["login.ts"] },
+  "check": {
+    "id": 4,
+    "state": "failed",
+    "proposal": 13,
+    "commit": "d4e5f6…",
+    "note": null,
+    "runs": [{ "id": 7, "name": "test", "state": "failed", "exitCode": 1 }],
+    "createdAt": "2026-01-31T09:16:00Z",
+    "finishedAt": "2026-01-31T09:17:00Z"
+  },
+  "isCheckRequired": true,
+  "afterMerge": null,
   "commits": [
     { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
   ],
@@ -672,11 +703,12 @@ proposal の応答:
 
 - `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
 - `approveBlockers` は approve を止めている理由のエラーコード。
+- `check` は最後の Proposal Check、`afterMerge` は最後の After Merge で、なければ `null`。この形をジョブと呼ぶ。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。`isCheckRequired` は、Proposal Check が必須でコマンドがあるとき `true`。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言。
 
-issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
+issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`check`、`isCheckRequired`、`afterMerge`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
 ```json
 {

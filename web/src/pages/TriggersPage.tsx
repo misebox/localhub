@@ -6,7 +6,7 @@ import { JobSummary } from "../commands/JobSummary.tsx";
 import { commandHref } from "../commands/runs.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
-import { Button, Checkbox, SelectInput, Skeleton } from "../ui";
+import { Alert, Button, Checkbox, SelectInput, Skeleton } from "../ui";
 
 export function TriggersPage() {
   const triggers = createRemote<Triggers>(() => "/api/triggers");
@@ -15,6 +15,10 @@ export function TriggersPage() {
   return (
     <>
       <ProjectHeader tab="Triggers" />
+      <Alert variant="warning">
+        The triggers run code that an agent may have written, without asking. Keep commands that
+        hold production keys or passwords out of them.
+      </Alert>
       <Loading fallback={<Skeleton height="16rem" />}>
         <h2>Proposal Check</h2>
         <p class="muted">

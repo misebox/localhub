@@ -283,6 +283,27 @@ outside the repository gets "not a localhub project".
 - Use `--depends` so no agent starts an issue before the work it needs is
   closed.
 
+## commands: run tests and builds
+
+Name the commands of the project once, then run them by name:
+
+    lh command add test 'bun test'
+    lh command add lint 'bun run lint' --dir web --shortcut
+    lh run test                      # here, with uncommitted changes
+
+Make them run on their own:
+
+    lh trigger check test lint --required   # Proposal Check
+    lh trigger after-merge build            # After Merge
+
+- Proposal Check runs on the newest commit of a proposal when it is made, on
+  new commits while `lh serve` runs, and on `lh pr check <id>`. With
+  `--required`, a proposal is merged only when its newest commit passed.
+- After Merge runs on the merge commit after each merge.
+- Both run in the background, in worktrees under `.lh-worktrees/`.
+  `lh show <id>` shows how they went; `lh run show <run>` shows the output.
+- They run code an agent may have written: keep production keys out of them.
+
 ## settings: change settings
 
     lh config get
@@ -355,14 +376,15 @@ Everything is in `.localhub/` at the repository root:
     policy.md               rules for all work (see `policy`)
     memory/patterns.jsonl   remembered patterns
     config                  settings (see `settings`)
+    logs/                   the output of runs (see `commands`)
 
 - It is excluded from git, so it stays on this machine, in this clone.
 - A new clone starts empty. To keep the data, back up the directory.
 - The commits of proposals are kept in git under `refs/lh/`, so they can be
   shown after their branch is changed or deleted.
 
-Worktrees made by `lh issue start --worktree` are in `.lh-worktrees/` at
-the repository root, also excluded from git.
+Worktrees made by `lh issue start --worktree`, and those where commands run,
+are in `.lh-worktrees/` at the repository root, also excluded from git.
 
 ## remove: stop using lh
 
