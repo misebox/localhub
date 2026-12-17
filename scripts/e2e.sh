@@ -173,6 +173,22 @@ ok "$lh" update
 ok "$lh" config get version
 lacks "0.0.1"
 
+# update replaces a name that is not valid UTF-8, and keeps any other name.
+cp .localhub/config "$work/config"
+grep -v '^repository_name = ' "$work/config" >.localhub/config
+printf 'repository_name = \252\252\252\n' >>.localhub/config
+ok "$lh" update --dry-run
+has "update     .localhub/config (broken repository_name -> $(basename "$PWD"))"
+ok "$lh" update
+ok "$lh" config get repository_name
+has "$(basename "$PWD")"
+ok "$lh" config set repository_name "別の名前"
+ok "$lh" update
+lacks ".localhub/config"
+ok "$lh" config get repository_name
+has "別の名前"
+cp "$work/config" .localhub/config
+
 # An edited command is kept; the new version goes next to it.
 echo "my note" >>.claude/commands/lh-work.md
 ok "$lh" update

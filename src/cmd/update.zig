@@ -134,7 +134,7 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     }
     if (missing_dirs > 0) try report(io, .create, paths.localhub_dir ++ "/", "data directories");
 
-    try updateVersion(allocator, io, dry_run);
+    try updateConfig(allocator, io, dry_run);
 
     // Managed files
     const installed = try files.readOptional(io, allocator, installed_record_path, 1 << 20) orelse try allocator.dupe(u8, "");
@@ -200,18 +200,33 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     try reportLegacy(allocator, io);
 }
 
-/// Record in .localhub/config the lh version that wrote the files. Before
+/// Record in .localhub/config the lh version that wrote the files, and replace
+/// a repository name that is not valid UTF-8 with the directory name. Before
 /// `lh init` has written the config (init --dry-run), there is nothing to do.
-fn updateVersion(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
+fn updateConfig(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     if (!files.exists(io, config_mod.path)) return;
     var cfg = try config_mod.read(allocator, io, config_mod.path);
     defer cfg.deinit(allocator);
-    if (std.mem.eql(u8, cfg.version, version)) return;
 
-    var note_buf: [64]u8 = undefined;
-    const old = if (cfg.version.len > 0) cfg.version else "none";
-    const note = std.fmt.bufPrint(&note_buf, "version {s} -> {s}", .{ old, version }) catch "version";
-    try report(io, .update, config_mod.path, note);
+    const root = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(root);
+    const directory_name = std.fs.path.basename(root);
+
+    const is_old = !std.mem.eql(u8, cfg.version, version);
+    const is_name_broken = needsName(cfg.repository_name, directory_name);
+    if (!is_old and !is_name_broken) return;
+
+    if (is_old) {
+        const old = if (cfg.version.len > 0) cfg.version else "none";
+        const note = try std.fmt.allocPrint(allocator, "version {s} -> {s}", .{ old, version });
+        defer allocator.free(note);
+        try report(io, .update, config_mod.path, note);
+    }
+    if (is_name_broken) {
+        const note = try std.fmt.allocPrint(allocator, "broken repository_name -> {s}", .{directory_name});
+        defer allocator.free(note);
+        try report(io, .update, config_mod.path, note);
+    }
     if (dry_run) return;
 
     var lk = try lock_mod.Lock.acquire(io, config_mod.lock_path);
@@ -219,7 +234,14 @@ fn updateVersion(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     var latest = try config_mod.read(allocator, io, config_mod.path);
     defer latest.deinit(allocator);
     try config_mod.replace(allocator, &latest.version, version);
+    if (needsName(latest.repository_name, directory_name)) {
+        try config_mod.replace(allocator, &latest.repository_name, directory_name);
+    }
     try config_mod.write(io, config_mod.path, latest);
+}
+
+fn needsName(repository_name: []const u8, directory_name: []const u8) bool {
+    return !std.unicode.utf8ValidateSlice(repository_name) and std.unicode.utf8ValidateSlice(directory_name);
 }
 
 fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {

@@ -71,6 +71,8 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 
 `lh update` replaces a slash command, hook script or the `## localhub` section only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix (for the section: `CLAUDE.local.md.lh-new`).
 
+If `repository_name` in `.localhub/config` is not valid UTF-8, `lh update` replaces it with the directory name.
+
 It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/reviews/`) to the database. Issues keep their numbers, and the reviews of a branch become one proposal. The files go to `.localhub/backup/`.
 
 `lh uninstall` undoes this, and `lh uninstall --dry-run` shows what it would do:
