@@ -11,6 +11,10 @@
 | item | issue と proposal の総称 |
 | コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
 | 判定 | proposal への `approve` または `request-changes` |
+| コマンド | 名前を付けて登録した 1 行のシェルコマンド |
+| ラン | コマンドの 1 回の実行 |
+| Proposal Check | proposal に commit が増えるたびに実行するコマンドの並び |
+| After Merge | マージのあとに実行するコマンドの並び |
 
 ## 番号
 
@@ -299,6 +303,69 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 `CLAUDE.local.md` の `## localhub` の節が `@.localhub/policy.md` で方針を読み込む。
 
+## コマンズ
+
+### コマンド
+
+| 項目 | 内容 |
+|---|---|
+| 名前 | プロジェクト内で一意。変えられる |
+| コマンド | 1 行。`sh -c` で実行するので `&&` も使える。リポジトリに commit したスクリプトを呼ぶ使い方を想定する |
+| 実行パス | worktree のルートからの相対パス。省くとルート |
+| env ファイル | リポジトリ本体のルートからの相対パス。0 個以上 |
+| 環境変数 | `KEY=VALUE`。0 個以上 |
+| ショートカット | オンにすると、`/` の右上にボタンを出す |
+
+- `.localhub/lh.db` に保存する。commit されず、値は平文で持つ。
+- 環境変数は、lh を起動した環境、env ファイル、個別の環境変数の順に重ね、後のものを優先する。
+- 実行パスと env ファイルは、`..` やシンボリックリンクで、それぞれのルートの外に出るものを、登録時と実行時に断る。コマンドの中身は制限しない。
+- Proposal Check か After Merge に入っているコマンドと、実行中のコマンドは削除できない。削除すると、そのランとログも消える。
+
+### 実行する場所
+
+| 起動 | 場所 | 対象 |
+|---|---|---|
+| `lh run <name>` | 今いる worktree | 未 commit の変更を含む |
+| `/` のショートカット | 専用の worktree | ベースブランチの最新 commit |
+| `/branches` の実行ボタン | 専用の worktree | そのブランチの最新 commit |
+| Proposal Check | 専用の worktree | proposal の最新 commit |
+| After Merge | 専用の worktree | マージでできた commit |
+
+- 専用の worktree は `.lh-worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
+- git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
+
+### ラン
+
+- 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままのランは、次に読んだときに `interrupted` にする。
+- ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<ラン番号>.log` に置く。1 コマンドにつき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。
+- 時間の制限はない。中止はプロセスグループごと止める。
+
+### Proposal Check
+
+- 設定: 順番付きのコマンドと、必須かどうか。
+- proposal を作ったとき、ブランチに新しい commit が増えたとき、`lh pr check <id>` と画面のボタンで実行する。commit が増えたことは、動いている `lh serve` が見つける。draft も対象。
+- 実行中に commit が増えたら、そのランを中止して最新の commit で実行し直す。
+- 順に実行し、失敗したところで止める。
+- 結果は commit ごとに記録し、proposal の画面と `lh show` に出す。コマンドを削除しても、名前と成否は残る。
+- 必須なら、最新の commit で成功していない proposal はマージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
+- AI が書いたコードが自動で動くので、本番用の値を持つコマンドは入れない。画面でそう案内する。
+
+### After Merge
+
+- 設定: 順番付きのコマンド。
+- `lh pr merge` と画面のマージのあとに、バックグラウンドで実行する。順に実行し、失敗したところで止める。
+- 失敗してもマージは戻さない。proposal と `/` に失敗を出す。
+- 実行中に次のマージがあれば、終わるのを待ち、最新のマージの commit だけを実行する。自動では中止しない。
+
+### ブランチ
+
+- 一覧はローカルのブランチを毎回 git から読む。DB には持たない。
+- 各ブランチに、最後の commit、proposal へのリンク、issue へのリンク、実行ボタン、削除ボタンを出す。issue は、ブランチに直接つながるものと proposal を通してつながるものを出す。
+- 削除できるのは、proposal がマージ済みでその後の commit がないブランチと、ベースブランチに全 commit が含まれ open の issue につながっていないブランチ。
+- ベースブランチ、draft か open の proposal があるブランチ、別の proposal のマージ先は削除できない。
+- worktree の扱いはマージ後の削除と同じ。
+
 ## CLI
 
 item の種類を問わない操作は、番号だけを受け取る。
@@ -364,6 +431,17 @@ lh memory list [--limit <n>]
 lh memory forget <id>
 lh config get [<key>]
 lh config set <key> <value>
+lh command list
+lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
+lh command edit <name> [--name <new>] [--command <command>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut|--no-shortcut]
+lh command remove <name>
+lh run <name>
+lh run list [<name>]
+lh run show <run> / cancel <run>
+lh trigger show
+lh trigger check <name>... [--required|--optional]
+lh trigger after-merge <name>...
+lh pr check <id>
 ```
 
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
@@ -381,7 +459,7 @@ lh config set <key> <value>
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
-- `config`、`policy.md`、`memory/`、`hooks/` はファイルのまま。
+- `config`、`policy.md`、`memory/`、`hooks/` はファイルのまま。ランのログは `logs/` にファイルで置く。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -679,8 +757,13 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/` | 進行中の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
 | `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
+| `/branches` | ブランチの一覧。上部メニューの Branches |
 | `/project` | 方針。表示と編集 |
 | `/project/memory` | メモリの一覧と検索 |
+| `/project/commands` | コマンドの一覧と登録 |
+| `/project/commands/<name>` | コマンドの編集とランの一覧 |
+| `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
+| `/project/triggers` | Proposal Check と After Merge の設定 |
 | `/project/settings` | 設定の変更 |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
@@ -691,6 +774,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目 |
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
+
+- 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Settings。
 
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
