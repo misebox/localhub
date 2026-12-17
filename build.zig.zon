@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .sqbyte = .{
-            .url = "git+https://github.com/misebox/sqbyte#189065bf77554e6072c6585cbaec74dab9519bee",
-            .hash = "sqbyte-0.1.0-CLLA2GFiDACAbLIdmTPIauZQQuMcEM-Nelnrm0cjbveA",
+            .url = "git+https://github.com/misebox/sqbyte?ref=v0.2.1#410555278f4a33f18739ddfbaba4e9f68d0f2240",
+            .hash = "sqbyte-0.2.1-CLLA2HiODADVj6zka5I5P15SddcWMPEo13ywW0SB1Yg_",
         },
     },
     .paths = .{
