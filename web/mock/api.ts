@@ -86,6 +86,38 @@ export function createMockApi({ requireResolved = false } = {}): (
     return saved(item);
   }
 
+  function setLink(
+    item: ItemRecord,
+    key: "dependsOn" | "related" | "issues",
+    id: number,
+    isLinked: boolean,
+  ): Response {
+    checkNotDeleted(item);
+    const others = item[key].filter((other) => other !== id);
+    if (key === "related") {
+      const other = findItem(id);
+      other.related = other.related.filter((related) => related !== item.id);
+    }
+    if (isLinked) {
+      const issue = findItem(id);
+      if (issue.kind !== "issue") {
+        throw new RequestError(400, "invalid_request", `#${id} is not an issue`);
+      }
+      if (key === "dependsOn" && dependsOn(issue, item.id)) {
+        const message = `#${id} already depends on #${item.id}, directly or through other issues`;
+        throw new RequestError(400, "invalid_request", message);
+      }
+      others.push(id);
+    }
+    item[key] = others.toSorted((a, b) => a - b);
+    return saved(item);
+  }
+
+  /** Whether `item` is `target`, or depends on it directly or through others. */
+  function dependsOn(item: ItemRecord, target: number): boolean {
+    return item.id === target || item.dependsOn.some((id) => dependsOn(findItem(id), target));
+  }
+
   function deleteItem(item: ItemRecord): Response {
     checkEditable(item, item.author, item.isDeleted);
     const dependents = items.filter((i) => !i.isDeleted && i.dependsOn.includes(item.id));
@@ -541,6 +573,15 @@ export function createMockApi({ requireResolved = false } = {}): (
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
+      case "PUT dependencies :number":
+      case "DELETE dependencies :number":
+        return setLink(item, "dependsOn", Number(number), request.method === "PUT");
+      case "PUT related :number":
+      case "DELETE related :number":
+        return setLink(item, "related", Number(number), request.method === "PUT");
+      case "PUT issues :number":
+      case "DELETE issues :number":
+        return setLink(item, "issues", Number(number), request.method === "PUT");
       case "POST ask":
         return askAgent(item, await readBody());
       case "DELETE ask":

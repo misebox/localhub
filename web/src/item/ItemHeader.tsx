@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 import { AuthorName } from "../components/AuthorName.tsx";
@@ -12,125 +13,136 @@ import { HistoryButton } from "./HistoryButton.tsx";
 import { useItem } from "./ItemContext.ts";
 import { ReactionBar } from "./ReactionBar.tsx";
 
-interface EditedText {
-  title: string;
-  body: string;
-  revision: number;
-}
+/** The form that saves the title and the text. */
+const EDIT_FORM = "edit-item";
 
 /** The title and the state. `actions` change the state. */
 export function ItemHeader(props: { actions?: JSX.Element }) {
   const session = useItem();
   const { item } = session;
-  const [edited, setEdited] = createSignal<EditedText | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
+  const bodyPage = () => `/${item.id}`;
+  // The text, with the button to save, is only on one of the tabs.
+  const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
+
+  function edit(): void {
+    if (!session.draft()) {
+      session.setDraft({ title: item.title, body: item.body ?? "", revision: item.revision });
+    }
+    if (location.pathname !== bodyPage()) navigate(bodyPage());
+  }
 
   return (
-    <Show
-      when={edited()}
-      fallback={
-        <>
-          <header class="item-header">
-            <PageTitle text={`#${item.id} ${item.title}`}>
-              {item.title} <span class="id">#{item.id}</span>
-            </PageTitle>
-            <div class="item-meta">
-              <StateLabel state={item.state} />
-              <span>
-                <AuthorName author={item.author} /> <Time at={item.createdAt} />
-              </span>
-              <Show when={item.revision > 0 && !item.isDeleted}>
-                <HistoryButton label="edited" />
-              </Show>
-              <span class="actions">
-                <Show when={canChange()}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      setEdited({
-                        title: item.title,
-                        body: item.body ?? "",
-                        revision: item.revision,
-                      })
-                    }
-                  >
-                    Edit
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
-                    Delete
-                  </Button>
-                </Show>
-                <AskAgentButton />
-                {props.actions}
-              </span>
-            </div>
-            <AgentRequestLine />
-          </header>
-          <ConfirmDialog
-            open={isDeleting()}
-            title={`Delete #${item.id}?`}
-            confirmLabel="Delete"
-            variant="danger"
-            onConfirm={() => session.send("DELETE", "")}
-            onClose={() => setIsDeleting(false)}
+    <>
+      <header class="item-header">
+        <PageTitle text={`#${item.id} ${item.title}`}>
+          <Show
+            when={shownDraft()}
+            fallback={
+              <>
+                {item.title} <span class="id">#{item.id}</span>
+              </>
+            }
           >
-            <p>
-              It leaves the lists and cannot be edited again. Its text stays in the history and its
-              branches are kept.
-            </p>
-          </ConfirmDialog>
-        </>
-      }
-    >
-      {(start) => <ItemEditor start={start()} onClose={() => setEdited(null)} />}
-    </Show>
+            {(draft) => (
+              <TextField
+                class="title-field"
+                aria-label="Title"
+                form={EDIT_FORM}
+                value={draft().title}
+                onInput={(title) => session.setDraft({ ...draft(), title })}
+              />
+            )}
+          </Show>
+        </PageTitle>
+        <div class="item-meta">
+          <StateLabel state={item.state} />
+          <span>
+            <AuthorName author={item.author} /> <Time at={item.createdAt} />
+          </span>
+          <Show when={item.revision > 0 && !item.isDeleted}>
+            <HistoryButton label="edited" />
+          </Show>
+          <span class="actions">
+            <Show when={canChange() && !shownDraft()}>
+              <Button size="sm" variant="ghost" onClick={edit}>
+                Edit
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
+                Delete
+              </Button>
+            </Show>
+            <AskAgentButton />
+            {props.actions}
+          </span>
+        </div>
+        <AgentRequestLine />
+      </header>
+      <ConfirmDialog
+        open={isDeleting()}
+        title={`Delete #${item.id}?`}
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => session.send("DELETE", "")}
+        onClose={() => setIsDeleting(false)}
+      >
+        <p>
+          It leaves the lists and cannot be edited again. Its text stays in the history and its
+          branches are kept.
+        </p>
+      </ConfirmDialog>
+    </>
   );
 }
 
-/** The text under the title, with its reactions. */
+/** The text under the title, with its reactions. While it is edited, a field takes its place. */
 export function ItemBody() {
-  const { item } = useItem();
+  const session = useItem();
+  const { item } = session;
   return (
     <>
-      <Show
-        when={!item.isDeleted}
-        fallback={
-          <p class="muted">
-            This {item.kind} is <HistoryButton label="deleted" />.
-          </p>
-        }
-      >
-        <Show when={item.bodyHtml} fallback={<p class="muted">No description</p>}>
-          <div class="prose" innerHTML={item.bodyHtml ?? ""} />
-        </Show>
+      <Show when={session.draft()} fallback={<ItemText />}>
+        {(draft) => (
+          <Composer
+            label="Description"
+            submitLabel="Save"
+            formId={EDIT_FORM}
+            text={draft().body}
+            rows={12}
+            canBeEmpty
+            isInPlace
+            onInput={(body) => session.setDraft({ ...draft(), body })}
+            onSubmit={async (body) => {
+              const { title, revision } = draft();
+              await session.send("PATCH", "", { title, body, revision });
+              session.setDraft(null);
+            }}
+            onCancel={() => session.setDraft(null)}
+          />
+        )}
       </Show>
       <ReactionBar reactions={item.reactions} path="" />
     </>
   );
 }
 
-function ItemEditor(props: { start: EditedText; onClose: () => void }) {
-  const session = useItem();
-  const [title, setTitle] = createSignal(() => props.start.title);
+function ItemText() {
+  const { item } = useItem();
   return (
-    <div class="item-editor">
-      <TextField label="Title" value={title()} onInput={setTitle} />
-      <Composer
-        label="Description"
-        submitLabel="Save"
-        text={props.start.body}
-        rows={12}
-        canBeEmpty
-        autofocus
-        onSubmit={async (body) => {
-          const { revision } = props.start;
-          await session.send("PATCH", "", { title: title(), body, revision });
-          props.onClose();
-        }}
-        onCancel={() => props.onClose()}
-      />
-    </div>
+    <Show
+      when={!item.isDeleted}
+      fallback={
+        <p class="muted">
+          This {item.kind} is <HistoryButton label="deleted" />.
+        </p>
+      }
+    >
+      <Show when={item.bodyHtml} fallback={<p class="muted">No description</p>}>
+        <div class="prose" innerHTML={item.bodyHtml ?? ""} />
+      </Show>
+    </Show>
   );
 }

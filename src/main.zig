@@ -76,7 +76,8 @@ const usage =
     \\  lh pr merge 2                   merge it and close the issue
     \\
     \\Issues and proposals share their numbers:
-    \\  issue      create, import, start, link, depends, block, unblock, list
+    \\  issue      create, import, start, link, depends, relate, unrelate, block,
+    \\             unblock, list
     \\  proposal   create, list, ready, draft, diff, approve, request-changes, update,
     \\             merge, link, unlink (short: pr)
     \\  show       Show one with its comments, commits and events

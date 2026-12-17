@@ -1,11 +1,29 @@
-import { createContext, createProjection, refresh, useContext, type Accessor } from "solid-js";
+import {
+  createContext,
+  createProjection,
+  createSignal,
+  refresh,
+  useContext,
+  type Accessor,
+} from "solid-js";
 import { getJson, sendFile, sendJson } from "../api/client.ts";
 import { RevisionContext } from "../api/revision.ts";
 import type { Attachment, Author, Item, Repository } from "../api/types.ts";
 import { shrinkImage } from "./webp.ts";
 
+/** A title and a text being edited. */
+export interface Draft {
+  title: string;
+  body: string;
+  /** Of the text when editing began, so that a newer one is not lost. */
+  revision: number;
+}
+
 export interface ItemSession {
   item: Item;
+  /** Null unless the item is being edited. */
+  draft: Accessor<Draft | null>;
+  setDraft: (draft: Draft | null) => void;
   /** Sends a change to `/api/items/<id><path>`, then reads the item again. */
   send: (method: string, path: string, body?: unknown) => Promise<void>;
   /** Reads the item again, after a change sent in another way. */
@@ -37,9 +55,12 @@ export function createItemSession(id: Accessor<string>): ItemSession {
     () => getJson<Repository>("/api/repository"),
     {} as Repository,
   );
+  const [draft, setDraft] = createSignal<Draft | null>(null);
 
   return {
     item,
+    draft,
+    setDraft,
     async send(method, path, body) {
       await sendJson(method, `/api/items/${id()}${path}`, body);
       refresh(item);

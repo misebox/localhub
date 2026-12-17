@@ -84,7 +84,7 @@ export function CommentCard(props: CommentCardProps) {
             label="Edit the comment"
             submitLabel="Save"
             text={start().body}
-            autofocus
+            isInPlace
             onSubmit={async (body) => {
               await session.send("PATCH", path(), { body, revision: start().revision });
               setEdited(null);

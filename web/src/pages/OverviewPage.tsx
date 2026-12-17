@@ -1,16 +1,21 @@
-import { createMemo, Loading, Show } from "solid-js";
-import type { IssueSummary, ProposalSummary } from "../api/types.ts";
+import { createMemo, createSignal, isPending, Loading, Show } from "solid-js";
+import type { IssueSummary, ItemKind, ProposalSummary } from "../api/types.ts";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { ACTIVE_PROPOSAL_COLUMNS, ISSUE_COLUMNS } from "../lists/columns.tsx";
 import { createItemList } from "../lists/createItemList.ts";
-import { LISTS, type ListQuery } from "../lists/listQuery.ts";
+import { LISTS, markSortable, parseListQuery, sortBy, type ListQuery } from "../lists/listQuery.ts";
 import { Skeleton, Table, type Column } from "../ui";
 
-const ACTIVE_NEWEST_FIRST: Partial<ListQuery> = {
-  state: "active",
-  sort: "updatedAt",
-  dir: "desc",
-};
+// Outside the page, so that coming back to it keeps the order.
+const orders = { issue: createOrder("issue"), proposal: createOrder("proposal") };
+
+function createOrder(kind: ItemKind) {
+  return createSignal<ListQuery>({
+    ...parseListQuery(kind, ""),
+    state: "active",
+    sort: "updatedAt",
+  });
+}
 
 export function OverviewPage() {
   return (
@@ -29,23 +34,34 @@ interface ActiveItemsProps<T extends IssueSummary | ProposalSummary> {
 }
 
 function ActiveItems<T extends IssueSummary | ProposalSummary>(props: ActiveItemsProps<T>) {
-  const list = createItemList<T>(
-    () => props.kind,
-    () => ACTIVE_NEWEST_FIRST,
-  );
-  const columns = createMemo(() => [...props.columns]);
+  const query = () => orders[props.kind][0]();
+  const sort = (column: string) => {
+    const [current, setCurrent] = orders[props.kind];
+    setCurrent(sortBy(props.kind, current(), column));
+  };
+  const list = createItemList<T>(() => props.kind, query);
+  const columns = createMemo(() => markSortable(props.kind, props.columns));
   return (
     <section>
       <h2>
         <a href={LISTS[props.kind].path}>{props.title}</a>
       </h2>
       <Loading fallback={<Skeleton height="8rem" />}>
-        <Show
-          when={list.items.length > 0}
-          fallback={<p class="muted">No active {props.title.toLowerCase()}</p>}
-        >
-          <Table aria-label={props.title} columns={columns()} data={list.items} />
-        </Show>
+        <div aria-busy={isPending(() => list.items) ? "true" : "false"}>
+          <Show
+            when={list.items.length > 0}
+            fallback={<p class="muted">No active {props.title.toLowerCase()}</p>}
+          >
+            <Table
+              aria-label={props.title}
+              columns={columns()}
+              data={list.items}
+              sortKey={query().sort}
+              sortDirection={query().dir}
+              onSort={sort}
+            />
+          </Show>
+        </div>
       </Loading>
     </section>
   );

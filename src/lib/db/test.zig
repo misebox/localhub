@@ -102,6 +102,38 @@ test "dependencies cannot form a cycle" {
     try testing.expectError(error.NotFound, issues.setDependencies(db, arena, a, &.{99}, user));
     try testing.expectEqual(b, (try issues.listDependencies(db, arena, c))[0].id);
     try testing.expectEqual(b, (try issues.listDependents(db, arena, a))[0].id);
+
+    try testing.expectError(error.InvalidRequest, issues.addDependency(db, arena, a, c, user));
+    try issues.addDependency(db, arena, c, a, user);
+    try issues.removeDependency(db, arena, c, b, user);
+    const left = try issues.listDependencies(db, arena, c);
+    try testing.expectEqual(1, left.len);
+    try testing.expectEqual(a, left[0].id);
+}
+
+test "related issues are linked both ways" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const a = try f.addIssue("A", &.{});
+    const b = try f.addIssue("B", &.{});
+    const c = try f.addIssue("C", &.{});
+
+    try testing.expectError(error.InvalidRequest, issues.relate(db, arena, a, a, user));
+    try testing.expectError(error.NotFound, issues.relate(db, arena, a, 99, user));
+    try issues.relate(db, arena, b, a, user);
+    try issues.relate(db, arena, a, b, user);
+    try issues.relate(db, arena, b, c, user);
+    const related = try issues.listRelated(db, arena, b);
+    try testing.expectEqual(2, related.len);
+    try testing.expectEqual(a, related[0].id);
+    try testing.expectEqual(c, related[1].id);
+    try testing.expectEqual(b, (try issues.listRelated(db, arena, a))[0].id);
+
+    try issues.unrelate(db, arena, a, b, user);
+    try testing.expectEqual(0, (try issues.listRelated(db, arena, a)).len);
+    try testing.expectEqual(1, (try issues.listRelated(db, arena, b)).len);
 }
 
 test "an issue is blocked, opened and closed" {

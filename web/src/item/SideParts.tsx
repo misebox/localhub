@@ -3,18 +3,35 @@ import { For, Show } from "solid-js";
 import type { ItemRef } from "../api/types.ts";
 import { StateLabel } from "../components/StateLabel.tsx";
 
-export function Section(props: { title: string; isShown: boolean; children: JSX.Element }) {
+interface SectionProps {
+  title: string;
+  isShown: boolean;
+  /** A button at the right of the title. */
+  action?: JSX.Element;
+  children: JSX.Element;
+}
+
+export function Section(props: SectionProps) {
   return (
     <Show when={props.isShown}>
       <section>
-        <h2>{props.title}</h2>
+        <header>
+          <h2>{props.title}</h2>
+          {props.action}
+        </header>
         {props.children}
       </section>
     </Show>
   );
 }
 
-export function ItemRefs(props: { items: readonly ItemRef[] }) {
+interface ItemRefsProps {
+  items: readonly ItemRef[];
+  /** A button after the state of an item. */
+  action?: (item: ItemRef) => JSX.Element;
+}
+
+export function ItemRefs(props: ItemRefsProps) {
   return (
     <ul>
       <For each={props.items}>
@@ -23,7 +40,10 @@ export function ItemRefs(props: { items: readonly ItemRef[] }) {
             <a href={`/${item.id}`}>
               #{item.id} {item.title}
             </a>
-            <StateLabel state={item.state} />
+            <div class="item-ref-bar">
+              <StateLabel state={item.state} />
+              {props.action?.(item)}
+            </div>
           </li>
         )}
       </For>

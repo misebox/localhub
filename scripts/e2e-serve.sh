@@ -123,6 +123,21 @@ http 409 PUT /api/items/1/state '{"state":"draft"}'
 http 200 PUT /api/items/1/state '{"state":"open"}'
 http 409 DELETE /api/items/1
 has '"code":"has_dependents"'
+http 400 PUT /api/items/1/dependencies/2
+has "already depends on #1"
+http 200 DELETE /api/items/2/dependencies/1
+has '"dependsOn":[]'
+http 200 PUT /api/items/2/dependencies/1
+has '"dependsOn":[{"id":1,'
+http 404 PUT /api/items/2/dependencies/99
+http 200 GET "/api/items?kind=issue&perPage=all"
+has '"dependsOn":[1],"waitsFor":[1]'
+http 200 PUT /api/items/2/related/1
+has '"related":[{"id":1,'
+http 200 GET /api/items/1
+has '"related":[{"id":2,'
+http 200 DELETE /api/items/1/related/2
+has '"related":[]'
 # A refused change leaves nothing behind, not even the lock.
 ok "$lh" show 1
 has "open issue"
@@ -187,6 +202,10 @@ git mv code.ts renamed.ts && git commit -qm "Rename"
 ok "$lh" pr create --title "Work"
 id=$("$lh" pr list | sed -n 's/.*#\([0-9]*\).*/\1/p' | head -n 1)
 head=$(git rev-parse work)
+http 200 PUT "/api/items/$id/issues/1"
+has '"issues":[{"id":1,'
+http 200 DELETE "/api/items/$id/issues/1"
+has '"issues":[]'
 http 200 GET "/api/items/$id"
 has "\"headCommit\":\"$head\""
 has '"mergeability":{"status":"mergeable","paths":[]}'

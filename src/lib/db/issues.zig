@@ -112,6 +112,18 @@ pub fn setDependencies(db: *Db, arena: Allocator, id: u32, depends_on: []const u
     try items.touch(db, id, by);
 }
 
+pub fn addDependency(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    try addDependencies(db, arena, id, &.{other});
+    try items.touch(db, id, by);
+}
+
+pub fn removeDependency(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    try db.run("DELETE FROM issue_dependencies WHERE issue_id = ? AND depends_on_id = ?", .{ id, other });
+    try items.touch(db, id, by);
+}
+
 fn addDependencies(db: *Db, arena: Allocator, id: u32, depends_on: []const u32) !void {
     for (depends_on) |other| {
         if (other == id) return db.refuse(error.InvalidRequest, "#{d} cannot depend on itself", .{id});
@@ -150,6 +162,38 @@ pub fn listDependents(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
         \\SELECT i.id, i.title, s.status FROM issue_dependencies d
         \\JOIN items i ON i.id = d.issue_id JOIN issues s ON s.item_id = i.id
         \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY i.id
+    , .{id});
+}
+
+// ---- Related issues ----
+
+/// Links two issues that do not wait for each other.
+pub fn relate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+    if (other == id) return db.refuse(error.InvalidRequest, "#{d} cannot be related to itself", .{id});
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    _ = try items.getLiveOf(db, arena, other, .issue);
+    try db.run(
+        "INSERT OR IGNORE INTO issue_relations (issue_id, related_id) VALUES (?, ?)",
+        .{ @min(id, other), @max(id, other) },
+    );
+    try items.touch(db, id, by);
+}
+
+pub fn unrelate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    try db.run(
+        "DELETE FROM issue_relations WHERE issue_id = ? AND related_id = ?",
+        .{ @min(id, other), @max(id, other) },
+    );
+    try items.touch(db, id, by);
+}
+
+pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
+    return db.all(arena, items.Ref,
+        \\SELECT i.id, i.title, s.status FROM issue_relations r
+        \\JOIN items i ON i.id = CASE r.issue_id WHEN ?1 THEN r.related_id ELSE r.issue_id END
+        \\JOIN issues s ON s.item_id = i.id
+        \\WHERE (r.issue_id = ?1 OR r.related_id = ?1) AND i.is_deleted = 0 ORDER BY i.id
     , .{id});
 }
 

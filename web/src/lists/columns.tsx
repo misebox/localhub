@@ -4,6 +4,7 @@ import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import type { Column } from "../ui";
+import type { IssueRow, TreePlace } from "./issueTree.ts";
 import { nextStep } from "./nextStep.ts";
 
 type Summary = IssueSummary | ProposalSummary;
@@ -15,16 +16,32 @@ const idColumn: Column<Summary> = {
   render: (_, item) => <span class="id">#{item.id}</span>,
 };
 
-const updatedColumn: Column<Summary> = {
-  key: "updatedAt",
-  header: "Last updated",
+const createdColumn = ageColumn("createdAt", "Created");
+const updatedColumn = ageColumn("updatedAt", "Last updated");
+
+function ageColumn(key: "createdAt" | "updatedAt", header: string): Column<Summary> {
+  return {
+    key,
+    header,
+    align: "end",
+    nowrap: true,
+    // Above the row's link, as the age has text on hover; so it is a link too.
+    render: (_, item) => (
+      <a class={key === "createdAt" ? "created" : ""} href={`/${item.id}`} tabindex={-1}>
+        <Age at={item[key]} />
+      </a>
+    ),
+  };
+}
+
+const unresolvedColumn: Column<Summary> = {
+  key: "unresolvedCount",
+  header: "Unresolved",
   align: "end",
-  nowrap: true,
-  // Above the row's link, as the age has text on hover; so it is a link too.
   render: (_, item) => (
-    <a href={`/${item.id}`} tabindex={-1}>
-      <Age at={item.updatedAt} />
-    </a>
+    <Show when={item.unresolvedCount > 0}>
+      <span class="count">{item.unresolvedCount}</span>
+    </Show>
   ),
 };
 
@@ -57,21 +74,40 @@ function Next(props: { item: ProposalSummary }) {
   );
 }
 
-export const ISSUE_COLUMNS: readonly Column<IssueSummary>[] = [
+/** The lines from the row's parent in the tree, and those that go past the row. */
+function TreeLines(props: { place: TreePlace }) {
+  return (
+    <span class="tree-lines" aria-hidden="true">
+      <For each={props.place.lines}>{(goesOn) => <i class={{ "is-line": goesOn }} />}</For>
+      <Show when={props.place.isLast !== null}>
+        <i class={["is-line is-branch", { "is-last": props.place.isLast === true }]} />
+      </Show>
+    </span>
+  );
+}
+
+export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
   idColumn,
   {
     key: "title",
     header: "Title",
     render: (_, issue) => (
-      <>
-        <TitleLink item={issue} />
-        <Show when={issue.waitsFor.length > 0}>
-          <span class="muted">
+      <div class="issue-title">
+        <Show when={issue.place}>{(place) => <TreeLines place={place()} />}</Show>
+        <div>
+          <TitleLink item={issue} />
+          <Show when={issue.waitsFor.length > 0}>
+            <span class="muted">
+              {" "}
+              waits for <ItemLinks ids={issue.waitsFor} />
+            </span>
+          </Show>
+          <Show when={issue.place?.isRepeated}>
             {" "}
-            waits for <ItemLinks ids={issue.waitsFor} />
-          </span>
-        </Show>
-      </>
+            <span class="tag">shown above</span>
+          </Show>
+        </div>
+      </div>
     ),
   },
   { key: "state", header: "State", render: (_, issue) => <StateLabel state={issue.state} /> },
@@ -84,6 +120,18 @@ export const ISSUE_COLUMNS: readonly Column<IssueSummary>[] = [
       </span>
     ),
   },
+  {
+    key: "commentCount",
+    header: "Comments",
+    align: "end",
+    render: (_, issue) => (
+      <Show when={issue.commentCount > 0}>
+        <span class="comment-count">{issue.commentCount}</span>
+      </Show>
+    ),
+  },
+  unresolvedColumn,
+  createdColumn,
   updatedColumn,
 ];
 
@@ -141,16 +189,7 @@ export const PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
       <Show when={proposal.verdict}>{(verdict) => <StateLabel state={verdict()} />}</Show>
     ),
   },
-  {
-    key: "unresolvedCount",
-    header: "Unresolved",
-    align: "end",
-    render: (_, proposal) => (
-      <Show when={proposal.unresolvedCount > 0}>
-        <span class="count">{proposal.unresolvedCount}</span>
-      </Show>
-    ),
-  },
+  unresolvedColumn,
   issuesColumn,
   updatedColumn,
 ];

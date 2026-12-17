@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { listHref, parseListQuery, sortBy } from "./listQuery.ts";
+import { listApiPath, listHref, parseListQuery, sortBy } from "./listQuery.ts";
 
 const defaults = parseListQuery("issue", "");
 
@@ -11,8 +11,17 @@ test("a URL without a query is the default list", () => {
     sort: "id",
     dir: "desc",
     page: 1,
+    view: "list",
   });
   expect(listHref("issue", defaults)).toBe("/issues");
+});
+
+test("only issues have a tree, which is one page", () => {
+  const href = listHref("issue", { view: "tree" });
+  expect(href).toBe("/issues?view=tree");
+  expect(parseListQuery("issue", "?view=tree").view).toBe("tree");
+  expect(parseListQuery("proposal", "?view=tree").view).toBe("list");
+  expect(listApiPath("issue", { view: "tree" })).toContain("perPage=all");
 });
 
 test("a query survives the URL", () => {
@@ -23,6 +32,7 @@ test("a query survives the URL", () => {
     sort: "title",
     dir: "asc",
     page: 3,
+    view: "list",
   } as const;
   const href = listHref("proposal", query);
   expect(parseListQuery("proposal", new URL(href, "http://x").search)).toEqual(query);

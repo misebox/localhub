@@ -93,6 +93,7 @@ lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>]   Crea
 lh issue create --file <path> [--depends <ids>] [--slug <slug>]           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
 lh issue depends <id> <ids>        Replace its dependencies ("" for none)
+lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the links
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
 lh issue list [--all|--blocked] [--json|--web]   List issues ("waits for #N" while a dependency is open)

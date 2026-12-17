@@ -67,6 +67,9 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 - `lh issue depends 2 1,3` replaces the dependencies later; `""` removes
   them. A loop (#1 waits for #2, #2 waits for #1) is refused.
 
+`lh issue relate 2 4` links related issues. Both show the link, and neither
+waits for the other. `lh issue unrelate 2 4` removes it.
+
 The branch name is made from the ASCII letters and digits of the title.
 
 - "Add login page" gives `feature/issue-1-add-login-page`.

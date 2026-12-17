@@ -1,6 +1,8 @@
 import type { ItemKind } from "../api/types.ts";
 
 export type SortDirection = "asc" | "desc";
+/** `tree` is only for issues: by dependency, all on one page. */
+export type ListView = "list" | "tree";
 
 export interface ListQuery {
   state: string;
@@ -9,6 +11,7 @@ export interface ListQuery {
   sort: string;
   dir: SortDirection;
   page: number;
+  view: ListView;
 }
 
 interface ListConfig {
@@ -24,7 +27,15 @@ export const LISTS: Readonly<Record<ItemKind, ListConfig>> = {
     path: "/issues",
     states: ["open", "blocked", "closed", "all"],
     verdicts: [],
-    sorts: { id: "desc", title: "asc", state: "asc", createdAt: "desc", updatedAt: "desc" },
+    sorts: {
+      id: "desc",
+      title: "asc",
+      state: "asc",
+      commentCount: "desc",
+      unresolvedCount: "desc",
+      createdAt: "desc",
+      updatedAt: "desc",
+    },
   },
   proposal: {
     path: "/proposals",
@@ -48,6 +59,7 @@ const DEFAULT_QUERY: ListQuery = {
   sort: "id",
   dir: "desc",
   page: 1,
+  view: "list",
 };
 
 export function parseListQuery(kind: ItemKind, search: string): ListQuery {
@@ -61,6 +73,7 @@ export function parseListQuery(kind: ItemKind, search: string): ListQuery {
     sort,
     dir: parseDirection(params.get("dir")) ?? sorts[sort] ?? DEFAULT_QUERY.dir,
     page: parsePage(params.get("page")),
+    view: kind === "issue" && params.get("view") === "tree" ? "tree" : "list",
   };
 }
 
@@ -76,13 +89,24 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
     params.set("dir", full.dir);
   }
   if (full.page > 1) params.set("page", String(full.page));
+  if (full.view !== DEFAULT_QUERY.view) params.set("view", full.view);
   return params.size > 0 ? `${LISTS[kind].path}?${params}` : LISTS[kind].path;
 }
 
 export function listApiPath(kind: ItemKind, query: Partial<ListQuery>): string {
-  const { state, q, verdict, sort, dir, page } = { ...DEFAULT_QUERY, ...query };
-  const params = new URLSearchParams({ kind, state, q, verdict, sort, dir, page: String(page) });
+  const { state, q, verdict, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
+  const params = new URLSearchParams({ kind, state, q, verdict, sort, dir });
+  if (view === "tree") params.set("perPage", "all");
+  else params.set("page", String(page));
   return `/api/items?${params}`;
+}
+
+/** The columns, with those that a list can sort by marked. */
+export function markSortable<C extends { key: string }>(
+  kind: ItemKind,
+  columns: readonly C[],
+): (C & { sortable: boolean })[] {
+  return columns.map((column) => ({ ...column, sortable: column.key in LISTS[kind].sorts }));
 }
 
 /** Choosing the current column turns its order round. */

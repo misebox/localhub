@@ -1,6 +1,7 @@
 import { For } from "solid-js";
 import type { Issue } from "../api/types.ts";
 import { BranchLink } from "../components/BranchLink.tsx";
+import { LinkedIssues } from "./LinkedIssues.tsx";
 import { ItemRefs, Section } from "./SideParts.tsx";
 
 export function IssueSide(props: { issue: Issue }) {
@@ -12,12 +13,11 @@ export function IssueSide(props: { issue: Issue }) {
       <Section title="Branches" isShown={props.issue.branches.length > 0}>
         <For each={props.issue.branches}>{(branch) => <BranchLink branch={branch.name} />}</For>
       </Section>
-      <Section title="Depends on" isShown={props.issue.dependsOn.length > 0}>
-        <ItemRefs items={props.issue.dependsOn} />
-      </Section>
+      <LinkedIssues title="Depends on" issues={props.issue.dependsOn} path="dependencies" />
       <Section title="Needed by" isShown={props.issue.dependents.length > 0}>
         <ItemRefs items={props.issue.dependents} />
       </Section>
+      <LinkedIssues title="Related" issues={props.issue.related} path="related" />
     </aside>
   );
 }

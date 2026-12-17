@@ -282,6 +282,50 @@ tbody a:not(.row-link) {
   position: relative;
   z-index: 1;
 }
+.view-toggle {
+  display: flex;
+  gap: 2px;
+}
+.view-toggle .so-button {
+  padding: 0 10px;
+  color: var(--muted);
+}
+.view-toggle [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--signal);
+}
+.issue-title {
+  display: flex;
+}
+/* Each level is a column. Its lines are as high as the row, so that they meet
+   those of the next row. */
+.tree-lines {
+  display: flex;
+  flex: none;
+}
+.tree-lines i {
+  width: 24px;
+}
+.tree-lines .is-line::before,
+.tree-lines .is-branch::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  margin-left: 6px;
+}
+.tree-lines .is-line::before {
+  bottom: 0;
+  border-left: 1.5px solid var(--edge);
+}
+.tree-lines .is-last::before {
+  bottom: auto;
+  height: 24px;
+}
+.tree-lines .is-branch::after {
+  width: 12px;
+  height: 24px;
+  border-bottom: 1.5px solid var(--edge);
+}
 .next-step {
   font-weight: 560;
 }
@@ -358,11 +402,28 @@ tbody a:not(.row-link) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.item-editor {
-  margin-bottom: 24px;
+/* The fields of an edited text keep the place and the font of the text: the
+   margins take back the border and the padding. */
+h1 .title-field {
+  width: calc(100% + 26px);
+  height: auto;
+  margin: -5px -13px;
+  padding: 4px 12px;
+  font: inherit;
+  letter-spacing: inherit;
 }
-.item-editor .composer {
-  margin-top: 12px;
+.composer.is-in-place textarea {
+  display: block;
+  width: calc(100% + 26px);
+  max-width: calc(76ch + 26px);
+  min-height: calc(3lh + 18px);
+  margin: -9px -13px 0;
+  padding: 8px 12px;
+  font: inherit;
+  field-sizing: content;
+}
+.composer.is-in-place .composer-bar {
+  max-width: 76ch;
 }
 .tag {
   padding: 1px 7px;
@@ -391,8 +452,55 @@ tbody a:not(.row-link) {
   font-size: 14px;
 }
 .side h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 14px;
+}
+.side section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.side p {
+  margin: 0;
+}
+.item-ref-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.issue-picker {
+  margin-top: 8px;
+}
+.issue-picker ul {
+  margin-top: 4px;
+}
+.issue-picker li {
+  margin: 0;
+}
+.issue-picker li button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.issue-picker li button:hover {
+  background: var(--soft);
+}
+.issue-picker .label {
+  flex: none;
 }
 .side section {
   margin-bottom: 28px;
@@ -479,6 +587,7 @@ tbody a:not(.row-link) {
   min-width: 0;
 }
 .prose + .reaction-bar,
+.composer + .reaction-bar,
 .muted + .reaction-bar {
   margin-top: 12px;
 }
@@ -1280,6 +1389,8 @@ tbody a:not(.row-link) {
   /* The page of the item has these links. */
   .so-table td:has(> .branches),
   .so-table td:has(> .item-links),
+  .so-table td:has(> .comment-count),
+  .so-table td:has(> .created),
   .so-table td:empty,
   .so-table td:has(> :empty:only-child),
   .so-table thead:not(:has(button)),

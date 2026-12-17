@@ -5,7 +5,7 @@
 ```
 .localhub/
 ├── config                  key=value settings
-├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema.sql)
+├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema/)
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
@@ -61,7 +61,7 @@ src/
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
 │   ├── db/             issues, proposals, comments and attachments, and their rules
-│   ├── schema.sql      the tables
+│   ├── schema/         the tables: 1.sql, and what each later version adds
 │   ├── migrate.zig     moves issues and reviews from files to the database
 │   ├── migrate/        readers of those files
 │   ├── media_types.zig media type of a file name

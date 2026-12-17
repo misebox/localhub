@@ -22,7 +22,8 @@ export interface IssueSummary extends SummaryBase {
   kind: "issue";
   state: IssueState;
   branches: string[];
-  /** Issues it depends on that are not closed. */
+  dependsOn: number[];
+  /** Those of `dependsOn` that are not closed. */
   waitsFor: number[];
 }
 
@@ -159,6 +160,8 @@ export interface Issue extends ItemBase {
   dependsOn: ItemRef[];
   /** Issues that depend on it. */
   dependents: ItemRef[];
+  /** Linked issues without a dependency. */
+  related: ItemRef[];
 }
 
 export interface Commit {

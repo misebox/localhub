@@ -124,6 +124,7 @@ fn writeIssue(app: *App, w: *Writer, item: items.Item) !void {
     try writeRefs(w, "Proposals", try issues.listProposals(&app.db, app.arena, item.id));
     try writeRefs(w, "Depends on", try issues.listDependencies(&app.db, app.arena, item.id));
     try writeRefs(w, "Needed by", try issues.listDependents(&app.db, app.arena, item.id));
+    try writeRefs(w, "Related", try issues.listRelated(&app.db, app.arena, item.id));
     const edited_count = try issues.countEditedFiles(&app.db, app.arena, item.id);
     if (edited_count > 0) try w.print("Edited files: {d}\n", .{edited_count});
 }

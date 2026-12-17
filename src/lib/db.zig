@@ -17,8 +17,9 @@ const Value = sqbyte.Value;
 
 pub const db_path = paths.localhub_dir ++ "/lh.db";
 
-const schema = @embedFile("schema.sql");
-const schema_version = 1;
+/// What each version of the schema adds to the one before it. A released one
+/// never changes.
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -70,13 +71,15 @@ pub const Db = struct {
     /// Why the last change was refused.
     refusal: []u8 = &.{},
 
-    /// Opens the database, creating it if missing. `:memory:` keeps it in memory.
+    /// Opens the database, creating it if missing and bringing an older one up to
+    /// date. `:memory:` keeps it in memory.
     pub fn open(gpa: Allocator, path: []const u8) Error!Db {
         var db: Db = .{ .gpa = gpa, .handle = try .open(gpa, path, .{}) };
         errdefer db.close();
         try db.handle.exec(busy_timeout);
-        if (try db.version() == 0) try db.create();
-        if (try db.version() > schema_version) return error.NewerDatabase;
+        if (try db.version() == 0) try db.handle.exec(auto_vacuum);
+        if (try db.version() < schemas.len) try db.upgrade();
+        if (try db.version() > schemas.len) return error.NewerDatabase;
         return db;
     }
 
@@ -117,22 +120,22 @@ pub const Db = struct {
         db.handle.rollback() catch {};
     }
 
-    fn create(db: *Db) Error!void {
-        try db.handle.exec(auto_vacuum);
+    fn upgrade(db: *Db) Error!void {
         try db.begin();
         errdefer db.rollback();
-        // Another process may have created it while this one waited.
-        if (try db.version() == 0) {
-            try db.handle.exec(schema);
-            try db.handle.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{schema_version}));
+        // Another process may have done it while this one waited.
+        const current = try db.version();
+        if (current < schemas.len) {
+            for (schemas[current..]) |schema| try db.handle.exec(schema);
+            try db.handle.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{schemas.len}));
         }
         try db.commit();
     }
 
-    fn version(db: *Db) Error!i64 {
+    fn version(db: *Db) Error!u32 {
         const statement = try db.prepare("PRAGMA user_version", .{});
         defer statement.deinit();
-        return if (try statement.step()) readValue(i64, statement.column(0)) else 0;
+        return if (try statement.step()) readValue(u32, statement.column(0)) else 0;
     }
 
     /// Runs one statement and ignores its rows. `args` is a tuple for the `?`s.
@@ -292,7 +295,27 @@ test "a database is kept, a rolled back change is not, and a newer one is refuse
         const Mode = struct { auto_vacuum: u8 };
         const full = 1;
         try testing.expectEqual(full, (try db.first(testing.allocator, Mode, "PRAGMA auto_vacuum", .{})).?.auto_vacuum);
-        try db.run("PRAGMA user_version = 2", .{});
+        try db.run(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{schemas.len + 1}), .{});
     }
     try testing.expectError(error.NewerDatabase, Db.open(testing.allocator, path));
+}
+
+test "a database of the first version gets the newer tables and keeps its rows" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    {
+        const old: *sqbyte.Database = try .open(testing.allocator, path, .{});
+        defer old.close();
+        try old.exec(schemas[0]);
+        try old.exec("PRAGMA user_version = 1");
+        try old.exec("INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('issue', 'Kept', 'human', 'user', '', '')");
+    }
+    var db: Db = try .open(testing.allocator, path);
+    defer db.close();
+    const Count = struct { items: u32, relations: u32 };
+    const count = try db.first(testing.allocator, Count, "SELECT (SELECT count(*) FROM items), (SELECT count(*) FROM issue_relations)", .{});
+    try testing.expectEqual(Count{ .items = 1, .relations = 0 }, count.?);
+    try testing.expectEqual(schemas.len, try db.version());
 }

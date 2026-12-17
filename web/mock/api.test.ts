@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type {
   BranchCommits,
   Conflicts,
+  Issue,
   Item,
   ItemList,
   Proposal,
@@ -77,6 +78,19 @@ test("only the author can edit, and a needed issue cannot be deleted", async () 
   expect(edit.body.error.code).toBe("not_author");
   const deletion = await send(handle, "DELETE", "items/111");
   expect(deletion.body.error.code).toBe("has_dependents");
+});
+
+test("a dependency cannot go in a circle, and related issues show on both sides", async () => {
+  const handle = createMockApi();
+  expect((await send(handle, "PUT", "items/111/dependencies/112")).status).toBe(400);
+  const { body } = await send(handle, "DELETE", "items/112/dependencies/111");
+  expect((body as Issue).dependsOn).toEqual([]);
+  await send(handle, "PUT", "items/111/related/112");
+  const other: Issue = (await send(handle, "GET", "items/112")).body;
+  expect(other.related.map(({ id }) => id)).toEqual([111]);
+  await send(handle, "DELETE", "items/112/related/111");
+  const issue: Issue = (await send(handle, "GET", "items/111")).body;
+  expect(issue.related).toEqual([]);
 });
 
 test("a deleted issue is closed, hidden in lists and keeps its history", async () => {

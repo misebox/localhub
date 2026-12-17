@@ -64,6 +64,7 @@ const IssuePart = struct {
     proposals: []const items.Ref,
     depends_on: []const items.Ref,
     dependents: []const items.Ref,
+    related: []const items.Ref,
 };
 
 fn issuePart(context: Context, id: u32) !IssuePart {
@@ -78,6 +79,7 @@ fn issuePart(context: Context, id: u32) !IssuePart {
         .proposals = try issues.listProposals(db, app.arena, id),
         .depends_on = try issues.listDependencies(db, app.arena, id),
         .dependents = try issues.listDependents(db, app.arena, id),
+        .related = try issues.listRelated(db, app.arena, id),
     };
 }
 

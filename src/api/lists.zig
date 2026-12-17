@@ -35,7 +35,8 @@ const IssueRow = struct {
     title: []const u8,
     state: State,
     branches: []const []const u8,
-    /// Issues it depends on that are not closed.
+    depends_on: []const u32,
+    /// Those of `depends_on` that are not closed.
     waits_for: []const u32,
     comment_count: u32,
     unresolved_count: u32,
@@ -68,7 +69,7 @@ pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
         .issue = try query.getNumber(db, arena, "issue"),
         .sort = try query.get(db, arena, "sort") orelse "id",
         .is_ascending = std.mem.eql(u8, try query.get(db, arena, "dir") orelse "", "asc"),
-        .page = try .of(query, db, arena),
+        .page = if (std.mem.eql(u8, try query.get(db, arena, "perPage") orelse "", "all")) null else try .of(query, db, arena),
     };
     const kind = try query.get(db, arena, "kind") orelse "";
     if (std.mem.eql(u8, kind, "issue")) return listIssues(context, options);
@@ -84,8 +85,10 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
     for (summaries, rows) |summary, *row| {
         var branches: std.ArrayList([]const u8) = .empty;
         for (try issues.listBranches(db, arena, summary.id)) |branch| try branches.append(arena, branch.name);
+        var depends_on: std.ArrayList(u32) = .empty;
         var waits_for: std.ArrayList(u32) = .empty;
         for (try issues.listDependencies(db, arena, summary.id)) |other| {
+            try depends_on.append(arena, other.id);
             if (other.state != .closed) try waits_for.append(arena, other.id);
         }
         row.* = .{
@@ -94,6 +97,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .title = summary.title,
             .state = summary.state,
             .branches = branches.items,
+            .depends_on = depends_on.items,
             .waits_for = waits_for.items,
             .comment_count = summary.comment_count,
             .unresolved_count = summary.unresolved_count,

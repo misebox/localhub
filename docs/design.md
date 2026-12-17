@@ -320,6 +320,8 @@ lh issue list [--all | --blocked] [--json] [--web]
 lh issue start 3 [--branch <name>] [--from <branch>] [--worktree]
 lh issue link 3 <branch> [--base <branch>]
 lh issue depends 3 <ids>
+lh issue relate 3 <issue>...
+lh issue unrelate 3 <issue>...
 lh issue block 3 <reason>
 lh issue unblock 3
 
@@ -350,7 +352,7 @@ lh pr unlink 13 <issue>...
 - 書き込みは lh のロックを取り、`BEGIN IMMEDIATE` で 1 つのトランザクションにまとめる。git の操作を伴うときも、同じロックの中で行う。
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
-- スキーマのバージョンは `PRAGMA user_version` に入れる。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
+- スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
 - `config`、`memory/`、`hooks/` はファイルのまま。
 
@@ -366,6 +368,7 @@ erDiagram
     files ||--o{ file_parts : ""
     issues ||--o{ issue_branches : ""
     issues ||--o{ issue_dependencies : ""
+    issues ||--o{ issue_relations : ""
     issues ||--o{ edited_files : ""
     issues ||--o{ proposal_issues : ""
     proposals ||--o{ proposal_issues : ""
@@ -379,7 +382,9 @@ erDiagram
     comments ||--o{ events : ""
 ```
 
-テーブルの定義は [`src/lib/schema.sql`](../src/lib/schema.sql) にある。
+テーブルの定義は [`src/lib/schema/`](../src/lib/schema/) にある。`1.sql` が最初のバージョンで、`2.sql` 以降は前のバージョンとの差分。
+
+- `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
 
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
@@ -435,6 +440,9 @@ erDiagram
 | `PUT /api/items/13/comments/2/resolved` | `{ "resolved": true }` |
 | `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。自分の前のリアクションと入れ替わる |
 | `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分のリアクションを外す |
+| `PUT /api/items/3/dependencies/2`、`DELETE /api/items/3/dependencies/2` | issue の依存先に #2 を足す、外す。循環する依存は 400 |
+| `PUT /api/items/3/related/4`、`DELETE /api/items/3/related/4` | issue どうしを関連付ける、外す。どちらの issue から見ても同じ |
+| `PUT /api/items/13/issues/3`、`DELETE /api/items/13/issues/3` | proposal に issue をリンクする、外す |
 | `POST /api/items/13/ask` | `{ "note": "…" }`。`note` は空でもよい。待っている依頼があれば 409 `invalid_state` |
 | `DELETE /api/items/13/ask` | 待っている依頼を取り消す |
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
@@ -483,13 +491,14 @@ erDiagram
 }
 ```
 
-issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`waitsFor` は、依存先のうち閉じていない issue。
+issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`dependsOn` は依存先、`waitsFor` はそのうち閉じていない issue。
 
 ```json
-{ "branches": ["feature/issue-3-login"], "waitsFor": [2] }
+{ "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
 ```
 
 - `state` は状態の名前か、`active`（closed と merged 以外）か、`all`。
+- `perPage` は件数か `all`。省くと 50。
 - `q` はタイトルの一部。大文字と小文字を区別しない。
 - `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
@@ -554,7 +563,7 @@ proposal の応答:
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言。
 
-issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。
+issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
 ```json
 {
@@ -562,7 +571,8 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
   "branches": [{ "name": "feature/issue-3-login", "baseBranch": "main" }],
   "proposals": [{ "id": 13, "title": "Add login page", "state": "open" }],
   "dependsOn": [{ "id": 2, "title": "Add sessions", "state": "open" }],
-  "dependents": []
+  "dependents": [],
+  "related": []
 }
 ```
 
@@ -632,7 +642,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 | パス | 画面 |
 |---|---|
-| `/` | 進行中の issue と proposal。proposal には次にすることを出す |
+| `/` | 進行中の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
 | `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
@@ -645,6 +655,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
+- Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
+- issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
 - コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
 - resolve 済みのスレッドは折りたたみ、番号と本文の先頭を出す。移動先になると開く。
@@ -660,8 +672,9 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | approve 済み | Merge |
 | それ以外 | Review |
 
+- `/issues` は、右上のボタンで一覧と依存関係のツリーを切り替える（`?view=tree`）。ツリーでは、issue の下に、それに依存している issue を全件並べる。依存先が複数あれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。絞り込みで依存先が隠れている issue は、一番上の段に出す。
 - 一覧の日時は `2 hours ago` の形で出し、マウスを乗せると正確な日時を出す。
-- スマホの幅では、一覧の 1 件を、タイトルと、残りの項目の 2 行で出す。Issues とブランチは出さない。
+- スマホの幅では、一覧の 1 件を、タイトルと、残りの項目の 2 行で出す。Issues、ブランチ、Comments、Created は出さない。
 - `/13#unresolved` は最初の未解決のコメントを開く。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。

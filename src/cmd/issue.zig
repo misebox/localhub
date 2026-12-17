@@ -33,6 +33,10 @@ pub const usage =
     \\                       Create one issue per Markdown file. --dry-run lists
     \\                       them instead
     \\  depends <id> <ids>   Replace its dependencies ("" for none)
+    \\  relate <id> <issue>...
+    \\                       Link related issues. Neither waits for the other
+    \\  unrelate <id> <issue>...
+    \\                       Remove the links
     \\
     \\Work:
     \\  start <id> [--branch <name>] [--from <branch>] [--worktree]
@@ -61,7 +65,7 @@ pub const usage =
     \\
 ;
 
-const Subcommand = enum { create, import, depends, start, link, block, unblock, list };
+const Subcommand = enum { create, import, depends, relate, unrelate, start, link, block, unblock, list };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
@@ -71,6 +75,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .create => "lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] | --file <path> [--depends <ids>] [--slug <slug>]",
         .import => "lh issue import [--dry-run] <file>...",
         .depends => "lh issue depends <id> <ids>   (\"\" for none)",
+        .relate => "lh issue relate <id> <issue>...",
+        .unrelate => "lh issue unrelate <id> <issue>...",
         .start => "lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]",
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .block => "lh issue block <id> <reason>",
@@ -81,6 +87,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .create => try create(app, &args),
         .import => try import(app, &args),
         .depends => try setDependencies(app, &args),
+        .relate => try relate(app, &args, true),
+        .unrelate => try relate(app, &args, false),
         .start => try start(app, &args),
         .link => try link(app, &args),
         .block => try block(app, &args),
@@ -284,6 +292,23 @@ fn setDependencies(app: *App, args: *Args) !void {
     try app.print("#{d} depends on", .{id});
     for (ids, 0..) |other, i| try app.print("{s} #{d}", .{ if (i > 0) "," else "", other });
     try app.print("\n", .{});
+}
+
+fn relate(app: *App, args: *Args, is_related: bool) !void {
+    const id = nextId(args);
+    var others: std.ArrayList(u32) = .empty;
+    try others.append(app.arena, nextId(args));
+    while (args.next()) |text| {
+        const target = args_mod.parseTarget(text) orelse args.unexpected(text);
+        if (target.comment != null) args.unexpected(text);
+        try others.append(app.arena, target.item);
+    }
+    try app.begin();
+    const change = if (is_related) &issues.relate else &issues.unrelate;
+    for (others.items) |other| try change(&app.db, app.arena, id, other, app.by);
+    try app.commit();
+    const word = if (is_related) "Linked" else "Unlinked";
+    for (others.items) |other| try app.print("{s} #{d} and #{d}\n", .{ word, id, other });
 }
 
 fn block(app: *App, args: *Args) !void {

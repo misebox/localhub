@@ -13,6 +13,11 @@ interface ComposerProps {
   rows?: number;
   autofocus?: boolean;
   canBeEmpty?: boolean;
+  /** Looks like the text it takes the place of, and starts with the focus. */
+  isInPlace?: boolean;
+  /** For fields outside the form that belong to it. */
+  formId?: string;
+  onInput?: (text: string) => void;
   /** A failed promise keeps the text and shows the error. */
   onSubmit: (text: string) => Promise<void>;
   onCancel?: () => void;
@@ -29,6 +34,20 @@ export function Composer(props: ComposerProps) {
   const isSubmittable = () =>
     !upload.isBusy() && (props.canBeEmpty === true || text().trim() !== "");
 
+  function change(value: string): void {
+    setText(value);
+    props.onInput?.(value);
+  }
+
+  function start(element: HTMLTextAreaElement): void {
+    if (props.isInPlace) {
+      element.setSelectionRange(0, 0);
+      element.focus({ preventScroll: true });
+    } else if (props.autofocus) {
+      element.focus();
+    }
+  }
+
   async function submit(): Promise<void> {
     if (!isSubmittable()) return;
     if (await submission.run(() => props.onSubmit(text()))) setText(props.text ?? "");
@@ -38,7 +57,7 @@ export function Composer(props: ComposerProps) {
     const at = field?.selectionEnd ?? text().length;
     const before = text().slice(0, at);
     const gap = before === "" || before.endsWith("\n") ? "" : "\n";
-    setText(`${before}${gap}${snippet}\n${text().slice(at)}`);
+    change(`${before}${gap}${snippet}\n${text().slice(at)}`);
     flush();
     const cursor = at + gap.length + snippet.length + 1;
     field?.setSelectionRange(cursor, cursor);
@@ -56,7 +75,8 @@ export function Composer(props: ComposerProps) {
 
   return (
     <form
-      class="composer"
+      class={["composer", { "is-in-place": props.isInPlace === true }]}
+      id={props.formId}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -65,13 +85,13 @@ export function Composer(props: ComposerProps) {
       <TextArea
         ref={(element: HTMLTextAreaElement) => {
           field = element;
-          if (props.autofocus) queueMicrotask(() => element.focus());
+          queueMicrotask(() => start(element));
         }}
         aria-label={props.label}
         placeholder={props.label}
         rows={props.rows ?? 4}
         value={text()}
-        onInput={setText}
+        onInput={change}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
           event.preventDefault();

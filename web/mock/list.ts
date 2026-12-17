@@ -8,7 +8,8 @@ const FINISHED_STATES: readonly string[] = ["closed", "merged"];
 export function listItems(items: readonly Summary[], params: URLSearchParams) {
   const state = params.get("state") ?? "all";
   const page = Number(params.get("page") ?? 1);
-  const perPage = Number(params.get("perPage") ?? DEFAULT_PER_PAGE);
+  const wantedPerPage = params.get("perPage") ?? DEFAULT_PER_PAGE;
+  const perPage = wantedPerPage === "all" ? Math.max(items.length, 1) : Number(wantedPerPage);
 
   const matching = items.filter(
     (item) =>

@@ -60,6 +60,17 @@ ok "$lh" issue depends 4 3
 ng "$lh" delete 3
 has "#4 depends on #3"
 
+ng "$lh" issue relate 3 3
+ng "$lh" issue relate 3
+ok "$lh" issue relate 3 1 2
+has "Linked #3 and #2"
+ok "$lh" show 1
+has "Related: #3 "
+ok "$lh" issue unrelate 1 3
+ok "$lh" issue unrelate 3 2
+ok "$lh" show 3
+lacks "Related"
+
 echo dirty >>a.txt
 ng "$lh" issue start 3
 has "commit or stash"

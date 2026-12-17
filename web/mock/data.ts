@@ -50,6 +50,8 @@ export interface ItemRecord {
   blockedReason: string | null;
   branches: string[];
   dependsOn: number[];
+  /** Either side may have the link. */
+  related: number[];
   branch: string | null;
   issues: number[];
   verdict: Verdict | null;
@@ -79,6 +81,7 @@ const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRe
   blockedReason: null,
   branches: [],
   dependsOn: [],
+  related: [],
   branch: null,
   issues: [],
   verdict: null,

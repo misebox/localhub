@@ -1,7 +1,8 @@
 import { Show } from "solid-js";
 import type { Proposal } from "../api/types.ts";
 import { BranchLink } from "../components/BranchLink.tsx";
-import { ItemRefs, Section } from "./SideParts.tsx";
+import { LinkedIssues } from "./LinkedIssues.tsx";
+import { Section } from "./SideParts.tsx";
 
 export function ProposalSide(props: { proposal: Proposal }) {
   return (
@@ -12,9 +13,7 @@ export function ProposalSide(props: { proposal: Proposal }) {
       <Section title="Merges into" isShown>
         <BranchLink branch={props.proposal.baseBranch} />
       </Section>
-      <Section title="Issues" isShown={props.proposal.issues.length > 0}>
-        <ItemRefs items={props.proposal.issues} />
-      </Section>
+      <LinkedIssues title="Issues" issues={props.proposal.issues} path="issues" />
     </aside>
   );
 }

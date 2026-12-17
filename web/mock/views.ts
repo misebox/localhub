@@ -36,6 +36,7 @@ export function viewSummary(
       kind: "issue",
       state: item.state as IssueState,
       branches: item.branches,
+      dependsOn: item.dependsOn,
       waitsFor: item.dependsOn.filter((id) => all.find((i) => i.id === id)?.state !== "closed"),
     };
   }
@@ -92,6 +93,7 @@ export function viewItem(
       proposals: refs((other) => other.issues.includes(item.id)),
       dependsOn: refs((other) => item.dependsOn.includes(other.id)),
       dependents: refs((other) => other.dependsOn.includes(item.id)),
+      related: refs((other) => item.related.includes(other.id) || other.related.includes(item.id)),
     };
   }
   return {

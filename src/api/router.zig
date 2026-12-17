@@ -240,6 +240,12 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 try comments.delete(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
                 try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
+            } else if (parts.match("items/#/dependencies/#")) {
+                try issues.removeDependency(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/related/#")) {
+                try issues.unrelate(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/issues/#")) {
+                try proposals.unlink(db, arena, id, parts.number(3), by);
             } else return false;
         },
         .PUT => {
@@ -250,6 +256,12 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 try comments.setResolved(db, arena, id, parts.number(3), body.resolved, try app.headOf(id), by);
             } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
                 try items.react(db, arena, id, comment, try readReaction(context, parts), by);
+            } else if (parts.match("items/#/dependencies/#")) {
+                try issues.addDependency(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/related/#")) {
+                try issues.relate(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/issues/#")) {
+                try proposals.link(db, arena, id, parts.number(3), by);
             } else return false;
         },
         .POST => {

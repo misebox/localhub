@@ -15,7 +15,15 @@ import {
   type SegmentedControlOption,
 } from "../ui";
 import { createItemList } from "./createItemList.ts";
-import { listHref, LISTS, parseListQuery, sortBy, type ListQuery } from "./listQuery.ts";
+import {
+  listHref,
+  LISTS,
+  markSortable,
+  parseListQuery,
+  sortBy,
+  type ListQuery,
+} from "./listQuery.ts";
+import { ViewToggle } from "./ViewToggle.tsx";
 
 const VERDICT_OPTIONS = [
   { value: "", label: "Any verdict" },
@@ -28,6 +36,8 @@ interface ItemListPageProps<T extends IssueSummary | ProposalSummary> {
   kind: T["kind"];
   title: string;
   columns: readonly Column<T>[];
+  /** Puts the items in the order of the tree view, if the list has one. */
+  toTree?: (items: readonly T[]) => T[];
 }
 
 export function ItemListPage<T extends IssueSummary | ProposalSummary>(
@@ -49,12 +59,10 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
     [],
     { key: "value" },
   );
-  const columns = createMemo(() =>
-    props.columns.map((column) => ({
-      ...column,
-      sortable: column.key in LISTS[props.kind].sorts,
-    })),
+  const rows = createMemo(() =>
+    query().view === "tree" && props.toTree ? props.toTree(list.items) : list.items,
   );
+  const columns = createMemo(() => markSortable(props.kind, props.columns));
 
   const show = (change: Partial<ListQuery>) =>
     navigate(listHref(props.kind, { ...query(), page: 1, ...change }), { scroll: false });
@@ -87,6 +95,9 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
               onSearch={(q) => show({ q })}
               onClear={() => show({ q: "" })}
             />
+            <Show when={props.toTree}>
+              <ViewToggle view={query().view} onChange={(view) => show({ view })} />
+            </Show>
           </div>
         </div>
         <div aria-busy={isPending(() => list.items) ? "true" : "false"}>
@@ -97,7 +108,7 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
             <Table
               aria-label={props.title}
               columns={columns()}
-              data={list.items}
+              data={rows()}
               sortKey={query().sort}
               sortDirection={query().dir}
               onSort={(column) => show(sortBy(props.kind, query(), column))}
