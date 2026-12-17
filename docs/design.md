@@ -314,7 +314,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 実行パス | worktree のルートからの相対パス。省くとルート |
 | env ファイル | リポジトリ本体のルートからの相対パス。0 個以上 |
 | 環境変数 | `KEY=VALUE`。0 個以上 |
-| ショートカット | オンにすると、`/` の右上にボタンを出す |
+| ショートカット | オンにすると、`/` とブランチのページの右上にボタンを出す |
 
 - `.localhub/lh.db` に保存する。commit されず、値は平文で持つ。
 - 1 プロジェクトに 16 個まで。
@@ -328,7 +328,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 |---|---|---|
 | `lh run <name>` | 今いる worktree | 未 commit の変更を含む |
 | `/` のショートカット | 専用の worktree | ベースブランチの最新 commit |
-| `/branches` の実行ボタン | 専用の worktree | そのブランチの最新 commit |
+| `/branches` の実行ボタン、ブランチのページのショートカット | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
 | Proposal Check | 専用の worktree | proposal の最新 commit |
 | After Merge | 専用の worktree | マージでできた commit |
 
@@ -547,7 +547,7 @@ erDiagram
 | `GET /api/commands/test` | `{ "command": {…}, "runs": [ラン] }`。ランは新しい順に 50 件。名前は大文字と小文字を区別しない |
 | `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
 | `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
-| `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。そのブランチの最新 commit で実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
+| `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
 | `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`proposal_check`、`after_merge` |
 | `POST /api/runs/7/cancel` | ランと、トリガーなら後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
 | `GET /api/triggers` | `{ "proposalCheck": { "commands": ["test", "lint"], "isRequired": true }, "afterMerge": { "commands": ["build"], "latest": ジョブ } }`。`latest` は最後の After Merge で、なければ `null` |

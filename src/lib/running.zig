@@ -53,19 +53,21 @@ pub fn remove(app: *App, command: Command) !void {
 
 // ---- Starting ----
 
-/// Starts a command in a worktree of lh, on the newest commit of `branch`. Returns
-/// the run.
+/// Starts a command on `branch`. From the branch's page or list, it runs in the
+/// worktree where the branch is checked out, as it is; otherwise in a worktree of
+/// lh, on the branch's newest commit. Returns the run.
 pub fn startCommand(app: *App, command: Command, origin: jobs.Origin, branch: []const u8) !u32 {
     try app.begin();
     try refreshStale(app);
     const commit = try branches.tip(app.arena, app.io, branch) orelse
         return app.db.refuse(error.NotFound, "there is no branch {s}", .{branch});
+    const checkout = if (origin == .branch) try git.worktreeOf(app.arena, app.io, branch) else null;
     const job_id = try jobs.create(&app.db, .{
         .origin = origin,
         .command_id = command.id,
         .branch = branch,
-        .commit = commit,
-        .worktree = try freeWorktree(app),
+        .commit = if (checkout == null) commit else null,
+        .worktree = checkout orelse try freeWorktree(app),
     }, app.by);
     const run_id = try jobs.addRun(&app.db, app.arena, job_id, 0, command, app.by.at);
     try app.commit();

@@ -147,6 +147,20 @@ for _ in $(seq 100); do
     sleep 0.05
 done
 has '"log":"from web\n"'
+# On a branch that is checked out, it runs there, with what is not committed.
+echo "not committed" >note.txt
+http 200 PATCH /api/commands/web '{"line":"cat note.txt"}'
+http 200 POST /api/commands/web/runs '{"branch":"main"}'
+has '"origin":"branch"'
+has '"commit":null'
+run=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+for _ in $(seq 100); do
+    send GET "/api/runs/$run" ""
+    grep -qF '"state":"succeeded"' "$out" && break
+    sleep 0.05
+done
+has '"log":"not committed\n"'
+mv note.txt "$work/note.txt"
 http 200 PUT /api/triggers/proposal-check '{"commands":["greet"],"isRequired":false}'
 has '"proposalCheck":{"commands":["greet"],"isRequired":false}'
 http 404 PUT /api/triggers/after-merge '{"commands":["none"]}'

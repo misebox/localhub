@@ -49,8 +49,15 @@ export function RunPage() {
           <code>{run().line}</code>
         </p>
         <p class="muted">
-          {describeOrigin(run())}{" "}
-          <Show when={run().commit}>{(commit) => <CommitLink hash={commit()} />}</Show>
+          {describeOrigin(run())}
+          <Show when={run().commit}>
+            {(commit) => (
+              <>
+                {" "}
+                <CommitLink hash={commit()} />
+              </>
+            )}
+          </Show>
           <Show when={run().proposal}>
             {(id) => (
               <>

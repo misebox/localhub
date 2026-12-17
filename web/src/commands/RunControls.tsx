@@ -34,15 +34,20 @@ export function RunOnBranch(props: { branch: string; commands: readonly Command[
   );
 }
 
-/** The buttons of the shortcut commands, which run on the base branch. */
-export function ShortcutButtons(props: { commands: readonly Command[] }) {
+/**
+ * The buttons of the shortcut commands. They run on `branch`, in the worktree where
+ * it is checked out, or else on the base branch.
+ */
+export function ShortcutButtons(props: { commands: readonly Command[]; branch?: string }) {
   const navigate = useNavigate();
   const task = createTask();
   const shortcuts = () => props.commands.filter((command) => command.isShortcut);
   return (
     <Show when={shortcuts().length > 0}>
       <div class="row-actions">
-        <span class="muted">Run on the base branch:</span>
+        <span class="muted">
+          {props.branch === undefined ? "Run on the base branch:" : "Run on this branch:"}
+        </span>
         <For each={shortcuts()}>
           {(command) => (
             <Button
@@ -50,7 +55,9 @@ export function ShortcutButtons(props: { commands: readonly Command[] }) {
               title={command.line}
               disabled={task.isBusy()}
               onClick={() =>
-                task.run(async () => navigate(runHref((await startRun(command.name)).id)))
+                task.run(async () =>
+                  navigate(runHref((await startRun(command.name, props.branch)).id)),
+                )
               }
             >
               {command.name}

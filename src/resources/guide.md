@@ -291,6 +291,10 @@ Name the commands of the project once, then run them by name:
     lh command add lint 'bun run lint' --dir web --shortcut
     lh run test                      # here, with uncommitted changes
 
+In `lh serve`, `--shortcut` puts a button on the overview, which runs it on
+the base branch, and on the page of each branch, which runs it where that
+branch is checked out. The Branches page runs any command the same way.
+
 Make them run on their own:
 
     lh trigger check test lint --required   # Proposal Check
