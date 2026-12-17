@@ -33,6 +33,14 @@ pub fn warn(io: Io, comptime fmt: []const u8, args: anytype) void {
     printErr(io, "[lh] warning: " ++ fmt ++ "\n", args);
 }
 
+/// Whether the reader of stdout has gone, as when `lh ... | head` has read enough.
+pub fn isStdoutClosed() bool {
+    const posix = std.posix;
+    var fds = [_]posix.pollfd{.{ .fd = posix.STDOUT_FILENO, .events = posix.POLL.OUT, .revents = 0 }};
+    _ = posix.poll(&fds, 0) catch return false;
+    return fds[0].revents & (posix.POLL.ERR | posix.POLL.HUP) != 0;
+}
+
 /// Print "[lh] error: ..." to stderr and exit with status 1.
 pub fn fail(io: Io, comptime fmt: []const u8, args: anytype) noreturn {
     printErr(io, "[lh] error: " ++ fmt ++ "\n", args);

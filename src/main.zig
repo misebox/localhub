@@ -275,6 +275,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     dispatch(init, cmd, args[2..]) catch |err| {
+        // Like a program stopped by SIGPIPE: quiet, with status 128 + 13.
+        if (err == error.WriteFailed and cli.isStdoutClosed()) std.process.exit(141);
         cli.fail(io, "{s} failed: {s}", .{ args[1], @errorName(err) });
     };
 }

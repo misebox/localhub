@@ -60,6 +60,9 @@ has "bad"
 has "fail exited with 3"
 ok "$lh" run list
 has "failed      fail  here on main"
+# When the reader of the output goes away, lh stops quietly.
+"$lh" run list --all 2>"$out" | head -c 1 >/dev/null
+lacks "WriteFailed"
 ok "$lh" run show 1
 has "Run 1: hello (succeeded)"
 has "hi file var"

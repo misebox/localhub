@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const App = @import("app.zig").App;
 const branches = @import("branches.zig");
+const date = @import("date.zig");
 const db_mod = @import("db.zig");
 const files = @import("files.zig");
 const git = @import("git.zig");
@@ -242,7 +243,7 @@ pub fn refreshStale(app: *App) !void {
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         const is_stale = switch (job.state) {
             .running => if (job.pid) |pid| !isAlive(pid) else false,
-            else => job.origin == .after_merge,
+            else => job.origin == .after_merge or neverStarted(app, job),
         };
         if (is_stale) break;
     } else return;
@@ -260,9 +261,54 @@ fn markStale(app: *App) !void {
             if (!isAlive(pid)) {
                 try jobs.interrupt(&app.db, app.arena, job.id, app.by.at);
             } else if (job.origin == .after_merge) is_after_merge_running = true;
-        } else if (job.origin == .after_merge and waiting_after_merge == null) waiting_after_merge = job.id;
+        } else if (job.origin == .after_merge) {
+            if (waiting_after_merge == null) waiting_after_merge = job.id;
+        } else if (neverStarted(app, job)) {
+            try jobs.finish(&app.db, job.id, .interrupted, "it did not start", app.by.at);
+        }
     }
     if (!is_after_merge_running) if (waiting_after_merge) |id| try launch(app, id);
+}
+
+/// How long a job may wait for its process to take it. Only an After Merge waits
+/// for another job; the others wait only for `lh run-job` to start.
+const start_timeout_seconds = 60;
+
+fn neverStarted(app: *App, job: jobs.Job) bool {
+    return isPastStart(job, app.by.at);
+}
+
+fn isPastStart(job: jobs.Job, now_text: []const u8) bool {
+    if (job.state != .waiting or job.origin == .after_merge) return false;
+    const created = date.parseUtc(job.created_at) orelse return false;
+    const now = date.parseUtc(now_text) orelse return false;
+    return now - created > start_timeout_seconds;
+}
+
+test isPastStart {
+    const job: jobs.Job = .{
+        .id = 1,
+        .origin = .shortcut,
+        .command_id = 1,
+        .proposal_id = null,
+        .branch = "main",
+        .commit = null,
+        .worktree = "w",
+        .state = .waiting,
+        .note = null,
+        .pid = null,
+        .author = .{ .kind = .human, .name = "user" },
+        .created_at = "2026-12-18T08:00:00Z",
+        .finished_at = null,
+    };
+    try std.testing.expect(!isPastStart(job, "2026-12-18T08:01:00Z"));
+    try std.testing.expect(isPastStart(job, "2026-12-18T08:01:01Z"));
+    var after_merge = job;
+    after_merge.origin = .after_merge;
+    try std.testing.expect(!isPastStart(after_merge, "2026-12-18T09:00:00Z"));
+    var running = job;
+    running.state = .running;
+    try std.testing.expect(!isPastStart(running, "2026-12-18T09:00:00Z"));
 }
 
 fn isAlive(pid: i32) bool {
@@ -319,7 +365,7 @@ fn finish(app: *App, job_id: u32, state: jobs.JobState, note: ?[]const u8) !jobs
 
 /// The time now, for what ends after `app.by.at` was taken.
 fn nowText(app: *App) []const u8 {
-    const now = @import("date.zig").utcNow(app.io);
+    const now = date.utcNow(app.io);
     return app.arena.dupe(u8, &now) catch app.by.at;
 }
 
