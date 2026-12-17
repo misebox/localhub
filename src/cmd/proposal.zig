@@ -10,6 +10,7 @@ const lists = @import("../api/lists.zig");
 const merging = @import("../lib/merging.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
+const running = @import("../lib/running.zig");
 const show_mod = @import("show.zig");
 const web = @import("../lib/web.zig");
 
@@ -47,6 +48,9 @@ pub const usage =
     \\                       branch's history. --keep-open: leave the issues open
     \\  link <id> <issue>... Connect issues to the proposal
     \\  unlink <id> <issue>...
+    \\  check <id>           Run Proposal Check on the newest commit, in the
+    \\                       background. It also runs when a proposal is made, and
+    \\                       on new commits while `lh serve` runs
     \\
     \\show, edit, comment, resolve, close and delete work on issues and proposals
     \\alike: lh show 13, lh comment 13 "..." --at src/a.zig:12, ...
@@ -65,6 +69,7 @@ const Subcommand = enum {
     merge,
     link,
     unlink,
+    check,
 };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
@@ -83,6 +88,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .merge => "lh pr merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]",
         .link => "lh pr link <id> <issue>...",
         .unlink => "lh pr unlink <id> <issue>...",
+        .check => "lh pr check <id>",
     } };
     switch (sub) {
         .create => try create(app, &args),
@@ -96,7 +102,23 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .merge => try merge(app, &args),
         .link => try link(app, &args, true),
         .unlink => try link(app, &args, false),
+        .check => try check(app, onlyId(&args)),
     }
+}
+
+fn check(app: *App, id: u32) !void {
+    _ = try running.startCheck(app, id, true);
+    const commits = try app.commitsOf(id) orelse app.fail("#{d} has no branch", .{id});
+    try app.print("Proposal Check of #{d} started at {s}; `lh show {d}` shows how it ends\n", .{ id, commits.head[0..10], id });
+}
+
+/// Starts Proposal Check of a new proposal, if it has commands.
+fn startCheck(app: *App, id: u32) void {
+    _ = running.startCheck(app, id, false) catch |err| {
+        cli.warn(app.io, "Proposal Check did not start: {s}", .{app.db.explain(err) orelse @errorName(err)});
+        return;
+    } orelse return;
+    cli.print(app.io, "Proposal Check started\n", .{}) catch {};
 }
 
 fn nextId(args: *Args) ?u32 {
@@ -167,6 +189,7 @@ fn create(app: *App, args: *Args) !void {
         try app.print("{s} into {s}\n", .{ name, base });
         try app.warnUncommitted(name);
     }
+    startCheck(app, id);
 }
 
 fn readText(app: *App, path: []const u8) ![]const u8 {
@@ -337,4 +360,7 @@ fn merge(app: *App, args: *Args) !void {
     if (result.kept_branch_reason) |reason| {
         cli.warn(app.io, "kept {s}: {s}", .{ result.branch, reason });
     } else if (deletes_branch) try app.print("Deleted the branch {s}\n", .{result.branch});
+    if (running.startAfterMerge(app, id, result.commit, result.base_branch)) |job| {
+        if (job != null) try app.print("After Merge started; `lh show {d}` shows how it ends\n", .{id});
+    } else |err| cli.warn(app.io, "After Merge did not start: {s}", .{app.db.explain(err) orelse @errorName(err)});
 }

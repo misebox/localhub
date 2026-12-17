@@ -15,7 +15,9 @@ const attachments = db_mod.attachments;
 const comments = db_mod.comments;
 const items = db_mod.items;
 const issues = db_mod.issues;
+const jobs = db_mod.jobs;
 const proposals = db_mod.proposals;
+const running = @import("../lib/running.zig");
 
 const short_hash = 7;
 
@@ -145,6 +147,9 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
         try entries.append(app.arena, .{ .commit = commit });
     }
     if (proposal.merge_commit) |commit| try w.print("Merged: {s}\n", .{commit[0..short_hash]});
+    try running.refreshStale(app);
+    try writeJob(app, w, "Proposal Check", try jobs.latestOf(&app.db, app.arena, item.id, .proposal_check), commits.head);
+    try writeJob(app, w, "After Merge", try jobs.latestOf(&app.db, app.arena, item.id, .after_merge), null);
     if (item.state.isFinished()) return;
     if (try proposals.verdictAt(&app.db, app.arena, item.id, commits.head)) |verdict| {
         try w.print("Verdict: {s}\n", .{verdictText(verdict)});
@@ -156,6 +161,20 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
         .clean => {},
         .conflicts => |conflicts| for (conflicts) |path| try w.print("Conflict with {s}: {s}\n", .{ proposal.base_branch, path }),
     }
+}
+
+/// "Proposal Check: failed at a1b2c3d (test failed: run 12)". `head` marks a job of
+/// an older commit.
+fn writeJob(app: *App, w: *Writer, label: []const u8, found: ?jobs.Job, head: ?[]const u8) !void {
+    const job = found orelse return;
+    const commit = job.commit orelse "";
+    try w.print("{s}: {t} at {s}", .{ label, job.state, commit[0..@min(commit.len, short_hash)] });
+    if (head) |newest| if (!std.mem.eql(u8, newest, commit)) try w.writeAll(", not the newest commit");
+    if (job.note) |note| try w.print(" ({s})", .{note});
+    for (try jobs.listRuns(&app.db, app.arena, job.id)) |run| {
+        if (run.state != .succeeded) try w.print("; {s} {t}: `lh run show {d}`", .{ run.name, run.state, run.id });
+    }
+    try w.writeAll("\n");
 }
 
 pub fn verdictText(verdict: proposals.Verdict) []const u8 {

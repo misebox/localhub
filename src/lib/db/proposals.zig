@@ -80,6 +80,16 @@ pub fn findActive(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
     return if (row) |found| found.id else null;
 }
 
+pub const OfBranch = struct { id: u32, title: []const u8, state: items.State, head_commit: ?[]const u8 };
+
+/// The proposals that a branch has had, newest first.
+pub fn listOfBranch(db: *Db, arena: Allocator, branch: []const u8) ![]OfBranch {
+    return db.all(arena, OfBranch,
+        \\SELECT i.id, i.title, p.state, p.head_commit FROM proposals p JOIN items i ON i.id = p.item_id
+        \\WHERE p.branch = ? AND i.is_deleted = 0 ORDER BY i.id DESC
+    , .{branch});
+}
+
 /// The proposal that a review of an older lh became.
 pub fn findByReview(db: *Db, arena: Allocator, review: u32) !?u32 {
     const row = try db.first(arena, struct { id: u32 }, "SELECT proposal_id FROM legacy_reviews WHERE review_id = ?", .{review});

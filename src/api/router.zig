@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const attachments = @import("attachments.zig");
+const commands_api = @import("commands.zig");
 const conflicts = @import("conflicts.zig");
 const Context = @import("context.zig").Context;
 const creating = @import("../lib/creating.zig");
@@ -15,6 +16,7 @@ const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
 const repository = @import("repository.zig");
+const running = @import("../lib/running.zig");
 
 const Allocator = std.mem.Allocator;
 const Status = std.http.Status;
@@ -66,6 +68,8 @@ fn describe(err: anyerror) ?Failure {
         error.StaleCommit => .{ .status = .conflict, .code = "stale_commit" },
         error.MergeConflict => .{ .status = .conflict, .code = "merge_conflict" },
         error.UncommittedChanges => .{ .status = .conflict, .code = "uncommitted_changes" },
+        error.CommandInUse => .{ .status = .conflict, .code = "command_in_use" },
+        error.CheckNotPassed => .{ .status = .conflict, .code = "check_not_passed" },
         else => null,
     };
 }
@@ -158,6 +162,41 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("commits/*")) return try repository.viewCommit(context, parts.all[1]);
     if (parts.match("tree")) return try repository.viewTree(context, query);
     if (parts.match("blob")) return try repository.viewFile(context, query);
+    if (parts.match("commands")) return try commands_api.list(app);
+    if (parts.match("commands/*")) return try commands_api.view(app, parts.all[1]);
+    if (parts.match("runs/#")) return try commands_api.viewRunWithLog(app, parts.number(1));
+    if (parts.match("triggers")) return try commands_api.viewTriggers(app);
+    return null;
+}
+
+/// Commands, runs, triggers and branches. Null if it is none of them.
+fn changeCommands(context: Context, parts: Parts, request: Request) !?[]const u8 {
+    const app = context.app;
+    const method = request.method;
+    if (method == .DELETE and parts.match("branches")) {
+        const name = try request.query.get(&app.db, app.arena, "name") orelse
+            return app.db.refuse(error.InvalidRequest, "the name of the branch is missing", .{});
+        return try project.deleteBranch(app, name);
+    }
+    if (method == .POST and parts.match("commands")) return try commands_api.create(app, try parse(context, commands_api.Body, request));
+    if (method == .PATCH and parts.match("commands/*")) {
+        return try commands_api.change(app, parts.all[1], try parse(context, commands_api.Body, request));
+    }
+    if (method == .DELETE and parts.match("commands/*")) return try commands_api.delete(app, parts.all[1]);
+    if (method == .POST and parts.match("commands/*/runs")) {
+        return try commands_api.start(app, parts.all[1], try parse(context, commands_api.StartBody, request));
+    }
+    if (method == .POST and parts.match("runs/#/cancel")) return try commands_api.cancel(app, parts.number(1));
+    if (method == .PUT and parts.match("triggers/proposal-check")) {
+        return try commands_api.changeTrigger(app, .proposal_check, try parse(context, commands_api.TriggerBody, request));
+    }
+    if (method == .PUT and parts.match("triggers/after-merge")) {
+        return try commands_api.changeTrigger(app, .after_merge, try parse(context, commands_api.TriggerBody, request));
+    }
+    if (method == .POST and parts.match("proposals/#/check")) {
+        _ = try running.startCheck(app, parts.number(1), true);
+        return try items_view.view(context, parts.number(1), .{});
+    }
     return null;
 }
 
@@ -194,6 +233,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     }
     if (request.method == .POST and parts.match("issues")) return try createIssue(context, request);
     if (request.method == .POST and parts.match("proposals")) return try createProposal(context, request);
+    if (try changeCommands(context, parts, request)) |body| return body;
     if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
     const id = parts.number(1);
 
@@ -201,6 +241,9 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .POST and parts.match("proposals/#/merge")) {
         const result = try merge(context, id, request);
         try app.commit();
+        _ = running.startAfterMerge(app, id, result.commit, result.base_branch) catch |err| {
+            std.log.warn("After Merge of #{d} did not start: {t}", .{ id, err });
+        };
         return try items_view.view(context, id, .{ .kept_branch_reason = result.kept_branch_reason });
     }
     const is_known = if (std.mem.eql(u8, parts.all[0], "items"))
@@ -249,6 +292,7 @@ fn createProposal(context: Context, request: Request) ![]const u8 {
         .is_draft = body.isDraft,
     });
     try app.commit();
+    _ = running.startCheck(app, id, false) catch |err| std.log.warn("Proposal Check of #{d} did not start: {t}", .{ id, err });
     return items_view.view(context, id, .{});
 }
 

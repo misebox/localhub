@@ -23,6 +23,9 @@ const guide_cmd = @import("cmd/guide.zig");
 const ask_watch_cmd = @import("cmd/ask_watch.zig");
 const wait_cmd = @import("cmd/wait.zig");
 const serve_cmd = @import("cmd/serve.zig");
+const command_cmd = @import("cmd/command.zig");
+const run_cmd = @import("cmd/run.zig");
+const trigger_cmd = @import("cmd/trigger.zig");
 
 pub const version = @import("build_options").version;
 
@@ -49,6 +52,9 @@ const Command = enum {
     reopen,
     memory,
     policy,
+    command,
+    run,
+    trigger,
     status,
     serve,
     config,
@@ -59,6 +65,7 @@ const Command = enum {
     @"check-deny",
     @"log-permission",
     @"ask-watch",
+    @"run-job",
     guide,
     help,
     version,
@@ -99,6 +106,9 @@ const usage =
     \\  status     Base branch, current branch, issues, proposals and patterns
     \\  policy     Show or replace the rules for all work in the project
     \\  memory     add, search, list, forget learned patterns
+    \\  command    list, show, add, edit, remove commands such as tests and builds
+    \\  run        Run a command here; list, show and cancel runs
+    \\  trigger    Choose the commands of Proposal Check and After Merge
     \\  serve      Show issues and proposals in the browser, always current
     \\
     \\Setup:
@@ -113,6 +123,9 @@ const usage =
     \\  check-deny      Deny destructive Bash commands
     \\  log-permission  Log permission prompts
     \\  ask-watch       Tell a session that an agent is asked to look
+    \\
+    \\Run by lh, not by hand:
+    \\  run-job         Run a job of commands in the background
     \\
     \\Other:
     \\  safe-rm    Delete files inside the current directory or /tmp
@@ -195,6 +208,16 @@ fn commandUsage(cmd: Command) []const u8 {
         .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => unreachable, // writeUsage
         .memory => memory_cmd.usage,
         .policy => policy_cmd.usage,
+        .command => command_cmd.usage,
+        .run => run_cmd.usage,
+        .trigger => trigger_cmd.usage,
+        .@"run-job" =>
+        \\Usage: lh run-job <id>
+        \\
+        \\Run a job of commands: what lh starts in the background for the pages and
+        \\the triggers.
+        \\
+        ,
         .generate => generate_cmd.usage,
         .@"safe-rm" => safe_rm_cmd.usage,
         .help, .version => usage,
@@ -272,6 +295,10 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .policy => try policy_cmd.run(gpa, io, sub_args),
+        .command => try app.run(init, sub_args, command_cmd.run),
+        .run => try app.run(init, sub_args, run_cmd.run),
+        .trigger => try app.run(init, sub_args, trigger_cmd.run),
+        .@"run-job" => try app.run(init, sub_args, run_cmd.runJob),
         .status => try app.run(init, sub_args, status_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
@@ -328,4 +355,6 @@ test {
     _ = @import("cmd/update.zig");
     _ = @import("cmd/config.zig");
     _ = @import("cmd/guide.zig");
+    _ = @import("lib/running.zig");
+    _ = @import("lib/db/commands.zig");
 }

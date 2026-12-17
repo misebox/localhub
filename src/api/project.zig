@@ -2,8 +2,11 @@
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
+const branches_mod = @import("../lib/branches.zig");
+const Commit = @import("repository.zig").Commit;
 const config = @import("../lib/config.zig");
 const creating = @import("../lib/creating.zig");
+const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
 const json = @import("../lib/json.zig");
@@ -12,6 +15,7 @@ const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
 
 const items = db_mod.items;
+const proposals = db_mod.proposals;
 
 pub fn viewRepository(app: *App) ![]const u8 {
     return json.text(app.arena, .{
@@ -54,29 +58,106 @@ const Branch = struct {
     issue: ?items.Ref,
     /// Its draft or open proposal.
     proposal: ?u32,
+    last_commit: Commit,
+    /// All its proposals, newest first.
+    proposals: []const items.Ref,
+    /// The issue it was made for, and those of its proposals.
+    issues: []const items.Ref,
+    is_base: bool,
+    /// Why it cannot be deleted; null if it can.
+    delete_blocker: ?[]const u8,
 };
 
 /// The local branches, the last changed first.
 pub fn listBranches(app: *App) ![]const u8 {
     const db = &app.db;
     const arena = app.arena;
-    const names = try git.runOrFail(arena, app.io, &.{ "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/heads" });
-    const has_base = try app.findBaseBranch() != null;
-    var branches: std.ArrayList(Branch) = .empty;
-    var rest = std.mem.tokenizeScalar(u8, names, '\n');
-    while (rest.next()) |name| {
-        const issue: ?items.Ref = if (try db_mod.issues.findByBranch(db, arena, name)) |id| blk: {
-            const item = try items.get(db, arena, id);
-            break :blk .{ .id = id, .title = item.title, .state = item.state };
-        } else null;
-        try branches.append(arena, .{
+    const lines = try git.runOrFail(arena, app.io, &.{
+        "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)", "refs/heads",
+    });
+    const base = try app.findBaseBranch();
+    var list: std.ArrayList(Branch) = .empty;
+    var rest = std.mem.tokenizeScalar(u8, lines, '\n');
+    while (rest.next()) |line| {
+        var fields = std.mem.splitScalar(u8, line, 0);
+        const name = fields.first();
+        const hash = fields.next() orelse continue;
+        const time = std.fmt.parseInt(i64, fields.next() orelse "0", 10) catch 0;
+        const subject = fields.rest();
+        const issue: ?items.Ref = if (try db_mod.issues.findByBranch(db, arena, name)) |id| try refOf(app, id) else null;
+        const found = try proposals.listOfBranch(db, arena, name);
+        var issue_refs: std.ArrayList(items.Ref) = .empty;
+        if (issue) |own| try issue_refs.append(arena, own);
+        const proposal_refs = try arena.alloc(items.Ref, found.len);
+        for (found, proposal_refs) |proposal, *ref| {
+            ref.* = .{ .id = proposal.id, .title = proposal.title, .state = proposal.state };
+            for (try proposals.listIssues(db, arena, proposal.id)) |linked| {
+                for (issue_refs.items) |known| {
+                    if (known.id == linked.id) break;
+                } else try issue_refs.append(arena, linked);
+            }
+        }
+        const base_branch = if (base != null) try creating.baseOf(app, name) else "";
+        try list.append(arena, .{
             .name = name,
-            .base_branch = if (has_base) try creating.baseOf(app, name) else "",
+            .base_branch = base_branch,
             .issue = issue,
-            .proposal = try db_mod.proposals.findActive(db, arena, name),
+            .proposal = try proposals.findActive(db, arena, name),
+            .last_commit = .{ .hash = hash, .subject = subject, .committed_at = try arena.dupe(u8, &date.utc(time)) },
+            .proposals = proposal_refs,
+            .issues = issue_refs.items,
+            .is_base = if (base) |base_name| std.mem.eql(u8, base_name, name) else false,
+            .delete_blocker = try deleteBlocker(app, name, base_branch, hash),
         });
     }
-    return json.text(arena, .{ .branches = branches.items });
+    return json.text(arena, .{ .branches = list.items });
+}
+
+fn refOf(app: *App, id: u32) !items.Ref {
+    const item = try items.get(&app.db, app.arena, id);
+    return .{ .id = id, .title = item.title, .state = item.state };
+}
+
+/// Why a branch at `head` cannot be deleted, or null. One whose proposal was merged
+/// at `head` can; so can one that `base_branch` has whole and no open issue was made
+/// for.
+fn deleteBlocker(app: *App, name: []const u8, base_branch: []const u8, head: []const u8) !?[]const u8 {
+    const db = &app.db;
+    const arena = app.arena;
+    if (try app.findBaseBranch()) |base| if (std.mem.eql(u8, base, name)) return "it is the base branch";
+    if (try proposals.findActive(db, arena, name)) |id| return try std.fmt.allocPrint(arena, "#{d} is open on it", .{id});
+    for (try proposals.listInto(db, arena, name)) |other| return try std.fmt.allocPrint(arena, "#{d} merges into it", .{other.id});
+    for (try proposals.listOfBranch(db, arena, name)) |proposal| {
+        if (proposal.state == .merged) if (proposal.head_commit) |merged| if (std.mem.eql(u8, merged, head)) return null;
+    }
+    if (base_branch.len == 0) return "it is not merged";
+    const result = try git.run(arena, app.io, &.{ "merge-base", "--is-ancestor", head, base_branch });
+    if (!result.success()) return "it has commits that are not merged";
+    if (try db_mod.issues.findByBranch(db, arena, name)) |id| {
+        const issue = try items.get(db, arena, id);
+        if (!issue.state.isFinished()) return try std.fmt.allocPrint(arena, "#{d} is not closed", .{id});
+    }
+    return null;
+}
+
+/// Deletes a merged branch, with its worktree if lh made it.
+pub fn deleteBranch(app: *App, name: []const u8) ![]const u8 {
+    const head = try branches_mod.tip(app.arena, app.io, name) orelse return app.db.refuse(error.NotFound, "there is no branch {s}", .{name});
+    try app.begin();
+    const base_branch = try creating.baseOf(app, name);
+    if (try deleteBlocker(app, name, base_branch, head)) |why| return app.db.refuse(error.InvalidState, "cannot delete {s}: {s}", .{ name, why });
+    const root = try std.process.currentPathAlloc(app.io, app.arena);
+    if (try branches_mod.deleteMerged(app.arena, app.io, root, name, base_branch, head)) |why| {
+        return app.db.refuse(error.InvalidState, "cannot delete {s}: {s}", .{ name, why });
+    }
+    for (try proposals.listOfBranch(&app.db, app.arena, name)) |proposal| {
+        if (proposal.state == .merged) {
+            try items.addEvent(&app.db, proposal.id, .{ .kind = .branch_deleted, .detail = name }, app.by);
+            break;
+        }
+    }
+    try app.commit();
+    return listBranches(app);
 }
 
 pub fn viewPolicy(app: *App) ![]const u8 {

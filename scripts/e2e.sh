@@ -258,6 +258,7 @@ cp "$work/section.md" CLAUDE.local.md
 . "$scripts/e2e-items.sh"
 . "$scripts/e2e-migrate.sh"
 . "$scripts/e2e-serve.sh"
+. "$scripts/e2e-commands.sh"
 . "$scripts/e2e-ask.sh"
 
 # ── memory ────────────────────────────────────────────────────────────

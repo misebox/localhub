@@ -4,6 +4,7 @@ const std = @import("std");
 const App = @import("app.zig").App;
 const branches = @import("branches.zig");
 const db_mod = @import("db.zig");
+const running = @import("running.zig");
 
 const items = db_mod.items;
 const proposals = db_mod.proposals;
@@ -37,6 +38,8 @@ pub fn merge(app: *App, id: u32, options: Options) !Result {
     const commits = try app.commitsOf(id) orelse return db.refuse(error.InvalidState, "the branch {s} is gone", .{branch});
     try checkSeen(app, branch, options.seen, commits.head);
     try proposals.checkMergeable(db, app.arena, id, .{ .head = commits.head, .requires_resolved = app.config.require_resolved });
+    try running.refreshStale(app);
+    try db_mod.jobs.checkPassed(db, app.arena, id, commits.head);
     for ([_][]const u8{ branch, proposal.base_branch }) |name| try checkClean(app, name);
 
     const base = try baseTip(app, proposal.base_branch);

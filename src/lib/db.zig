@@ -11,6 +11,8 @@ pub const import = @import("db/import.zig");
 pub const issues = @import("db/issues.zig");
 pub const proposals = @import("db/proposals.zig");
 pub const visits = @import("db/visits.zig");
+pub const commands = @import("db/commands.zig");
+pub const jobs = @import("db/jobs.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = sqbyte.Value;
@@ -19,7 +21,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -48,6 +50,10 @@ pub const RuleError = error{
     MergeConflict,
     UncommittedChanges,
     FileTooLarge,
+    /// A trigger has the command, or it runs.
+    CommandInUse,
+    /// A required Proposal Check did not succeed at the newest commit.
+    CheckNotPassed,
 };
 
 pub const Author = struct {

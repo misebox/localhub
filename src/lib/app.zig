@@ -32,6 +32,8 @@ pub const App = struct {
     /// The Claude Code session that runs the command.
     session: ?Session = null,
     lock: ?lock_mod.Lock = null,
+    /// The environment lh was started with, which commands run with.
+    environ: ?*const std.process.Environ.Map = null,
 
     /// `by` is who uses it, and when.
     pub fn open(gpa: Allocator, arena: Allocator, io: Io, by: db_mod.By) !App {
@@ -154,6 +156,7 @@ pub fn run(
         else => cli.fail(io, "cannot open {s}: {t}", .{ db_mod.db_path, err }),
     };
     defer app.close();
+    app.environ = init.environ_map;
     if (init.environ_map.get("CLAUDE_CODE_SESSION_ID")) |id| app.session = .init(arena, io, id);
     app.noteWork(try itemsIn(arena, args));
     command(&app, args) catch |err| {

@@ -4,6 +4,7 @@ const std = @import("std");
 const Context = @import("context.zig").Context;
 const Commit = @import("repository.zig").Commit;
 const branches = @import("../lib/branches.zig");
+const commands_api = @import("commands.zig");
 const db_mod = @import("../lib/db.zig");
 const diff = @import("../lib/diff.zig");
 const diffs = @import("diffs.zig");
@@ -11,11 +12,13 @@ const highlight = @import("../lib/highlight.zig");
 const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
 const refs = @import("../lib/refs.zig");
+const running = @import("../lib/running.zig");
 
 const Allocator = std.mem.Allocator;
 const Author = db_mod.Author;
 const items = db_mod.items;
 const issues = db_mod.issues;
+const jobs = db_mod.jobs;
 const proposals = db_mod.proposals;
 
 /// How many lines a comment on a line shows.
@@ -103,6 +106,12 @@ const ProposalPart = struct {
     verdict: ?proposals.Verdict,
     approve_blockers: []const []const u8,
     mergeability: MergeView,
+    /// The newest Proposal Check; null if there was none.
+    check: ?commands_api.JobView,
+    /// Whether the newest commit must pass Proposal Check to be merged.
+    is_check_required: bool,
+    /// The newest After Merge of this proposal.
+    after_merge: ?commands_api.JobView,
 };
 
 fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !ProposalPart {
@@ -110,7 +119,14 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
     const db = &app.db;
     const proposal = try proposals.get(db, app.arena, item.id);
     const is_unresolved = app.config.require_resolved and (try proposals.listUnresolved(db, app.arena, item.id)).len > 0;
+    try running.refreshStale(app);
+    const check = try jobs.latestOf(db, app.arena, item.id, .proposal_check);
+    const after_merge = try jobs.latestOf(db, app.arena, item.id, .after_merge);
     return .{
+        .check = if (check) |job| try commands_api.viewJob(app, job) else null,
+        .is_check_required = try db_mod.commands.isCheckRequired(db, app.arena) and
+            (try db_mod.commands.listTrigger(db, app.arena, .proposal_check)).len > 0,
+        .after_merge = if (after_merge) |job| try commands_api.viewJob(app, job) else null,
         .branch = proposal.branch,
         .base_branch = proposal.base_branch,
         .head_commit = if (commits) |found| found.head else null,

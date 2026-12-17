@@ -24,6 +24,7 @@ const policy = @import("../lib/policy.zig");
 const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
 const router = @import("../api/router.zig");
+const running = @import("../lib/running.zig");
 const web = @import("../lib/web.zig");
 
 const Allocator = std.mem.Allocator;
@@ -33,12 +34,15 @@ const Range = db_mod.attachments.Range;
 const Status = std.http.Status;
 
 const syntax = "lh serve [--port <n>] [--no-open] [--no-auth]";
+/// How often it looks for new commits of proposals.
+const watch_seconds = 2;
 
 pub const usage =
     \\Usage: lh serve [--port <n>] [--no-open] [--no-auth]
     \\
     \\Show the issues and proposals in the browser, and change them there. The pages
-    \\follow changes made elsewhere. Stop with Ctrl-C.
+    \\follow changes made elsewhere. While it runs, Proposal Check runs on new
+    \\commits of proposals. Stop with Ctrl-C.
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
     \\with a random token; pages need it, so other users of the machine cannot
@@ -94,6 +98,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         },
         .user_name = try app_mod.findUserName(arena, io, init.environ_map.get("HOME")),
         .cache = .init(init.gpa),
+        .environ = init.environ_map,
     };
     defer server.cache.deinit();
     try web.writeState(arena, io, server.state);
@@ -105,6 +110,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
 
     var connections: Io.Group = .init;
     defer connections.cancel(io);
+    connections.concurrent(io, Server.watch, .{&server}) catch cli.warn(io, "Proposal Check will not run on new commits", .{});
     while (true) {
         const connection = listener.accept(io) catch |err| switch (err) {
             error.Canceled => return,
@@ -180,6 +186,36 @@ const Server = struct {
     cache: GitCache,
     /// Held while a request is answered, but not while it is read or the reply is sent.
     mutex: Io.Mutex = .init,
+    /// What commands run with.
+    environ: *const std.process.Environ.Map,
+
+    /// Starts Proposal Check on new commits of proposals, until it is cancelled.
+    fn watch(server: *Server) Io.Cancelable!void {
+        while (true) {
+            try server.io.sleep(.fromSeconds(watch_seconds), .awake);
+            server.checkNewCommits() catch |err| switch (err) {
+                error.Canceled => return error.Canceled,
+                else => std.log.warn("Proposal Check of new commits: {t}", .{err}),
+            };
+        }
+    }
+
+    fn checkNewCommits(server: *Server) !void {
+        var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
+        defer arena_state.deinit();
+        try server.mutex.lock(server.io);
+        defer server.mutex.unlock(server.io);
+        var app = try server.openApp(arena_state.allocator(), &date.utcNow(server.io));
+        defer app.close();
+        try running.checkNewCommits(&app);
+    }
+
+    fn openApp(server: *Server, arena: Allocator, at: *const [20]u8) !App {
+        const by: db_mod.By = .{ .author = .{ .kind = .human, .name = server.user_name }, .at = at };
+        var app = try App.open(server.gpa, arena, server.io, by);
+        app.environ = server.environ;
+        return app;
+    }
 
     /// Answers one request and closes the connection.
     fn handle(server: *Server, connection: Io.net.Stream) Io.Cancelable!void {
@@ -245,8 +281,7 @@ const Server = struct {
         if (std.mem.eql(u8, path, "/api/revision")) return .{ .body = try readRevision(arena, server.io) };
 
         const at = date.utcNow(server.io);
-        const by: db_mod.By = .{ .author = .{ .kind = .human, .name = server.user_name }, .at = &at };
-        var app = App.open(server.gpa, arena, server.io, by) catch |err|
+        var app = server.openApp(arena, &at) catch |err|
             return apiRefusal(arena, .internal_server_error, "internal_error", @errorName(err));
         defer app.close();
         if (is_api) {
