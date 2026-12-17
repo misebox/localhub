@@ -27,6 +27,8 @@ export function Section(props: SectionProps) {
 
 interface ItemRefsProps {
   items: readonly ItemRef[];
+  /** Keeps what is typed in the page. */
+  opensTab?: boolean;
   /** A button after the state of an item. */
   action?: (item: ItemRef) => JSX.Element;
 }
@@ -37,7 +39,7 @@ export function ItemRefs(props: ItemRefsProps) {
       <For each={props.items}>
         {(item) => (
           <li>
-            <a href={`/${item.id}`}>
+            <a href={`/${item.id}`} target={props.opensTab ? "_blank" : undefined}>
               #{item.id} {item.title}
             </a>
             <div class="item-ref-bar">

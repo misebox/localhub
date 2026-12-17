@@ -8,6 +8,7 @@ const item_cmd = @import("cmd/item.zig");
 const attach_cmd = @import("cmd/attach.zig");
 const proposal_cmd = @import("cmd/proposal.zig");
 const memory_cmd = @import("cmd/memory.zig");
+const policy_cmd = @import("cmd/policy.zig");
 const status_cmd = @import("cmd/status.zig");
 const generate_cmd = @import("cmd/generate.zig");
 const track_cmd = @import("cmd/track.zig");
@@ -47,6 +48,7 @@ const Command = enum {
     close,
     reopen,
     memory,
+    policy,
     status,
     serve,
     config,
@@ -95,6 +97,7 @@ const usage =
     \\
     \\Daily work:
     \\  status     Base branch, current branch, issues, proposals and patterns
+    \\  policy     Show or replace the rules for all work in the project
     \\  memory     add, search, list, forget learned patterns
     \\  serve      Show issues and proposals in the browser, always current
     \\
@@ -191,6 +194,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .attach => attach_cmd.usage,
         .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => unreachable, // writeUsage
         .memory => memory_cmd.usage,
+        .policy => policy_cmd.usage,
         .generate => generate_cmd.usage,
         .@"safe-rm" => safe_rm_cmd.usage,
         .help, .version => usage,
@@ -266,6 +270,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
             try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag))));
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
+        .policy => try policy_cmd.run(gpa, io, sub_args),
         .status => try app.run(init, sub_args, status_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
@@ -302,6 +307,8 @@ test {
     _ = @import("lib/migrate/reviews.zig");
     _ = @import("lib/diff.zig");
     _ = @import("lib/commits.zig");
+    _ = @import("lib/creating.zig");
+    _ = @import("lib/patterns.zig");
     _ = @import("lib/conflicts.zig");
     _ = @import("lib/highlight.zig");
     _ = @import("lib/json.zig");

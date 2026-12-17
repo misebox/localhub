@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import type {
+  Branch,
   BranchCommits,
   Conflicts,
   Issue,
   Item,
   ItemList,
+  Policy,
   Proposal,
   ProposalDiff,
   ProposalSummary,
@@ -241,4 +243,34 @@ test("one request to an agent waits at a time, and it can be cancelled", async (
   expect((await send(handle, "DELETE", "items/117/ask")).status).toBe(200);
   expect((await send(handle, "DELETE", "items/117/ask")).status).toBe(409);
   expect((await ask()).status).toBe(200);
+});
+
+test("a new proposal takes its issue and title from the branch", async () => {
+  const handle = createMockApi();
+  const { branches } = (await send(handle, "GET", "branches")).body as { branches: Branch[] };
+  const free = branches.find(({ issue, proposal }) => issue !== null && proposal === null);
+  if (!free?.issue) throw new Error("No issue has a branch without a proposal");
+  const { body } = await send(handle, "POST", "proposals", { branch: free.name });
+  const created = body as Proposal;
+  expect(created).toMatchObject({ state: "open", title: free.issue.title, branch: free.name });
+  expect(created.issues.map(({ id }) => id)).toEqual([free.issue.id]);
+  const again = await send(handle, "POST", "proposals", { branch: free.name });
+  expect(again.body).toMatchObject({ error: { code: "branch_has_proposal" } });
+});
+
+test("a new issue gets the next number and its links", async () => {
+  const handle = createMockApi();
+  const first = (await send(handle, "POST", "issues", { title: "First" })).body as Issue;
+  const draft = { title: "Second", dependsOn: [first.id] };
+  const second = (await send(handle, "POST", "issues", draft)).body as Issue;
+  expect(second.id).toBe(first.id + 1);
+  expect(second.dependsOn.map(({ id }) => id)).toEqual([first.id]);
+  expect((await send(handle, "POST", "issues", { title: " " })).status).toBe(400);
+});
+
+test("a policy saved over a newer one is refused", async () => {
+  const handle = createMockApi();
+  const { revision } = (await send(handle, "GET", "policy")).body as Policy;
+  expect((await send(handle, "PUT", "policy", { body: "- One", revision })).status).toBe(200);
+  expect((await send(handle, "PUT", "policy", { body: "- Two", revision })).status).toBe(409);
 });

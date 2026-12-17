@@ -69,7 +69,15 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
 
   return (
     <>
-      <PageTitle text={props.title} />
+      <div class="title-bar">
+        <PageTitle text={props.title} />
+        <a
+          class="so-button so-button--primary so-button--md"
+          href={props.kind === "issue" ? "/issues/new" : "/proposals/new"}
+        >
+          New {props.kind}
+        </a>
+      </div>
       <Loading fallback={<Skeleton height="12rem" />}>
         <div class="listbar">
           <SegmentedControl

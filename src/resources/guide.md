@@ -297,7 +297,22 @@ proposals merge to.
 - Branches already started keep the base they were created from.
 
 Use `lh config set` rather than editing `.localhub/config`.
-`lh config --help` lists every key.
+`lh config --help` lists every key. The Project page of `lh serve` has the
+settings too.
+
+## policy: rules for all work
+
+    lh policy
+    lh policy set --file rules.md
+
+The policy is Markdown with the rules that every issue and proposal follows.
+The Project page of `lh serve` shows and edits it.
+
+- Claude Code reads it when a session starts, as `CLAUDE.local.md` imports
+  it. A running session keeps the one it has read.
+- Claude changes it only when you ask.
+- Keep it short: all of it is read each time. What was learned along the way
+  goes to `lh memory` (see `remember`).
 
 ## remember: keep what you learned
 
@@ -308,6 +323,7 @@ Use `lh config set` rather than editing `.localhub/config`.
 
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `CLAUDE.local.md`.
+- The Project page of `lh serve` lists them.
 
 ## safety: commands Claude may not run
 
@@ -336,6 +352,7 @@ Everything is in `.localhub/` at the repository root:
 
     lh.db                   issues, proposals, comments and attached files
                             (SQLite 3 format)
+    policy.md               rules for all work (see `policy`)
     memory/patterns.jsonl   remembered patterns
     config                  settings (see `settings`)
 

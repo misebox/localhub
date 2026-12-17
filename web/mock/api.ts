@@ -1,12 +1,16 @@
 import type {
   Author,
+  Branch,
   BranchCommits,
   Commit,
   CommitDetail,
   ConflictResolution,
   FileContent,
+  IssueState,
   ItemEvent,
+  Policy,
   ProposalDiff,
+  Repository as RepositoryView,
   Tree,
 } from "../src/api/types.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
@@ -15,6 +19,8 @@ import {
   createItems,
   fakeHash,
   newEvent,
+  newRecord,
+  PATTERNS,
   USER,
   type CommentRecord,
   type ItemRecord,
@@ -43,9 +49,12 @@ class RequestError extends Error {
 type Body = Record<string, unknown>;
 
 /** The API of docs/design.md over data in memory. */
-export function createMockApi({ requireResolved = false } = {}): (
-  request: Request,
-) => Promise<Response> {
+export function createMockApi(
+  options: { requireResolved?: boolean } = {},
+): (request: Request) => Promise<Response> {
+  let { requireResolved = false } = options;
+  let [projectName, baseBranch, deleteBranchOnMerge] = ["example", "", true];
+  let policy = "- Write the tests with the change\n- Keep the dependencies few\n";
   const items = createItems();
   const repository = new Repository(items);
   checkConflicts();
@@ -75,6 +84,126 @@ export function createMockApi({ requireResolved = false } = {}): (
     revision++;
     return Response.json({ ...viewItem(item, items, repository, requireResolved), ...more });
   };
+
+  function add(item: ItemRecord): Response {
+    items.push(item);
+    checkConflicts();
+    return changed(item);
+  }
+
+  const nextId = () => Math.max(...items.map((item) => item.id)) + 1;
+
+  function createIssue(body: Body): Response {
+    const draft = {
+      ...readNew(body),
+      dependsOn: readIssueIds(body.dependsOn),
+      related: readIssueIds(body.related),
+    };
+    return add(newRecord(nextId(), "issue", requireText(body, "title"), draft));
+  }
+
+  function createProposal(body: Body): Response {
+    const branch = typeof body.branch === "string" ? body.branch : null;
+    if (branch === null && body.isDraft !== true) {
+      const message = "a proposal without a branch must be a draft";
+      throw new RequestError(400, "invalid_request", message);
+    }
+    const other = items.find((i) => branch !== null && i.branch === branch && isActive(i));
+    if (other) {
+      throw new RequestError(409, "branch_has_proposal", `${branch} already has #${other.id}`);
+    }
+    const owner = items.find((i) => i.kind === "issue" && i.branches.includes(branch ?? ""));
+    const issues = body.issues ? readIssueIds(body.issues) : owner ? [owner.id] : [];
+    const commits = branch === null ? [] : viewNewCommits(branch);
+    const title = body.title ?? items.find((i) => i.id === issues[0])?.title;
+    return add(
+      newRecord(
+        nextId(),
+        "proposal",
+        requireText({ title: title ?? commits[0]?.subject }, "title"),
+        {
+          ...readNew(body),
+          state: body.isDraft === true ? "draft" : "open",
+          branch,
+          issues,
+          commits,
+        },
+      ),
+    );
+  }
+
+  /** The commits that only the branch has, oldest first. */
+  function viewNewCommits(branch: string): Commit[] {
+    const base = new Set(repository.log(repository.head(BASE_BRANCH)));
+    const commits = repository.log(findCommit(branch)).filter((commit) => !base.has(commit));
+    return commits.map(toCommit).toReversed();
+  }
+
+  function readIssueIds(ids: unknown): number[] {
+    const issues = (Array.isArray(ids) ? ids : []).map((id) => findItem(Number(id)));
+    const other = issues.find((item) => item.kind !== "issue");
+    if (other) throw new RequestError(400, "invalid_request", `#${other.id} is not an issue`);
+    return issues.map((issue) => issue.id);
+  }
+
+  function viewProject(): RepositoryView {
+    return {
+      name: projectName,
+      userName: USER.name,
+      settings: {
+        baseBranch: baseBranch === "" ? BASE_BRANCH : baseBranch,
+        isBaseBranchSet: baseBranch !== "",
+        requireResolved,
+        deleteBranchOnMerge,
+      },
+    };
+  }
+
+  function changeSettings(body: Body): Response {
+    if (typeof body.baseBranch === "string") {
+      if (body.baseBranch !== "" && !repository.branches.has(body.baseBranch)) {
+        const message = `branch ${body.baseBranch} does not exist`;
+        throw new RequestError(400, "invalid_request", message);
+      }
+      baseBranch = body.baseBranch;
+    }
+    if (typeof body.name === "string") projectName = body.name;
+    if (typeof body.requireResolved === "boolean") requireResolved = body.requireResolved;
+    if (typeof body.deleteBranchOnMerge === "boolean") {
+      deleteBranchOnMerge = body.deleteBranchOnMerge;
+    }
+    revision++;
+    return Response.json(viewProject());
+  }
+
+  function listBranches(): Branch[] {
+    return [...repository.branches.keys()].map((name) => {
+      const issue = items.find((i) => i.kind === "issue" && i.branches.includes(name));
+      return {
+        name,
+        baseBranch: BASE_BRANCH,
+        issue: issue
+          ? { id: issue.id, title: issue.title, state: issue.state as IssueState }
+          : null,
+        proposal: items.find((i) => i.branch === name && isActive(i))?.id ?? null,
+      };
+    });
+  }
+
+  const viewPolicy = (): Policy => ({
+    body: policy,
+    bodyHtml: renderMarkdown(policy),
+    revision: fakeHash(policy),
+  });
+
+  function changePolicy(body: Body): Response {
+    if (body.revision !== viewPolicy().revision) {
+      throw new RequestError(409, "edit_conflict", "the policy was changed after you opened it");
+    }
+    policy = typeof body.body === "string" ? body.body : policy;
+    revision++;
+    return Response.json(viewPolicy());
+  }
 
   function editItem(item: ItemRecord, body: Body): Response {
     checkEditable(item, item.author, item.isDeleted);
@@ -518,11 +647,19 @@ export function createMockApi({ requireResolved = false } = {}): (
 
     switch (`${request.method} ${resource}`) {
       case "GET repository":
-        return Response.json({
-          name: "example",
-          userName: USER.name,
-          settings: { baseBranch: "main", requireResolved, deleteBranchOnMerge: true },
-        });
+        return Response.json(viewProject());
+      case "PATCH settings":
+        return changeSettings((await request.json()) as Body);
+      case "GET branches":
+        return Response.json({ branches: listBranches() });
+      case "GET policy":
+        return Response.json(viewPolicy());
+      case "PUT policy":
+        return changePolicy((await request.json()) as Body);
+      case "GET patterns":
+        return Response.json({ patterns: PATTERNS });
+      case "POST issues":
+        return createIssue((await request.json()) as Body);
       case "GET revision":
         return Response.json({ revision: String(revision) });
       case "GET attachments":
@@ -541,6 +678,7 @@ export function createMockApi({ requireResolved = false } = {}): (
       if (part === "conflicts") return Response.json(viewConflicts(item));
     }
     if (resource === "proposals" && request.method === "POST") {
+      if (!id) return createProposal((await request.json()) as Body);
       const item = findItem(Number(id));
       if (part === "conflicts") {
         const resolution = (await request.json()) as ConflictResolution;
@@ -615,6 +753,12 @@ export function createMockApi({ requireResolved = false } = {}): (
       return Response.json({ error: { code, message } }, { status: error.status });
     }
   };
+}
+
+/** What new issues and proposals have in common. */
+function readNew(body: Body) {
+  const at = { createdAt: now(), updatedAt: now() };
+  return { ...at, author: USER, body: typeof body.body === "string" ? body.body : "" };
 }
 
 function close(item: ItemRecord): void {

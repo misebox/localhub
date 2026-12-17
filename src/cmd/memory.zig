@@ -5,19 +5,9 @@ const date = @import("../lib/date.zig");
 const files = @import("../lib/files.zig");
 const lock_mod = @import("../lib/lock.zig");
 const paths = @import("../lib/paths.zig");
+const patterns = @import("../lib/patterns.zig");
 
-const lh = paths.localhub_dir;
-const patterns_path = lh ++ "/memory/patterns.jsonl";
-const lock_path = lh ++ "/tmp/memory.lock";
-const max_file_size = 16 << 20;
-
-/// One line of patterns.jsonl.
-const Record = struct {
-    id: []const u8,
-    context: []const u8,
-    pattern: []const u8,
-    ts: []const u8,
-};
+const lock_path = paths.localhub_dir ++ "/tmp/memory.lock";
 
 pub const usage =
     \\Usage: lh memory <subcommand> [args]
@@ -69,7 +59,7 @@ fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
     var lk = try lock_mod.Lock.acquire(io, lock_path);
     defer lk.release();
 
-    const content = try readPatterns(allocator, io);
+    const content = try patterns.read(allocator, io);
     defer allocator.free(content);
 
     var max_id: u32 = 0;
@@ -85,7 +75,7 @@ fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
     var id_buf: [16]u8 = undefined;
     const new_id = try std.fmt.bufPrint(&id_buf, "p{d:0>3}", .{max_id + 1});
 
-    const record = try std.json.Stringify.valueAlloc(allocator, Record{
+    const record = try std.json.Stringify.valueAlloc(allocator, patterns.Pattern{
         .id = new_id,
         .context = context,
         .pattern = pattern,
@@ -96,7 +86,7 @@ fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
     const separator = if (content.len > 0 and content[content.len - 1] != '\n') "\n" else "";
     const line = try std.mem.concat(allocator, u8, &.{ separator, record, "\n" });
     defer allocator.free(line);
-    try files.appendOrCreate(io, patterns_path, line);
+    try files.appendOrCreate(io, patterns.path, line);
 
     try cli.print(io, "Added pattern {s}: {s} [{s}]\n", .{ new_id, pattern, context });
 }
@@ -106,7 +96,7 @@ fn search(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
 
     const query: []const u8 = args[0];
 
-    const content = try readPatterns(allocator, io);
+    const content = try patterns.read(allocator, io);
     defer allocator.free(content);
 
     var buf: [4096]u8 = undefined;
@@ -139,7 +129,7 @@ fn listPatterns(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8
         }
     }
 
-    const content = try readPatterns(allocator, io);
+    const content = try patterns.read(allocator, io);
     defer allocator.free(content);
 
     var buf: [4096]u8 = undefined;
@@ -167,7 +157,7 @@ fn forget(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     var lk = try lock_mod.Lock.acquire(io, lock_path);
     defer lk.release();
 
-    const content = try readPatterns(allocator, io);
+    const content = try patterns.read(allocator, io);
     defer allocator.free(content);
 
     // Rebuild the file without the target line; lines that cannot be parsed are kept.
@@ -191,15 +181,11 @@ fn forget(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
 
     if (!removed) cli.fail(io, "pattern {s} not found", .{target_id});
 
-    try files.writeAtomic(io, patterns_path, new_content.items);
+    try files.writeAtomic(io, patterns.path, new_content.items);
     try cli.print(io, "Removed pattern {s}\n", .{target_id});
 }
 
 // --- helpers ---
-
-fn readPatterns(allocator: std.mem.Allocator, io: Io) ![]u8 {
-    return try files.readOptional(io, allocator, patterns_path, max_file_size) orelse try allocator.dupe(u8, "");
-}
 
 /// The "id" of a JSON line, or null if the line is not a record. Caller owns the result.
 fn recordId(allocator: std.mem.Allocator, line: []const u8) ?[]u8 {

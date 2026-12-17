@@ -63,7 +63,7 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 
 | Path | What happens |
 |---|---|
-| `.localhub/` | config, issues, proposals, attached files, memory, hook scripts |
+| `.localhub/` | config, issues, proposals, attached files, policy, memory, hook scripts |
 | `.claude/settings.local.json` | lh hooks and `Bash(lh:*)` are merged in; other settings are kept. If the file cannot be parsed, it is left as is and `settings.local.json.lh-new` is written |
 | `.claude/commands/lh-*.md` | slash commands |
 | `CLAUDE.local.md` | a `## localhub` section is appended if missing, and replaced when lh has a new version; the rest of the file is not touched |
@@ -119,6 +119,8 @@ lh ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a
 lh wait [<id>...]                  Wait until an agent is asked to look
 lh attach <id> <file>... [--original]   Attach files
 lh close <id> / reopen <id>        Close an issue or a proposal, or open it again
+lh policy                          Show the rules for all work in the project
+lh policy set <text> | --file <path>   Replace them
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns

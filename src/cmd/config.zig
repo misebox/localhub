@@ -2,8 +2,6 @@ const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
-const git = @import("../lib/git.zig");
-const lock_mod = @import("../lib/lock.zig");
 
 pub const usage =
     \\Usage: lh config get [<key>]
@@ -67,34 +65,18 @@ fn boolText(is_on: bool) []const u8 {
 }
 
 fn set(allocator: std.mem.Allocator, io: Io, key: Key, text: []const u8) !void {
-    // Check the value before taking the lock.
-    switch (key) {
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const change: config_mod.Change = switch (key) {
         .version => cli.fail(io, "version is set by `lh update`", .{}),
-        .base_branch => if (text.len > 0 and
-            (!try git.isValidBranchName(allocator, io, text) or !try git.branchExists(allocator, io, text)))
-        {
-            cli.fail(io, "branch {s} does not exist", .{text});
-        },
-        .repository_name => if (std.mem.indexOfAny(u8, text, "\r\n") != null) {
-            cli.fail(io, "repository_name must be one line", .{});
-        },
-        .require_resolved, .delete_branch_on_merge => _ = parseBool(io, text),
-    }
-
-    var lk = try lock_mod.Lock.acquire(io, config_mod.lock_path);
-    defer lk.release();
-    var cfg = try config_mod.read(allocator, io, config_mod.path);
-    defer cfg.deinit(allocator);
-
-    switch (key) {
-        .version => unreachable, // refused above
-        .base_branch => try config_mod.replace(allocator, &cfg.base_branch, text),
-        .repository_name => try config_mod.replace(allocator, &cfg.repository_name, text),
-        .require_resolved => cfg.require_resolved = parseBool(io, text),
-        .delete_branch_on_merge => cfg.delete_branch_on_merge = parseBool(io, text),
-    }
-    try config_mod.write(io, config_mod.path, cfg);
-
+        .repository_name => .{ .repository_name = text },
+        .base_branch => .{ .base_branch = text },
+        .require_resolved => .{ .require_resolved = parseBool(io, text) },
+        .delete_branch_on_merge => .{ .delete_branch_on_merge = parseBool(io, text) },
+    };
+    if (try change.problem(arena, io)) |problem| cli.fail(io, "{s}", .{problem});
+    const cfg = try change.apply(arena, io);
     try cli.print(io, "{t} = {s}\n", .{ key, value(cfg, key) });
 }
 

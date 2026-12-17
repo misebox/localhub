@@ -4,12 +4,14 @@ const std = @import("std");
 const attachments = @import("attachments.zig");
 const conflicts = @import("conflicts.zig");
 const Context = @import("context.zig").Context;
+const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const diffs = @import("diffs.zig");
 const items_view = @import("items.zig");
 const json = @import("../lib/json.zig");
 const lists = @import("lists.zig");
 const merging = @import("../lib/merging.zig");
+const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
 const repository = @import("repository.zig");
@@ -133,7 +135,10 @@ fn noSuchPage(context: Context, request: Request) error{ OutOfMemory, NotFound }
 
 fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     const app = context.app;
-    if (parts.match("repository")) return try viewSettings(context);
+    if (parts.match("repository")) return try project.viewRepository(app);
+    if (parts.match("branches")) return try project.listBranches(app);
+    if (parts.match("policy")) return try project.viewPolicy(app);
+    if (parts.match("patterns")) return try project.listPatterns(app);
     if (parts.match("items")) return try lists.answer(context, query);
     if (parts.match("items/#")) return try items_view.view(context, parts.number(1), .{});
     if (parts.match("items/#/revisions")) {
@@ -154,19 +159,6 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("tree")) return try repository.viewTree(context, query);
     if (parts.match("blob")) return try repository.viewFile(context, query);
     return null;
-}
-
-fn viewSettings(context: Context) ![]const u8 {
-    const app = context.app;
-    return json.text(app.arena, .{
-        .name = app.config.repository_name,
-        .user_name = app.by.author.name,
-        .settings = .{
-            .base_branch = try app.findBaseBranch() orelse "",
-            .require_resolved = app.config.require_resolved,
-            .delete_branch_on_merge = app.config.delete_branch_on_merge,
-        },
-    });
 }
 
 fn viewDiff(context: Context, id: u32, query: query_mod.Query) ![]const u8 {
@@ -194,6 +186,14 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .POST and parts.match("proposals/#/conflicts/preview")) {
         return try conflicts.preview(context, parts.number(1), try parse(context, conflicts.Body, request));
     }
+    if (request.method == .PATCH and parts.match("settings")) {
+        return try project.changeSettings(app, try parse(context, project.SettingsBody, request));
+    }
+    if (request.method == .PUT and parts.match("policy")) {
+        return try project.changePolicy(app, try parse(context, project.PolicyBody, request));
+    }
+    if (request.method == .POST and parts.match("issues")) return try createIssue(context, request);
+    if (request.method == .POST and parts.match("proposals")) return try createProposal(context, request);
     if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
     const id = parts.number(1);
 
@@ -212,6 +212,44 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (!is_known) return null;
     try app.commit();
     return try items_view.view(context, id, .{});
+}
+
+fn createIssue(context: Context, request: Request) ![]const u8 {
+    const app = context.app;
+    const body = try parse(context, struct {
+        title: []const u8,
+        body: []const u8 = "",
+        dependsOn: []const u32 = &.{},
+        related: []const u32 = &.{},
+    }, request);
+    try app.begin();
+    const id = try creating.createIssue(app, .{ .title = body.title, .body = body.body, .depends_on = body.dependsOn });
+    for (body.related) |other| try issues.relate(&app.db, app.arena, id, other, app.by);
+    try app.commit();
+    return items_view.view(context, id, .{});
+}
+
+fn createProposal(context: Context, request: Request) ![]const u8 {
+    const app = context.app;
+    const body = try parse(context, struct {
+        title: ?[]const u8 = null,
+        body: []const u8 = "",
+        branch: ?[]const u8 = null,
+        baseBranch: ?[]const u8 = null,
+        issues: ?[]const u32 = null,
+        isDraft: bool = false,
+    }, request);
+    try app.begin();
+    const id = try creating.createProposal(app, .{
+        .title = body.title,
+        .body = body.body,
+        .branch = body.branch,
+        .base_branch = body.baseBranch orelse try creating.baseOf(app, body.branch),
+        .issues = body.issues,
+        .is_draft = body.isDraft,
+    });
+    try app.commit();
+    return items_view.view(context, id, .{});
 }
 
 /// False if there is no such request.

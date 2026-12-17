@@ -8,6 +8,7 @@ import type {
   ItemEvent,
   ItemKind,
   Mergeability,
+  Pattern,
   ProposalState,
   ReactionKind,
   Revision,
@@ -63,7 +64,22 @@ export interface ItemRecord {
 
 type Draft = Partial<Omit<ItemRecord, "id" | "kind" | "title">>;
 
-const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRecord => ({
+export const PATTERNS: readonly Pattern[] = [
+  {
+    id: "p002",
+    context: "test",
+    pattern: "Reset the clock after each test that sets it",
+    addedOn: "2026-08-20",
+  },
+  {
+    id: "p001",
+    context: "general",
+    pattern: "Run the formatter before a commit",
+    addedOn: "2026-08-12",
+  },
+];
+
+export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRecord => ({
   id,
   kind,
   title,
@@ -92,10 +108,11 @@ const record = (id: number, kind: ItemKind, title: string, draft: Draft): ItemRe
   ...draft,
 });
 
-const issue = (id: number, title: string, draft: Draft = {}) => record(id, "issue", title, draft);
+const issue = (id: number, title: string, draft: Draft = {}) =>
+  newRecord(id, "issue", title, draft);
 
 const proposal = (id: number, title: string, draft: Draft = {}) =>
-  record(id, "proposal", title, { author: AGENT, mergeability: "mergeable", ...draft });
+  newRecord(id, "proposal", title, { author: AGENT, mergeability: "mergeable", ...draft });
 
 export function minutesAfterStart(minutes: number): string {
   const start = Date.UTC(2026, 7, 1);

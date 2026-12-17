@@ -2,16 +2,13 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
-const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const issue_cmd = @import("issue.zig");
-const paths = @import("../lib/paths.zig");
+const patterns = @import("../lib/patterns.zig");
 const proposal_cmd = @import("proposal.zig");
 const web = @import("../lib/web.zig");
 
 const State = db_mod.items.State;
-
-const patterns_path = paths.localhub_dir ++ "/memory/patterns.jsonl";
 
 pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
     var page: web.Options = .{};
@@ -55,7 +52,7 @@ fn countState(summaries: anytype, state: State) usize {
 }
 
 fn countPatterns(app: *App) !usize {
-    const content = try files.readOptional(app.io, app.arena, patterns_path, 16 << 20) orelse return 0;
+    const content = try patterns.read(app.arena, app.io);
     var count: usize = 0;
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| count += @intFromBool(std.mem.trim(u8, line, " \r").len > 0);

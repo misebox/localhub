@@ -1,6 +1,8 @@
 const std = @import("std");
 const Io = std.Io;
 const files = @import("files.zig");
+const git = @import("git.zig");
+const lock_mod = @import("lock.zig");
 const paths = @import("paths.zig");
 
 pub const path = paths.localhub_dir ++ "/config";
@@ -79,6 +81,43 @@ pub fn replace(allocator: std.mem.Allocator, field: *[]const u8, value: []const 
     allocator.free(field.*);
     field.* = copy;
 }
+
+/// Settings to change; null keeps one as it is.
+pub const Change = struct {
+    repository_name: ?[]const u8 = null,
+    base_branch: ?[]const u8 = null,
+    require_resolved: ?bool = null,
+    delete_branch_on_merge: ?bool = null,
+
+    const max_name = 200;
+
+    /// Why it cannot be made, or null if it can.
+    pub fn problem(change: Change, arena: std.mem.Allocator, io: Io) !?[]const u8 {
+        if (change.repository_name) |name| {
+            for (name) |c| if (std.ascii.isControl(c)) return "repository_name must be one line";
+            if (name.len > max_name) return std.fmt.comptimePrint("repository_name can have {d} bytes at most", .{max_name});
+        }
+        if (change.base_branch) |branch| {
+            if (branch.len > 0 and (!try git.isValidBranchName(arena, io, branch) or !try git.branchExists(arena, io, branch))) {
+                return try std.fmt.allocPrint(arena, "branch {s} does not exist", .{branch});
+            }
+        }
+        return null;
+    }
+
+    /// Writes the settings and returns all of them. `problem` has found none.
+    pub fn apply(change: Change, arena: std.mem.Allocator, io: Io) !Config {
+        var lk = try lock_mod.Lock.acquire(io, lock_path);
+        defer lk.release();
+        var config = try read(arena, io, path);
+        if (change.repository_name) |name| try replace(arena, &config.repository_name, name);
+        if (change.base_branch) |branch| try replace(arena, &config.base_branch, branch);
+        if (change.require_resolved) |is_on| config.require_resolved = is_on;
+        if (change.delete_branch_on_merge) |is_on| config.delete_branch_on_merge = is_on;
+        try write(io, path, config);
+        return config;
+    }
+};
 
 /// Write config to file.
 pub fn write(io: Io, config_path: []const u8, config: Config) !void {

@@ -3,6 +3,7 @@ const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const branches = @import("../lib/branches.zig");
 const cli = @import("../lib/cli.zig");
+const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
 const lists = @import("../api/lists.zig");
@@ -144,23 +145,19 @@ fn create(app: *App, args: *Args) !void {
 
     try app.begin();
     const current = branch_arg orelse try git.currentBranch(app.arena, app.io);
-    const owner: ?u32 = if (current) |name| try issues.findByBranch(&app.db, app.arena, name) else null;
-    const base = base_arg orelse try baseOf(app, owner, current);
+    const base = base_arg orelse try creating.baseOf(app, current);
     // A draft can be made before its branch: from the base branch or a detached HEAD.
     const branch: ?[]const u8 = if (current) |name| (if (std.mem.eql(u8, name, base)) null else name) else null;
     if (branch == null and !is_draft) app.fail("switch to the branch to merge, or pass --branch (a --draft needs none)", .{});
 
-    const linked = issue_ids orelse if (owner) |id| try app.arena.dupe(u32, &.{id}) else &.{};
-    const first_subject = if (branch) |name| try firstSubject(app, name, base, is_draft) else null;
-    const id = try proposals.create(&app.db, app.arena, .{
-        .title = title orelse try defaultTitle(app, linked) orelse first_subject orelse app.fail("pass --title", .{}),
+    const id = try creating.createProposal(app, .{
+        .title = title,
         .body = if (file) |path| try readText(app, path) else body orelse "",
         .branch = branch,
         .base_branch = base,
+        .issues = issue_ids,
         .is_draft = is_draft,
-        .issues = linked,
-    }, app.by);
-    _ = try app.commitsOf(id);
+    });
     try app.commit();
     app.noteWork(&.{id});
 
@@ -170,28 +167,6 @@ fn create(app: *App, args: *Args) !void {
         try app.print("{s} into {s}\n", .{ name, base });
         try app.warnUncommitted(name);
     }
-}
-
-fn baseOf(app: *App, issue: ?u32, branch: ?[]const u8) ![]const u8 {
-    if (issue) |id| for (try issues.listBranches(&app.db, app.arena, id)) |recorded| {
-        if (std.mem.eql(u8, recorded.name, branch orelse "")) return recorded.base;
-    };
-    return app.baseBranch();
-}
-
-/// Subject of the oldest commit that only the branch has.
-fn firstSubject(app: *App, branch: []const u8, base: []const u8, is_draft: bool) !?[]const u8 {
-    const head = try branches.tip(app.arena, app.io, branch) orelse app.fail("branch {s} does not exist", .{branch});
-    const base_tip = try branches.tip(app.arena, app.io, base) orelse app.fail("base branch {s} does not exist", .{base});
-    const commits = try branches.listCommits(app.arena, app.io, 0, base_tip, head);
-    if (commits.len > 0) return commits[0].info.subject;
-    if (!is_draft) app.fail("{s} has no commits that {s} does not have", .{ branch, base });
-    return null;
-}
-
-fn defaultTitle(app: *App, linked: []const u32) !?[]const u8 {
-    if (linked.len == 0) return null;
-    return (try items.get(&app.db, app.arena, linked[0])).title;
 }
 
 fn readText(app: *App, path: []const u8) ![]const u8 {

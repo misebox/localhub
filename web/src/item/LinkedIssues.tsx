@@ -1,11 +1,9 @@
-import { createSignal, For, Loading, Show } from "solid-js";
-import { createRemote } from "../api/createRemote.ts";
-import type { IssueSummary, ItemList, ItemRef } from "../api/types.ts";
+import { createSignal, Loading, Show } from "solid-js";
+import type { ItemRef } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
-import { StateLabel } from "../components/StateLabel.tsx";
-import { Button, SearchField } from "../ui";
+import { Button } from "../ui";
 import { createTask } from "./createTask.ts";
-import { findIssues } from "./findIssues.ts";
+import { IssuePicker } from "./IssuePicker.tsx";
 import { useItem } from "./ItemContext.ts";
 import { ItemRefs, Section } from "./SideParts.tsx";
 
@@ -19,17 +17,48 @@ interface LinkedIssuesProps {
 /** Issues linked to the item. Each added or removed one is saved at once. */
 export function LinkedIssues(props: LinkedIssuesProps) {
   const session = useItem();
-  const [isEditing, setIsEditing] = createSignal(false);
   const change = createTask();
   const send = (method: "PUT" | "DELETE", id: number) =>
     change.run(() => session.send(method, `/${props.path}/${id}`));
 
   return (
+    <Show when={props.issues.length > 0 || !session.item.isDeleted}>
+      <IssueLinks
+        title={props.title}
+        issues={props.issues}
+        excluded={[session.item.id]}
+        isBusy={change.isBusy()}
+        isReadOnly={session.item.isDeleted}
+        onAdd={(issue) => void send("PUT", issue.id)}
+        onRemove={(issue) => void send("DELETE", issue.id)}
+      />
+      <ErrorText message={change.error()} />
+    </Show>
+  );
+}
+
+interface IssueLinksProps {
+  title: string;
+  issues: readonly ItemRef[];
+  /** Issues that cannot be added, besides those that are. */
+  excluded?: readonly number[];
+  isBusy?: boolean;
+  isReadOnly?: boolean;
+  /** Opens the issues in a tab, which keeps what is typed in the page. */
+  opensTab?: boolean;
+  onAdd: (issue: ItemRef) => void;
+  onRemove: (issue: ItemRef) => void;
+}
+
+/** A list of issues with a button to add and remove some. */
+export function IssueLinks(props: IssueLinksProps) {
+  const [isEditing, setIsEditing] = createSignal(false);
+  return (
     <Section
       title={props.title}
-      isShown={props.issues.length > 0 || !session.item.isDeleted}
+      isShown
       action={
-        <Show when={!session.item.isDeleted}>
+        <Show when={!props.isReadOnly}>
           <Button
             size="sm"
             variant="ghost"
@@ -44,14 +73,15 @@ export function LinkedIssues(props: LinkedIssuesProps) {
       <Show when={props.issues.length > 0} fallback={<p class="muted">None</p>}>
         <ItemRefs
           items={props.issues}
+          opensTab={props.opensTab ?? false}
           action={(issue) => (
             <Show when={isEditing()}>
               <Button
                 size="sm"
                 variant="ghost"
                 aria-label={`Remove #${issue.id}`}
-                disabled={change.isBusy()}
-                onClick={() => void send("DELETE", issue.id)}
+                disabled={props.isBusy}
+                onClick={() => props.onRemove(issue)}
               >
                 Remove
               </Button>
@@ -62,55 +92,12 @@ export function LinkedIssues(props: LinkedIssuesProps) {
       <Show when={isEditing()}>
         <Loading fallback={<p class="muted">Loading issues</p>}>
           <IssuePicker
-            excluded={[session.item.id, ...props.issues.map(({ id }) => id)]}
-            isBusy={change.isBusy()}
-            onPick={(id) => void send("PUT", id)}
+            excluded={[...(props.excluded ?? []), ...props.issues.map(({ id }) => id)]}
+            isBusy={props.isBusy ?? false}
+            onPick={(issue) => props.onAdd(issue)}
           />
         </Loading>
       </Show>
-      <ErrorText message={change.error()} />
     </Section>
-  );
-}
-
-interface IssuePickerProps {
-  excluded: readonly number[];
-  isBusy: boolean;
-  onPick: (id: number) => void;
-}
-
-function IssuePicker(props: IssuePickerProps) {
-  const issues = createRemote<ItemList<IssueSummary>>(() => "/api/items?kind=issue&perPage=all");
-  const [query, setQuery] = createSignal("");
-  const found = () => findIssues(issues().items, query(), props.excluded);
-  return (
-    <div class="issue-picker">
-      <SearchField
-        size="sm"
-        aria-label="Find an issue to add"
-        placeholder="Add by number or title"
-        value={query()}
-        onInput={setQuery}
-      />
-      <ul>
-        <For each={found()} keyed={(issue: IssueSummary) => issue.id}>
-          {(issue) => (
-            <li>
-              <button
-                type="button"
-                disabled={props.isBusy}
-                onClick={() => props.onPick(issue().id)}
-              >
-                #{issue().id} {issue().title}
-                <StateLabel state={issue().state} />
-              </button>
-            </li>
-          )}
-        </For>
-      </ul>
-      <Show when={found().length === 0}>
-        <p class="muted">No issue found</p>
-      </Show>
-    </div>
   );
 }

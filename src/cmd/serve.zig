@@ -19,6 +19,8 @@ const git = @import("../lib/git.zig");
 const GitCache = @import("../lib/git_cache.zig").GitCache;
 const migrate = @import("../lib/migrate.zig");
 const paths = @import("../lib/paths.zig");
+const patterns = @import("../lib/patterns.zig");
+const policy = @import("../lib/policy.zig");
 const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
 const router = @import("../api/router.zig");
@@ -421,7 +423,7 @@ fn oldPage(app: *App, path: []const u8) !?[]const u8 {
 /// A value that changes when the pages may show something else.
 fn readRevision(arena: Allocator, io: Io) ![]const u8 {
     var hash: std.hash.Wyhash = .init(0);
-    for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path }) |path| {
+    for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
         const stat = Io.Dir.cwd().statFile(io, path, .{}) catch continue;
         hash.update(std.mem.asBytes(&stat.mtime.nanoseconds));
         hash.update(std.mem.asBytes(&stat.size));

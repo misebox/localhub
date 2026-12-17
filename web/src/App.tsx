@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, Errored, Loading, Show } from "solid-js";
-import { getJson } from "./api/client.ts";
+import { Errored, Loading, Show } from "solid-js";
+import { createRemote } from "./api/createRemote.ts";
 import { createRevision, RevisionContext } from "./api/revision.ts";
 import type { Repository } from "./api/types.ts";
 import { PageError } from "./components/PageError.tsx";
@@ -39,7 +39,7 @@ function Page(props: { children: JSX.Element }) {
 }
 
 function TopBar() {
-  const repository = createMemo(() => getJson<Repository>("/api/repository"));
+  const repository = createRemote<Repository>(() => "/api/repository");
   return (
     <header class="top">
       <div class="inner">
@@ -56,6 +56,7 @@ function TopBar() {
           <a href="/">Overview</a>
           <a href="/issues">Issues</a>
           <a href="/proposals">Proposals</a>
+          <a href="/project">Project</a>
         </nav>
       </div>
     </header>

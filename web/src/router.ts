@@ -10,16 +10,26 @@ import {
   ProposalCommitsPage,
   ProposalFilesPage,
 } from "./pages/ItemPage.tsx";
+import { MemoryPage } from "./pages/MemoryPage.tsx";
+import { NewIssuePage } from "./pages/NewIssuePage.tsx";
+import { NewProposalPage } from "./pages/NewProposalPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { OverviewPage } from "./pages/OverviewPage.tsx";
+import { PolicyPage } from "./pages/PolicyPage.tsx";
 import { ProposalsPage } from "./pages/ProposalsPage.tsx";
+import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
 
 export const Router = createRouter({
   routes: [
     { path: "/", component: OverviewPage },
     { path: "/issues", component: IssuesPage },
+    { path: "/issues/new", component: NewIssuePage },
     { path: "/proposals", component: ProposalsPage },
+    { path: "/proposals/new", component: NewProposalPage },
+    { path: "/project", component: PolicyPage },
+    { path: "/project/memory", component: MemoryPage },
+    { path: "/project/settings", component: SettingsPage },
     { path: "/commits/*ref", component: BranchCommitsPage },
     { path: "/commit/:hash", component: CommitPage },
     { path: "/tree/*at", component: TreePage },

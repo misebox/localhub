@@ -327,7 +327,37 @@ export interface Repository {
   userName: string;
   settings: {
     baseBranch: string;
+    /** False: `baseBranch` is main or master, whichever there is. */
+    isBaseBranchSet: boolean;
     requireResolved: boolean;
     deleteBranchOnMerge: boolean;
   };
+}
+
+/** A local branch. */
+export interface Branch {
+  name: string;
+  /** What a proposal of it merges into. */
+  baseBranch: string;
+  /** The issue it was made for. */
+  issue: ItemRef | null;
+  /** Its draft or open proposal. */
+  proposal: number | null;
+}
+
+/** The rules for all work in the project. */
+export interface Policy {
+  body: string;
+  bodyHtml: string;
+  /** Changes with the text. */
+  revision: string;
+}
+
+/** Something learned, recorded with `lh memory add`. */
+export interface Pattern {
+  id: string;
+  context: string;
+  pattern: string;
+  /** The day, such as 2026-01-31. */
+  addedOn: string;
 }

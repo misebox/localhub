@@ -2,6 +2,7 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
@@ -16,8 +17,6 @@ const Args = args_mod.Args;
 const Writer = std.Io.Writer;
 const issues = db_mod.issues;
 const items = db_mod.items;
-
-const max_slug = 60;
 
 pub const usage =
     \\Usage: lh issue <subcommand> [args]
@@ -150,18 +149,12 @@ fn create(app: *App, args: *Args) !void {
 
 fn add(app: *App, draft: Draft) !u32 {
     const depends = draft.depends orelse "";
-    return issues.create(&app.db, app.arena, .{
+    return creating.createIssue(app, .{
         .title = draft.title,
         .body = draft.body,
-        .slug = try slugOf(app, draft),
+        .slug = draft.slug,
         .depends_on = try args_mod.parseIds(app.arena, depends) orelse app.fail("invalid issue numbers: {s}", .{depends}),
-    }, app.by);
-}
-
-fn slugOf(app: *App, draft: Draft) ![]const u8 {
-    const slug = draft.slug orelse return toSlug(app.arena, draft.title);
-    if (!isValidSlug(slug)) app.fail("invalid slug \"{s}\": use a-z, 0-9 and - (up to {d})", .{ slug, max_slug });
-    return slug;
+    });
 }
 
 fn printCreated(app: *App, id: u32, draft: Draft) !void {
@@ -200,7 +193,8 @@ fn import(app: *App, args: *Args) !void {
             try printCreated(app, id, draft);
             continue;
         }
-        try app.print("#{d}  {s}\n  branch: feature/issue-{d}-{s}\n", .{ id, draft.title, id, try slugOf(app, draft) });
+        const slug = try creating.slugOf(app, .{ .title = draft.title, .slug = draft.slug });
+        try app.print("#{d}  {s}\n  branch: feature/issue-{d}-{s}\n", .{ id, draft.title, id, slug });
         try printDependencies(app, draft);
     }
 }
@@ -255,26 +249,6 @@ const LineReader = struct {
 
 fn valueOf(line: []const u8, key: []const u8) ?[]const u8 {
     return if (std.mem.startsWith(u8, line, key)) std.mem.trim(u8, line[key.len..], " \t") else null;
-}
-
-fn isValidSlug(text: []const u8) bool {
-    if (text.len == 0 or text.len > max_slug or text[0] == '-' or text[text.len - 1] == '-') return false;
-    for (text) |c| if (!(std.ascii.isLower(c) or std.ascii.isDigit(c) or c == '-')) return false;
-    return true;
-}
-
-fn toSlug(arena: std.mem.Allocator, title: []const u8) ![]const u8 {
-    var slug: std.ArrayList(u8) = .empty;
-    for (title) |c| {
-        if (slug.items.len == max_slug) break;
-        if (std.ascii.isAlphanumeric(c)) {
-            try slug.append(arena, std.ascii.toLower(c));
-        } else if (slug.items.len > 0 and slug.items[slug.items.len - 1] != '-') {
-            try slug.append(arena, '-');
-        }
-    }
-    const trimmed = std.mem.trimEnd(u8, slug.items, "-");
-    return if (trimmed.len > 0) trimmed else "untitled";
 }
 
 // ---- Change ----
@@ -504,16 +478,4 @@ test parseDraft {
     try testing.expectEqualStrings("email-limit", meta.slug.?);
     try testing.expectEqualStrings("Body\ndepends: not meta", meta.body);
     for ([_][]const u8{ "Title\nbody", "## Sub\n", "#  \n", "" }) |text| try testing.expect(parseDraft(text) == null);
-}
-
-test isValidSlug {
-    try testing.expect(isValidSlug("email-topic-limit"));
-    for ([_][]const u8{ "Email", "-x", "a/b", "" }) |slug| try testing.expect(!isValidSlug(slug));
-}
-
-test toSlug {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena.deinit();
-    try testing.expectEqualStrings("add-login-page", try toSlug(arena.allocator(), "Add login page!"));
-    try testing.expectEqualStrings("untitled", try toSlug(arena.allocator(), "ログイン"));
 }

@@ -275,7 +275,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 ## 設定
 
-`.localhub/config` に置き、`lh config` で変える。
+`.localhub/config` に置き、`lh config` か画面で変える。
 
 | キー | 初期値 | 意味 |
 |---|---|---|
@@ -284,6 +284,20 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `require_resolved` | `false` | 未解決のコメントがあれば approve とマージを止める |
 | `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
 | `version` | | ファイルを書いた lh のバージョン（読み取り専用） |
+
+## 方針とメモリ
+
+特定の issue に属さない文章は 2 種類ある。
+
+| | 方針 | メモリ |
+|---|---|---|
+| 内容 | すべての作業で守る指針とルール | 作業中に学んだこと |
+| 書く人 | 人。AI は指示があるときだけ書く | 主に AI |
+| AI が読むとき | セッションの開始時に全文 | `lh memory search` で探したとき |
+| 形 | 1 つの Markdown。64 KiB まで | 1 件ごとの短い文 |
+| 置き場所 | `.localhub/policy.md` | `.localhub/memory/patterns.jsonl` |
+
+`CLAUDE.local.md` の `## localhub` の節が `@.localhub/policy.md` で方針を読み込む。
 
 ## CLI
 
@@ -339,6 +353,19 @@ lh pr link 13 <issue>...
 lh pr unlink 13 <issue>...
 ```
 
+プロジェクト全体の操作。
+
+```
+lh policy
+lh policy set <text> | --file <path>
+lh memory add <pattern> [--context <ctx>]
+lh memory search <query>
+lh memory list [--limit <n>]
+lh memory forget <id>
+lh config get [<key>]
+lh config set <key> <value>
+```
+
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
@@ -354,7 +381,7 @@ lh pr unlink 13 <issue>...
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
-- `config`、`memory/`、`hooks/` はファイルのまま。
+- `config`、`policy.md`、`memory/`、`hooks/` はファイルのまま。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -426,8 +453,15 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "requireResolved": false, "deleteBranchOnMerge": true } }` |
-| `GET /api/revision` | DB と ref が変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true } }`。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
+| `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。応答は `GET /api/repository` と同じ |
+| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`proposal` は draft か open の proposal の番号 |
+| `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
+| `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
+| `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
+| `GET /api/revision` | DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
+| `POST /api/issues` | `{ "title": "…", "body": "…", "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
+| `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
@@ -644,6 +678,10 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 |---|---|
 | `/` | 進行中の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
 | `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
+| `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
+| `/project` | 方針。表示と編集 |
+| `/project/memory` | メモリの一覧と検索 |
+| `/project/settings` | 設定の変更 |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
@@ -657,6 +695,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
+- `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、issue のタイトルか最初の commit の件名になる。
 - コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
 - resolve 済みのスレッドは折りたたみ、番号と本文の先頭を出す。移動先になると開く。

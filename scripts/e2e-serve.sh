@@ -279,6 +279,79 @@ git rev-parse -q --verify refs/heads/work >/dev/null && fail "the merged branch 
 http 200 GET "/api/proposals/$id/diff"
 has '"path":"renamed.ts"'
 clean
+
+# ── creating ──────────────────────────────────────────────────────────
+http 200 POST /api/issues '{"title":"Add a form","body":"**Text**","dependsOn":[2],"related":[1]}'
+has '"state":"open"'
+has '"dependsOn":[{"id":2,'
+has '"related":[{"id":1,'
+http 400 POST /api/issues '{"title":" "}'
+http 404 POST /api/issues '{"title":"Lost","related":[99]}'
+ok "$lh" issue list
+has "Add a form"
+lacks "Lost"
+issue=$("$lh" issue list | sed -n 's/.*#\([0-9]*\).*Add a form.*/\1/p')
+http 200 DELETE "/api/items/$issue/dependencies/2"
+ok "$lh" issue start "$issue"
+branch=$(git branch --show-current)
+http 200 GET /api/branches
+has "\"name\":\"$branch\",\"baseBranch\":\"main\",\"issue\":{\"id\":$issue,\"title\":\"Add a form\",\"state\":\"open\"},\"proposal\":null"
+http 400 POST /api/proposals "{\"branch\":\"$branch\"}"
+has "has no commits that main does not have"
+http 400 POST /api/proposals '{"title":"No branch"}'
+has "must be a draft"
+http 200 POST /api/proposals '{"title":"No branch","isDraft":true}'
+has '"state":"draft"'
+git commit -q --allow-empty -m "Make the form"
+http 200 POST /api/proposals "{\"branch\":\"$branch\"}"
+has '"title":"Add a form"'
+has "\"issues\":[{\"id\":$issue,"
+http 409 POST /api/proposals "{\"branch\":\"$branch\"}"
+has '"code":"branch_has_proposal"'
+git checkout -q main
+
+# ── project ───────────────────────────────────────────────────────────
+http 200 PATCH /api/settings "{\"name\":\"New name\",\"baseBranch\":\"$branch\",\"requireResolved\":true}"
+has "\"name\":\"New name\",\"userName\":\"e2e\",\"settings\":{\"baseBranch\":\"$branch\",\"isBaseBranchSet\":true,\"requireResolved\":true,\"deleteBranchOnMerge\":true}"
+ok "$lh" config get require_resolved
+has "true"
+http 400 PATCH /api/settings '{"name":"Other","baseBranch":"nope"}'
+has "branch nope does not exist"
+http 400 PATCH /api/settings '{"name":"a\nversion = 9"}'
+http 200 PATCH /api/settings '{"baseBranch":"","requireResolved":false}'
+has '"name":"New name"'
+has '"isBaseBranchSet":false'
+
+ok "$lh" policy
+has "No policy"
+http 200 GET /api/policy
+has '"body":""'
+revision=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' "$out")
+http 200 PUT /api/policy "{\"body\":\"- Write **tests**\",\"revision\":\"$revision\"}"
+has '<strong>tests</strong>'
+http 409 PUT /api/policy "{\"body\":\"- Other\",\"revision\":\"$revision\"}"
+has '"code":"edit_conflict"'
+ok "$lh" policy
+has "- Write **tests**"
+http 200 GET /api/revision
+tail -n 1 "$out" >"$work/revision"
+printf '# Rules\n' >"$work/rules.md"
+ok "$lh" policy set --file "$work/rules.md"
+http 200 GET /api/revision
+tail -n 1 "$out" | cmp -s - "$work/revision" && fail "the revision did not change with the policy"
+http 200 GET /api/policy
+has '"body":"# Rules\n"'
+ng "$lh" policy set --file
+ng "$lh" policy nope
+contains CLAUDE.local.md "@.localhub/policy.md"
+
+http 200 GET /api/patterns
+has '{"patterns":[]}'
+ok "$lh" memory add "Old one" --context zig
+ok "$lh" memory add "New one"
+http 200 GET /api/patterns
+has '{"patterns":[{"id":"p002","context":"general","pattern":"New one","addedOn":"'
+clean
 stop_serve
 
 # ── without a token ───────────────────────────────────────────────────

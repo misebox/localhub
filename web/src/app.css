@@ -219,7 +219,43 @@ main > .so-alert {
   mask: var(--g, var(--g-ring)) center / contain no-repeat;
 }
 
+/* Forms that are a page */
+.page-form {
+  margin-top: 24px;
+}
+.fields {
+  display: grid;
+  gap: 18px;
+  max-width: 76ch;
+}
+.form-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 18px;
+}
+.pattern {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* Lists */
+.title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.title-bar h1 {
+  margin: 0;
+}
+a.so-button:hover {
+  text-decoration: none;
+}
 .listbar {
   display: flex;
   flex-wrap: wrap;

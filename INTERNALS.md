@@ -6,6 +6,7 @@
 .localhub/
 ├── config                  key=value settings
 ├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema/)
+├── policy.md               rules for all work, imported by CLAUDE.local.md
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── hooks/                  hook scripts registered in .claude/settings.local.json
 ├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
@@ -32,6 +33,7 @@ src/
 │   ├── ask_watch.zig   hook that tells a session about requests of lh ask
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, access checks, pages, attached files
 │   ├── memory.zig
+│   ├── policy.zig
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
 │   ├── guide.zig       lh guide (text in resources/guide.md)
@@ -48,16 +50,20 @@ src/
 │   ├── lists.zig       filtered, sorted lists in pages
 │   ├── diffs.zig       diffs with highlighted lines
 │   ├── repository.zig  commits, directories, files
+│   ├── project.zig     settings, branches, policy, patterns
 │   ├── conflicts.zig   showing and resolving conflicts
 │   └── attachments.zig
 ├── lib/                shared utilities
 │   ├── app.zig         what item commands share: config, database, lock, author
 │   ├── args.zig        options, and targets such as 13.2
 │   ├── branches.zig    proposal branches: commits, following lines, moving and deleting
+│   ├── creating.zig    creating issues and proposals, for the CLI and the API
 │   ├── merging.zig     merging a proposal, for the CLI and the API
 │   ├── conflicts.zig   conflicts of a merge, and its tree once they are resolved
 │   ├── cli.zig         stdout/stderr output, error exit
-│   ├── config.zig      key=value read/write
+│   ├── config.zig      key=value read/write, checked changes
+│   ├── policy.zig      policy.md read/write
+│   ├── patterns.zig    patterns.jsonl read
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
 │   ├── db/             issues, proposals, comments and attachments, and their rules
@@ -106,7 +112,7 @@ web/
 - `zig build` builds the pages with Bun (`scripts/build-web.sh`) and embeds `index.html`, `app.js` and `app.css`. It runs again only when a file it read has changed
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
 - Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `lh serve` runs git in the project root
-- config and patterns.jsonl are replaced atomically
+- config, policy.md and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
@@ -116,5 +122,5 @@ web/
 - `.localhub/tmp/serve` holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart
 - Requests whose Host is not `127.0.0.1:<port>` or `localhost:<port>` get 403, against DNS rebinding. Unless `--no-auth`, they need the cookie `lh_<port>=<token>` (HttpOnly, SameSite=Strict; the port is in the name because browsers share cookies between ports). `/auth/<token>?next=<path>` sets it and redirects, and the URLs lh prints go through it. Requests that change something also need an Origin of this server and, if it is sent, `Sec-Fetch-Site: same-origin`
 - The pages have a Content-Security-Policy that allows scripts only from this server. Attached files are sent with `sandbox`, except PDFs, whose viewer does not work in it
-- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the size and time of the database and the config, and of the branches
-- `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (config set, update)
+- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the size and time of the database, the config, the policy and the patterns, and of the branches
+- `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (config set, the settings page, update)
