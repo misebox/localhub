@@ -5,7 +5,7 @@
 3. `lh issue start <id>` で issue のブランチに切り替えて実装し、commit する
 4. `lh pr create --body "説明"` で proposal を作る
 5. `lh pr diff <proposal id>` でセルフレビューし、問題は `lh comment <proposal id> "指摘" --at <ファイル>:<行>` で残す。直して commit したら `lh resolve <proposal id>.<n>` で解決済みにする
-6. 問題がなければ `lh pr approve <proposal id>` と `lh pr merge <proposal id>`（ブランチを base にマージし、issue を close する）。コンフリクトで止まったら `lh pr update <proposal id>` で base を取り込んで直す
+6. 問題がなければ、ユーザーの指示を待たずに `lh pr approve <proposal id>` と `lh pr merge <proposal id>` を実行する（ブランチを base にマージし、issue を close する）。コンフリクトで止まったら `lh pr update <proposal id>` で base を取り込んで直す
 7. 行き詰まったら `lh issue block <id> "理由"` で記録し、次の issue へ移る
 8. 進捗は `lh comment <id> "状況"` で記録する
 

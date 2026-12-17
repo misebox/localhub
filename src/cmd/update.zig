@@ -259,18 +259,40 @@ fn planManaged(allocator: std.mem.Allocator, io: Io, m: ManagedFile, installed: 
     defer allocator.free(existing);
 
     if (std.mem.eql(u8, existing, m.content)) return .unchanged;
-    const recorded = recordedHash(installed, m.path) orelse return .keep;
-    return if (std.mem.eql(u8, &hashHex(existing), recorded)) .update else .keep;
+    return if (writtenByLh(m, existing, installed)) .update else .keep;
+}
+
+/// SHA-256 of the slash commands lh wrote before it kept a record of its files.
+const legacy_command_hashes = [_]struct { path: []const u8, hash: *const [64]u8 }{
+    .{ .path = commands_dir ++ "/lh-review.md", .hash = "4a578e30d3c523637961909fba4435a27c4fd34b248c81e3ef3de4e00a09ec93" },
+    .{ .path = commands_dir ++ "/lh-issue.md", .hash = "374b224443e27a3f1546950b68fb34027f74e7e7530facaa281d528d19e76110" },
+    .{ .path = commands_dir ++ "/lh-issue.md", .hash = "dee8d94cb267f764729be072221c85d9a13bbce27a02a8b0b66b21da539d2eea" },
+    .{ .path = commands_dir ++ "/lh-work.md", .hash = "824748adced20e3f45a0136db5fd3bc9c168db4a172d8f4a065159c1dc9b2d70" },
+};
+
+/// Whether the user has left the file as lh wrote it: it matches the current
+/// version, the hash lh recorded, or (with no record) what an older lh wrote.
+pub fn writtenByLh(m: ManagedFile, existing: []const u8, installed: []const u8) bool {
+    if (std.mem.eql(u8, existing, m.content)) return true;
+    const hash = hashHex(existing);
+    if (recordedHash(installed, m.path)) |recorded| return std.mem.eql(u8, &hash, recorded);
+    for (legacy_command_hashes) |legacy| {
+        if (std.mem.eql(u8, m.path, legacy.path) and std.mem.eql(u8, &hash, legacy.hash)) return true;
+    }
+    return false;
 }
 
 fn applyManaged(allocator: std.mem.Allocator, io: Io, m: ManagedFile, action: Action) !void {
+    const new_path = try std.mem.concat(allocator, u8, &.{ m.path, new_suffix });
+    defer allocator.free(new_path);
     switch (action) {
-        .create, .update => try writeWithMode(io, m.path, m.content, m.mode),
-        .keep => {
-            const path = try std.mem.concat(allocator, u8, &.{ m.path, new_suffix });
-            defer allocator.free(path);
-            try writeWithMode(io, path, m.content, m.mode);
+        .create => try writeWithMode(io, m.path, m.content, m.mode),
+        .update => {
+            try writeWithMode(io, m.path, m.content, m.mode);
+            // Left from when the file was taken for an edited one.
+            if (files.exists(io, new_path)) try Io.Dir.cwd().deleteFile(io, new_path);
         },
+        .keep => try writeWithMode(io, new_path, m.content, m.mode),
         else => {},
     }
 }

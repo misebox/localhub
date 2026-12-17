@@ -13,13 +13,14 @@
 3. `lh pr create --body "説明"` で proposal を作る（issue とタイトルは、ブランチから決まる）
 4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
 5. 直して commit し、`lh resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
-6. ユーザーの指示で `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）
+6. ユーザーの指示があれば `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）。指示なしで実行してよいのは、下の自律作業のときだけ
 
 ### 自律作業サイクル
+`/lh-work` などで、ユーザーが issue の処理を任せたときの流れ。
 1. `lh issue list` で未着手の issue を確認（`waits for #N` が付いたものは依存先が閉じるまで着手しない）
 2. issue を選んで `lh show <id>` で内容を把握し、`lh issue start <id>` で着手
 3. 実装 → テスト → commit → `lh pr create`
-4. 見直して問題がなければ `lh pr approve <id>` と `lh pr merge <id>`
+4. 見直して問題がなければ、ユーザーの指示を待たずに `lh pr approve <id>` と `lh pr merge <id>`
 5. 3回行き詰まったら `lh issue block <id> "理由"` → 次の issue へ
 6. 進捗は `lh comment <id> "状況"` で記録
 

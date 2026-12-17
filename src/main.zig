@@ -119,7 +119,7 @@ const usage =
     \\  generate   Print the hook, slash command and prompt templates
     \\  guide      How to use lh, task by task (`lh guide <topic>` for one)
     \\  help       This help (`lh help <command>` for one command)
-    \\  version    Show the version
+    \\  version    Show the version (also --version)
     \\
     \\New to lh: lh guide.  Every option of a command: lh <command> --help
     \\
@@ -224,7 +224,8 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    const cmd = std.meta.stringToEnum(Command, args[1]) orelse
+    const name = if (std.mem.eql(u8, args[1], "--version")) "version" else args[1];
+    const cmd = std.meta.stringToEnum(Command, name) orelse
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
 
     // --help anywhere shows the command's help instead of running it, so `lh init --help` cannot init.

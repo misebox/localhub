@@ -54,10 +54,7 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
         }
 
         const existing = try files.readOptional(io, arena, m.path, 1 << 20) orelse continue;
-        const recorded = update.recordedHash(installed, m.path);
-        const written_by_lh = std.mem.eql(u8, existing, m.content) or
-            (recorded != null and std.mem.eql(u8, &update.hashHex(existing), recorded orelse ""));
-        if (written_by_lh) {
+        if (update.writtenByLh(m, existing, installed)) {
             try report(io, .remove, m.path, "");
             if (!dry_run) try Io.Dir.cwd().deleteFile(io, m.path);
         } else {
