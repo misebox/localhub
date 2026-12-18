@@ -94,7 +94,7 @@ pub fn open(app: *App, path: []const u8, options: Options) !void {
     const index = config.findByPath(root) orelse cli.fail(io, "this project is not registered: run `lh update`", .{});
     const project_path = try std.fmt.allocPrint(arena, "/projects/{s}{s}", .{
         try global_config.urlName(arena, config.projects[index].name),
-        if (std.mem.eql(u8, path, "/")) "" else path,
+        path,
     });
     const url = try state.url(arena, project_path);
     try cli.print(io, "{s}\n", .{url});

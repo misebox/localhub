@@ -47,9 +47,14 @@ api=/api/projects/serve
 start_serve
 ok "$lh" status --web --no-open
 has "http://127.0.0.1:"
-# From any folder, the running one is shown.
+grep -qF "/auth/$token?next=/projects/serve/" "$work/serve.log" || fail "lh serve did not show the project's page"
+# The running one opens the page of the project, or the dashboard outside one.
+ok "$lh" serve --no-open
+has "lh serve is already running: http://127.0.0.1:$port/auth/$token?next=/projects/serve/"
 (cd "$work" && "$lh" serve --no-open) >"$out" 2>&1 || fail "a second lh serve failed"
-has "lh serve is already running: http://127.0.0.1:$port/auth/$token"
+has "lh serve is already running: http://127.0.0.1:$port/auth/$token"$'\n'
+(cd "$work" && "$lh" --root serve serve --no-open) >"$out" 2>&1 || fail "lh --root serve failed"
+has "next=/projects/serve/"
 
 # ── access ────────────────────────────────────────────────────────────
 http 200 GET /

@@ -49,8 +49,11 @@ pub const usage =
     \\Show the issues and proposals of every registered project in the browser,
     \\and change them there. `lh init` and `lh update` register a project. The
     \\pages follow changes made elsewhere. While it runs, Proposal Check runs on
-    \\new commits of proposals. Stop with Ctrl-C. If it runs already, its URL is
-    \\shown.
+    \\new commits of proposals. Stop with Ctrl-C.
+    \\
+    \\It opens the overview of the project it is started in (or of `lh --root`),
+    \\else the dashboard of all projects. If it runs already, it opens that page
+    \\there.
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
     \\with a random token; pages need it, so other users of the machine cannot
@@ -92,9 +95,10 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         else => return err,
     };
 
+    const target = try targetPage(arena, io, config);
     const previous = try web.readState(arena, io, dirs);
     if (previous) |last| if (web.isServing(io, last)) {
-        const url = try last.url(arena, "/");
+        const url = try last.url(arena, target);
         try cli.print(io, "lh serve is already running: {s}\n", .{url});
         if (opens_browser and !web.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
         return;
@@ -116,7 +120,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
     defer server.deinit();
     try web.writeState(arena, io, dirs, server.state);
 
-    const url = try server.state.url(arena, "/");
+    const url = try server.state.url(arena, target);
     try cli.print(io, "Serving {s}  (Ctrl-C to stop)\n", .{url});
     if (!auth) cli.warn(io, "--no-auth: every user of this machine can read and change the data", .{});
     if (opens_browser and !web.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
@@ -132,6 +136,17 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         // A browser keeps spare connections open, which must not stop the others.
         connections.concurrent(io, Server.handle, .{ &server, connection }) catch try server.handle(connection);
     }
+}
+
+/// The Overview of the project lh was started in (or the --root one), else the dashboard.
+fn targetPage(arena: Allocator, io: Io, config: global_config.Config) ![]const u8 {
+    const root = try paths.findProjectRoot(arena, io) orelse return "/";
+    const real = try Io.Dir.cwd().realPathFileAlloc(io, root, arena);
+    const index = config.findByPath(real) orelse {
+        cli.warn(io, "this project is not registered: run `lh update` in it to show it in lh serve", .{});
+        return "/";
+    };
+    return std.fmt.allocPrint(arena, "/projects/{s}/", .{try global_config.urlName(arena, config.projects[index].name)});
 }
 
 /// Listens on `port`; if it is taken, on a free port unless `is_strict`.

@@ -30,4 +30,24 @@ has "edit       $global (project third)"
 if grep -qF '"third"' "$global"; then fail "uninstall left the project in $global"; fi
 contains "$global" '"name":"my.app"'
 
+# --root: the project in that folder, from anywhere; git runs there too.
+cd "$work" || exit 1
+ok "$lh" --root my.app issue create "Via root"
+ok "$lh" --root "$work/my.app" issue list
+has "Via root"
+ok "$lh" --root my.app status
+has "main"
+mkdir -p my.app/sub
+ng "$lh" --root my.app/sub status
+has "not a localhub project"
+ng "$lh" --root nowhere status
+ng "$lh" --root
+new_repo rooted
+cd "$work" || exit 1
+ok "$lh" --root rooted init
+exists rooted/.localhub
+contains "$global" '"name":"rooted"'
+ok "$lh" --help
+has "--root <path>"
+
 cd "$back" || exit 1

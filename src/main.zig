@@ -1,6 +1,7 @@
 const std = @import("std");
 const app = @import("lib/app.zig");
 const cli = @import("lib/cli.zig");
+const files = @import("lib/files.zig");
 const paths = @import("lib/paths.zig");
 const init_cmd = @import("cmd/init.zig");
 const issue_cmd = @import("cmd/issue.zig");
@@ -76,7 +77,12 @@ const Command = enum {
 const usage =
     \\lh -- issues, proposals and notes for one git repository, kept in .localhub/
     \\
-    \\Usage: lh <command> [args]
+    \\Usage: lh [--root <path>] <command> [args]
+    \\
+    \\  --root <path>  Work on the project in that folder, which has .localhub/
+    \\                 itself (`lh --root <path> init` sets one up there); lh and
+    \\                 git run in it. Without it, lh looks for .localhub/ in the
+    \\                 current folder and its parents.
     \\
     \\Typical flow:
     \\  lh issue create "Add login"     write down a task (no branch yet)
@@ -249,7 +255,15 @@ fn isHelpFlag(arg: []const u8) bool {
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const all_args = try init.minimal.args.toSlice(init.arena.allocator());
+    // `lh --root <path> <command> ...`: the project to work on.
+    var root: ?[]const u8 = null;
+    var args = all_args;
+    if (all_args.len > 1 and std.mem.eql(u8, all_args[1], "--root")) {
+        if (all_args.len < 3) cli.fail(io, "--root needs a path (run `lh help`)", .{});
+        root = all_args[2];
+        args = try std.mem.concat(init.arena.allocator(), [:0]const u8, &.{ all_args[0..1], all_args[3..] });
+    }
 
     if (args.len < 2 or isHelpFlag(args[1])) {
         try cli.write(io, usage);
@@ -271,6 +285,14 @@ pub fn main(init: std.process.Init) !void {
     }
 
     paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
+    if (root) |path| {
+        const absolute = try paths.fromInvocation(init.arena.allocator(), path);
+        paths.enter(io, absolute) catch |err| cli.fail(io, "--root {s}: {t}", .{ path, err });
+        if (cmd != .init and !files.exists(io, paths.localhub_dir)) {
+            cli.fail(io, "--root {s}: not a localhub project (it has no {s}/)", .{ path, paths.localhub_dir });
+        }
+        return dispatchOrFail(init, cmd, args);
+    }
 
     switch (cmd) {
         .init, .serve, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
@@ -282,11 +304,14 @@ pub fn main(init: std.process.Init) !void {
             }
         },
     }
+    return dispatchOrFail(init, cmd, args);
+}
 
+fn dispatchOrFail(init: std.process.Init, cmd: Command, args: []const [:0]const u8) !void {
     dispatch(init, cmd, args[2..]) catch |err| {
         // Like a program stopped by SIGPIPE: quiet, with status 128 + 13.
         if (err == error.WriteFailed and cli.isStdoutClosed()) std.process.exit(141);
-        cli.fail(io, "{s} failed: {s}", .{ args[1], @errorName(err) });
+        cli.fail(init.io, "{s} failed: {s}", .{ args[1], @errorName(err) });
     };
 }
 
