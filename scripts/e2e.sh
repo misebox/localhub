@@ -109,7 +109,7 @@ has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue proposal show edit comment reply delete history resolve unresolve react attach close reopen \
-    ask wait memory policy status config guide generate safe-rm check-deny track flush ask-watch; do
+    ask wait memory policy label status config guide generate safe-rm check-deny track flush ask-watch; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done

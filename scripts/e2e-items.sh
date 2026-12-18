@@ -60,6 +60,43 @@ ok "$lh" show 2
 has "Type: none"
 has "e2e cleared the type"
 
+# Labels: made on first use, matched in any case, filtered with all of them.
+ok "$lh" issue label 2 " UI " "設計 メモ"
+has "Labeled #2: UI, 設計 メモ"
+ok "$lh" issue label 1 ui
+has "Labeled #1: UI"
+ok "$lh" issue list --label UI --label "設計 メモ"
+has "Second  {UI, 設計 メモ}"
+lacks "Add login page"
+ok "$lh" issue list --json --label ui
+has '"labels":[{"name":"UI","color":"red"}]'
+ok "$lh" show 2
+has "Labels: UI, 設計 メモ"
+has "e2e added the label: 設計 メモ"
+ng "$lh" issue label 2 "12345678901234567"
+has "16 characters at most"
+ok "$lh" label color ui blue
+has "UI is blue now"
+ng "$lh" label color ui pink
+has "there is no color pink"
+ok "$lh" label rename "設計 メモ" design
+ok "$lh" label list
+has "design  orange  1 issue"
+has "UI  blue  2 issues"
+ok "$lh" issue unlabel 2 design
+has "Unlabeled #2: design"
+ok "$lh" label delete design
+ng "$lh" issue unlabel 2 design
+has "there is no label design"
+new_repo labels
+ok "$lh" init
+ok "$lh" issue create "Labeled" --label ui --label new
+has "labels: ui, new"
+ok "$lh" label list
+has "ui  red  1 issue"
+has "new  orange  1 issue"
+cd "$p1" || exit 1
+
 # Import creates all files or none; a file may depend on the ones before it.
 printf 'no heading\n' >docs/bad.md
 printf '# 一つ目\nslug: first-one\n\nBody 1\n' >docs/a.md

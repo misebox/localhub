@@ -24,6 +24,18 @@ pub const Query = struct {
         return if (number > 0) number else db.refuse(error.InvalidRequest, "{s} must be a positive number", .{name});
     }
 
+    /// Every value of a name that is given more than once, such as label=a&label=b.
+    pub fn getAll(query: Query, db: *Db, arena: Allocator, name: []const u8) ![]const []const u8 {
+        var values: std.ArrayList([]const u8) = .empty;
+        var pairs = std.mem.splitScalar(u8, query.text, '&');
+        while (pairs.next()) |pair| {
+            const equals = std.mem.findScalar(u8, pair, '=') orelse pair.len;
+            if (!std.mem.eql(u8, pair[0..equals], name)) continue;
+            try values.append(arena, try (Query{ .text = pair }).get(db, arena, name) orelse continue);
+        }
+        return values.items;
+    }
+
     pub fn has(query: Query, name: []const u8) bool {
         return query.find(name) != null;
     }
@@ -69,4 +81,9 @@ test Query {
     try std.testing.expect(query.has("download"));
     try std.testing.expectError(error.InvalidRequest, query.getNumber(&db, arena.allocator(), "perPage"));
     try std.testing.expectError(error.InvalidRequest, query.get(&db, arena.allocator(), "at"));
+    const labels: Query = .{ .text = "label=a+b&q=x&label=%E8%A8%AD" };
+    const found = try labels.getAll(&db, arena.allocator(), "label");
+    try std.testing.expectEqual(2, found.len);
+    try std.testing.expectEqualStrings("a b", found[0]);
+    try std.testing.expectEqualStrings("設", found[1]);
 }

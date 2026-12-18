@@ -36,7 +36,7 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
 
     if (countState(issues, .open) + countState(issues, .blocked) > 0) {
         try w.writeAll("\nIssues:\n");
-        try issue_cmd.writeList(app, w, &.{ .open, .blocked }, null);
+        try issue_cmd.writeList(app, w, &.{ .open, .blocked }, .{});
     }
     if (countState(proposals, .open) + countState(proposals, .draft) > 0) {
         try w.writeAll("\nProposals:\n");

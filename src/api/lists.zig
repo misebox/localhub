@@ -24,6 +24,8 @@ pub const Options = struct {
     issue: ?u32 = null,
     /// An issue type or "none"; empty for all.
     issue_type: []const u8 = "",
+    /// Only issues that have all these labels, in any case.
+    labels: []const []const u8 = &.{},
     /// The name of a field in the JSON.
     sort: []const u8 = "id",
     is_ascending: bool = false,
@@ -37,6 +39,7 @@ const IssueRow = struct {
     title: []const u8,
     state: State,
     issue_type: ?issues.IssueType,
+    labels: []const items_view.LabelView,
     branches: []const []const u8,
     depends_on: []const u32,
     /// Those of `depends_on` that are not closed.
@@ -71,6 +74,7 @@ pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
         .verdict = try query.get(db, arena, "verdict") orelse "",
         .issue = try query.getNumber(db, arena, "issue"),
         .issue_type = try query.get(db, arena, "type") orelse "",
+        .labels = try query.getAll(db, arena, "label"),
         .sort = try query.get(db, arena, "sort") orelse "id",
         .is_ascending = std.mem.eql(u8, try query.get(db, arena, "dir") orelse "", "asc"),
         .page = if (std.mem.eql(u8, try query.get(db, arena, "perPage") orelse "", "all")) null else try .of(query, db, arena),
@@ -86,7 +90,12 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
     const arena = context.app.arena;
     const summaries = try issues.list(db, arena);
     const rows = try arena.alloc(IssueRow, summaries.len);
+    const all_labels = try db_mod.labels.ofIssues(db, arena);
     for (summaries, rows) |summary, *row| {
+        var labels: std.ArrayList(items_view.LabelView) = .empty;
+        for (all_labels) |label| {
+            if (label.issue_id == summary.id) try labels.append(arena, .{ .name = label.name, .color = label.color });
+        }
         var branches: std.ArrayList([]const u8) = .empty;
         for (try issues.listBranches(db, arena, summary.id)) |branch| try branches.append(arena, branch.name);
         var depends_on: std.ArrayList(u32) = .empty;
@@ -101,6 +110,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .title = summary.title,
             .state = summary.state,
             .issue_type = summary.issue_type,
+            .labels = labels.items,
             .branches = branches.items,
             .depends_on = depends_on.items,
             .waits_for = waits_for.items,
@@ -191,11 +201,24 @@ fn matches(row: anytype, options: Options) bool {
     if (std.ascii.findIgnoreCase(row.title, options.title) == null) return false;
     if (@TypeOf(row) == IssueRow) {
         const issue_type = if (row.issue_type) |kind| @tagName(kind) else "none";
-        return options.issue_type.len == 0 or std.mem.eql(u8, options.issue_type, issue_type);
+        if (options.issue_type.len > 0 and !std.mem.eql(u8, options.issue_type, issue_type)) return false;
+        return hasAll(row.labels, options.labels);
     }
     if (options.issue) |issue| if (std.mem.findScalar(u32, row.issues, issue) == null) return false;
     const verdict = if (row.verdict) |verdict| @tagName(verdict) else "none";
     return options.verdict.len == 0 or std.mem.eql(u8, options.verdict, verdict);
+}
+
+/// Whether `labels` has every name of `wanted`, in any case and without the
+/// spaces around it.
+fn hasAll(labels: []const items_view.LabelView, wanted: []const []const u8) bool {
+    for (wanted) |name| {
+        const clean = std.mem.trim(u8, name, " \t");
+        for (labels) |label| {
+            if (std.ascii.eqlIgnoreCase(label.name, clean)) break;
+        } else return false;
+    }
+    return true;
 }
 
 fn isInState(state: State, wanted: []const u8) bool {
@@ -247,6 +270,8 @@ fn toKey(value: anytype) ?Key {
         .optional => if (value) |some| toKey(some) else null,
         .int => .{ .number = value },
         .@"enum" => .{ .text = @tagName(value) },
+        // A label sorts by its name.
+        .@"struct" => .{ .text = value.name },
         else => if (@TypeOf(value) == []const u8)
             .{ .text = value }
         else
@@ -319,6 +344,7 @@ test "issues by type" {
         .title = "",
         .state = .open,
         .issue_type = null,
+        .labels = &.{},
         .branches = &.{},
         .depends_on = &.{},
         .waits_for = &.{},
@@ -341,4 +367,12 @@ test "issues by type" {
         try testing.expectEqualStrings(case[1], ids.items);
     }
     try testing.expect(std.mem.find(u8, try select(arena.allocator(), IssueRow, rows[1..2], .{}), "\"issueType\":null") != null);
+}
+
+test hasAll {
+    const labels = [_]items_view.LabelView{ .{ .name = "UI", .color = .red }, .{ .name = "設計", .color = .blue } };
+    try testing.expect(hasAll(&labels, &.{}));
+    try testing.expect(hasAll(&labels, &.{ "ui", "設計" }));
+    try testing.expect(!hasAll(&labels, &.{ "ui", "docs" }));
+    try testing.expect(!hasAll(&.{}, &.{"ui"}));
 }

@@ -10,6 +10,7 @@ const git = @import("../lib/git.zig");
 const lists = @import("../api/lists.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
+const refs = @import("../lib/refs.zig");
 const update_cmd = @import("update.zig");
 const web = @import("../lib/web.zig");
 
@@ -17,17 +18,20 @@ const Args = args_mod.Args;
 const Writer = std.Io.Writer;
 const issues = db_mod.issues;
 const items = db_mod.items;
+const labels = db_mod.labels;
 
 pub const usage =
     \\Usage: lh issue <subcommand> [args]
     \\
     \\Plan:
-    \\  create <title> [--body <text>] [--type <type>] [--depends <ids>] [--slug <slug>]
+    \\  create <title> [--body <text>] [--type <type>] [--label <name>]...
+    \\         [--depends <ids>] [--slug <slug>]
     \\                       Create an issue. No branch is made. --type: see
-    \\                       below. --depends 3,5: it waits for #3 and #5.
-    \\                       --slug: the branch name part (default: made from
-    \\                       the title)
-    \\  create --file <path> [--type <type>] [--depends <ids>] [--slug <slug>]
+    \\                       below. --label: see below; repeat it for more.
+    \\                       --depends 3,5: it waits for #3 and #5. --slug: the
+    \\                       branch name part (default: made from the title)
+    \\  create --file <path> [--type <type>] [--label <name>]... [--depends <ids>]
+    \\         [--slug <slug>]
     \\                       Create an issue from a Markdown file (see below)
     \\  import [--dry-run] <file>...
     \\                       Create one issue per Markdown file. --dry-run lists
@@ -37,6 +41,9 @@ pub const usage =
     \\                       Link related issues. Neither waits for the other
     \\  unrelate <id> <issue>...
     \\                       Remove the links
+    \\  label <id> <name>... Add labels to an issue; a new name makes a label
+    \\  unlabel <id> <name>...
+    \\                       Take labels off an issue
     \\
     \\Work:
     \\  start <id> [--branch <name>] [--from <branch>] [--worktree]
@@ -52,11 +59,12 @@ pub const usage =
     \\  unblock <id>         Make a blocked issue open again
     \\
     \\Look:
-    \\  list [--all|--blocked] [--type <type>]
+    \\  list [--all|--blocked] [--type <type>] [--label <name>]...
     \\                           Open issues ("waits for #N" while a dependency
     \\                           is open); --all adds blocked and closed ones.
     \\                           --type: only that type, or `none` for issues
-    \\                           without one. --json: as JSON. --web: in the
+    \\                           without one. --label: only issues with all the
+    \\                           labels given. --json: as JSON. --web: in the
     \\                           browser, while `lh serve` runs
     \\
     \\show, edit, comment, close and delete work on issues and proposals alike:
@@ -73,29 +81,36 @@ pub const usage =
     \\  chore     dependencies, CI, build scripts, the environment
     \\  research  gathering information
     \\
+    \\Labels: names of your own to group issues, any number per issue. A name
+    \\has up to 16 characters; spaces around it are dropped and case does not
+    \\matter. A new name makes a label with a color of its own. `lh label`
+    \\renames, recolors and deletes them.
+    \\
     \\Markdown files: the first line "# Title" is the title. Lines right after
     \\it may set "type: bug", "depends: 3,5" and "slug: email-limit"; the rest
     \\is the body.
     \\
 ;
 
-const Subcommand = enum { create, import, depends, relate, unrelate, start, link, block, unblock, list };
+const Subcommand = enum { create, import, depends, relate, unrelate, label, unlabel, start, link, block, unblock, list };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown issue subcommand: {s} (run `lh issue --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .create => "lh issue create <title> [--body <text>] [--type <type>] [--depends <ids>] [--slug <slug>] | --file <path> [--type <type>] [--depends <ids>] [--slug <slug>]",
+        .create => "lh issue create <title> [--body <text>] [--type <type>] [--label <name>]... [--depends <ids>] [--slug <slug>] | --file <path> [...]",
         .import => "lh issue import [--dry-run] <file>...",
         .depends => "lh issue depends <id> <ids>   (\"\" for none)",
         .relate => "lh issue relate <id> <issue>...",
         .unrelate => "lh issue unrelate <id> <issue>...",
+        .label => "lh issue label <id> <name>...",
+        .unlabel => "lh issue unlabel <id> <name>...",
         .start => "lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]",
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .block => "lh issue block <id> <reason>",
         .unblock => "lh issue unblock <id>",
-        .list => "lh issue list [--all | --blocked] [--type <type>] [--json | --web]",
+        .list => "lh issue list [--all | --blocked] [--type <type>] [--label <name>]... [--json | --web]",
     } };
     switch (sub) {
         .create => try create(app, &args),
@@ -103,6 +118,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .depends => try setDependencies(app, &args),
         .relate => try relate(app, &args, true),
         .unrelate => try relate(app, &args, false),
+        .label => try changeLabels(app, &args, true),
+        .unlabel => try changeLabels(app, &args, false),
         .start => try start(app, &args),
         .link => try link(app, &args),
         .block => try block(app, &args),
@@ -138,6 +155,7 @@ fn create(app: *App, args: *Args) !void {
     var depends: ?[]const u8 = null;
     var slug: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
+    var label_names: std.ArrayList([]const u8) = .empty;
     while (args.next()) |arg| {
         if (args.option(arg, "--body")) |value| {
             body = value;
@@ -145,6 +163,8 @@ fn create(app: *App, args: *Args) !void {
             file = value;
         } else if (args.option(arg, "--type")) |value| {
             issue_type = value;
+        } else if (args.option(arg, "--label")) |value| {
+            try label_names.append(app.arena, value);
         } else if (args.option(arg, "--depends")) |value| {
             depends = value;
         } else if (args.option(arg, "--slug")) |value| {
@@ -164,8 +184,33 @@ fn create(app: *App, args: *Args) !void {
 
     try app.begin();
     const id = try add(app, draft);
+    const added = try labels.add(&app.db, app.arena, id, label_names.items, app.by);
     try app.commit();
     try printCreated(app, id, draft);
+    if (added.len > 0) try app.print("  labels: {s}\n", .{try joinNames(app, added)});
+}
+
+fn joinNames(app: *App, found: []const labels.Label) ![]const u8 {
+    const names = try app.arena.alloc([]const u8, found.len);
+    for (found, names) |label, *name| name.* = label.name;
+    return std.mem.join(app.arena, ", ", names);
+}
+
+/// `lh issue label` and `lh issue unlabel`.
+fn changeLabels(app: *App, args: *Args, is_added: bool) !void {
+    const id = nextId(args);
+    var names: std.ArrayList([]const u8) = .empty;
+    while (args.next()) |name| try names.append(app.arena, name);
+    if (names.items.len == 0) args.fail();
+    try app.begin();
+    const changed = if (is_added)
+        try labels.add(&app.db, app.arena, id, names.items, app.by)
+    else
+        try labels.remove(&app.db, app.arena, id, names.items, app.by);
+    try app.commit();
+    app.noteWork(&.{id});
+    if (changed.len == 0) return app.print("#{d} has no change\n", .{id});
+    try app.print("{s} #{d}: {s}\n", .{ if (is_added) "Labeled" else "Unlabeled", id, try joinNames(app, changed) });
 }
 
 fn add(app: *App, draft: Draft) !u32 {
@@ -444,6 +489,7 @@ fn list(app: *App, args: *Args) !void {
     var shown: enum { open, blocked, all } = .open;
     var is_json = false;
     var issue_type: ?[]const u8 = null;
+    var label_names: std.ArrayList([]const u8) = .empty;
     var page: web.Options = .{};
     while (args.next()) |arg| {
         if (args_mod.isFlag(arg, "--all")) {
@@ -454,6 +500,8 @@ fn list(app: *App, args: *Args) !void {
             is_json = true;
         } else if (args.option(arg, "--type")) |value| {
             issue_type = value;
+        } else if (args.option(arg, "--label")) |value| {
+            try label_names.append(app.arena, value);
         } else if (!page.take(arg)) args.unexpected(arg);
     }
     page.check(app.io);
@@ -463,12 +511,20 @@ fn list(app: *App, args: *Args) !void {
     else
         null;
     if (page.web) {
-        const path = try std.fmt.allocPrint(app.arena, "/issues?state={t}{s}{s}", .{
-            shown, if (type_filter == null) "" else "&type=", type_filter orelse "",
-        });
-        return web.open(app.arena, app.io, path, page);
+        var path: std.Io.Writer.Allocating = .init(app.arena);
+        try path.writer.print("/issues?state={t}", .{shown});
+        if (type_filter) |name| try path.writer.print("&type={s}", .{name});
+        for (label_names.items) |name| {
+            try path.writer.writeAll("&label=");
+            try refs.writeEncoded(&path.writer, name);
+        }
+        return web.open(app.arena, app.io, path.written(), page);
     }
-    if (is_json) return print_json.all(app, lists.listIssues, .{ .state = @tagName(shown), .issue_type = type_filter orelse "" });
+    if (is_json) return print_json.all(app, lists.listIssues, .{
+        .state = @tagName(shown),
+        .issue_type = type_filter orelse "",
+        .labels = label_names.items,
+    });
     const states: []const items.State = switch (shown) {
         .open => &.{.open},
         .blocked => &.{.blocked},
@@ -476,24 +532,47 @@ fn list(app: *App, args: *Args) !void {
     };
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
-    try writeList(app, &stdout.interface, states, type_filter);
+    try writeList(app, &stdout.interface, states, .{ .issue_type = type_filter, .labels = label_names.items });
     try stdout.interface.flush();
 }
 
-/// One "#1  open     Title  [bug]  (waits for #3)" line per issue in these states,
-/// of the type `type_filter` ("none" for those without one) unless it is null.
-pub fn writeList(app: *App, w: *Writer, states: []const items.State, type_filter: ?[]const u8) !void {
+pub const Filter = struct {
+    /// A type, or "none" for issues without one. Null: any.
+    issue_type: ?[]const u8 = null,
+    /// Only issues that have all of these.
+    labels: []const []const u8 = &.{},
+};
+
+/// One "#1  open     Title  [bug]  {ui, 設計}  (waits for #3)" line per issue in
+/// these states that `filter` lets through.
+pub fn writeList(app: *App, w: *Writer, states: []const items.State, filter: Filter) !void {
     const all = try issues.list(&app.db, app.arena);
     std.mem.reverse(issues.Summary, all);
+    const all_labels = try labels.ofIssues(&app.db, app.arena);
     for (all) |issue| {
         if (std.mem.findScalar(items.State, states, issue.state) == null) continue;
         const type_name = if (issue.issue_type) |kind| @tagName(kind) else "none";
-        if (type_filter) |wanted| if (!std.mem.eql(u8, wanted, type_name)) continue;
+        if (filter.issue_type) |wanted| if (!std.mem.eql(u8, wanted, type_name)) continue;
+        var names: std.ArrayList([]const u8) = .empty;
+        for (all_labels) |label| if (label.issue_id == issue.id) try names.append(app.arena, label.name);
+        if (!hasAll(names.items, filter.labels)) continue;
         try w.print("#{d: <4} {t: <8} {s}", .{ issue.id, issue.state, issue.title });
         if (issue.issue_type) |kind| try w.print("  [{t}]", .{kind});
+        if (names.items.len > 0) try w.print("  {{{s}}}", .{try std.mem.join(app.arena, ", ", names.items)});
         if (issue.state != .closed) try writeWaiting(app, w, issue.id);
         try w.writeAll("\n");
     }
+}
+
+/// Whether `names` has every name of `wanted`, in any case.
+fn hasAll(names: []const []const u8, wanted: []const []const u8) bool {
+    for (wanted) |name| {
+        const clean = std.mem.trim(u8, name, " \t");
+        for (names) |other| {
+            if (std.ascii.eqlIgnoreCase(other, clean)) break;
+        } else return false;
+    }
+    return true;
 }
 
 fn writeWaiting(app: *App, w: *Writer, id: u32) !void {

@@ -59,6 +59,10 @@ pub const EventKind = enum {
     seen,
     /// The issue type was set (`detail`) or cleared (no detail).
     typed,
+    /// A label (`detail`, its name then) was added to the issue.
+    labeled,
+    /// A label (`detail`) was taken off the issue.
+    unlabeled,
 };
 
 pub const Event = struct {

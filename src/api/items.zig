@@ -61,8 +61,18 @@ pub fn view(context: Context, id: u32, more: anytype) ![]const u8 {
     };
 }
 
+/// A label as the API shows it.
+pub const LabelView = struct { name: []const u8, color: db_mod.labels.Color };
+
+pub fn labelViews(arena: Allocator, found: []const db_mod.labels.Label) ![]const LabelView {
+    const views = try arena.alloc(LabelView, found.len);
+    for (found, views) |label, *label_view| label_view.* = .{ .name = label.name, .color = label.color };
+    return views;
+}
+
 const IssuePart = struct {
     issue_type: ?issues.IssueType,
+    labels: []const LabelView,
     blocked_reason: ?[]const u8,
     branches: []const struct { name: []const u8, base_branch: []const u8 },
     proposals: []const items.Ref,
@@ -80,6 +90,7 @@ fn issuePart(context: Context, id: u32) !IssuePart {
     const issue = try issues.get(db, app.arena, id);
     return .{
         .issue_type = issue.issue_type,
+        .labels = try labelViews(app.arena, try db_mod.labels.ofIssue(db, app.arena, id)),
         .blocked_reason = issue.blocked_reason,
         .branches = branch_views,
         .proposals = try issues.listProposals(db, app.arena, id),

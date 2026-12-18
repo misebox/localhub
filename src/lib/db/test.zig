@@ -4,6 +4,7 @@ const attachments = @import("attachments.zig");
 const items = @import("items.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
+const labels = @import("labels.zig");
 const proposals = @import("proposals.zig");
 const visits = @import("visits.zig");
 
@@ -157,6 +158,44 @@ test "anyone sets the type of an issue, and each change is an event" {
     try testing.expectError(error.InvalidRequest, issues.IssueType.parse(db, "task"));
     try testing.expectEqual(issues.IssueType.@"test", try issues.IssueType.parse(db, "test"));
     try testing.expectError(error.InvalidRequest, issues.setType(db, arena, try f.addProposal(null, &.{}), .bug, user));
+}
+
+test "labels are made on first use, kept unique and taken off with their label" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+    const other = try f.addIssue("Logout", &.{});
+
+    const added = try labels.add(db, arena, id, &.{ " UI ", "設計 メモ" }, agent);
+    try testing.expectEqual(2, added.len);
+    try testing.expectEqual(labels.Color.red, added[0].color);
+    try testing.expectEqual(labels.Color.orange, added[1].color);
+    _ = try labels.add(db, arena, other, &.{"ui"}, user);
+    try testing.expectEqual(2, (try labels.list(db, arena)).len);
+    try testing.expectEqual(2, (try labels.list(db, arena))[0].issue_count);
+
+    try testing.expectError(error.InvalidRequest, labels.add(db, arena, id, &.{"12345678901234567"}, user));
+    _ = try labels.add(db, arena, id, &.{"一二三四五六七八九十一二三四五六"}, user);
+    try testing.expectError(error.InvalidRequest, labels.create(db, arena, "a\tb", user));
+    try testing.expectError(error.InvalidRequest, labels.create(db, arena, " ", user));
+    try testing.expectError(error.InvalidRequest, labels.rename(db, arena, "ui", "設計 メモ"));
+    _ = try labels.rename(db, arena, "ui", "Front");
+    _ = try labels.setColor(db, arena, "front", .blue);
+
+    try labels.set(db, arena, id, &.{"front"}, user);
+    const left = try labels.ofIssue(db, arena, id);
+    try testing.expectEqual(1, left.len);
+    try testing.expectEqualStrings("Front", left[0].name);
+    try testing.expectEqual(labels.Color.blue, left[0].color);
+    const kinds = [_]items.EventKind{ .labeled, .labeled, .labeled, .unlabeled, .unlabeled };
+    for (try items.listEvents(db, arena, id), kinds) |event, kind| try testing.expectEqual(kind, event.kind);
+
+    try labels.delete(db, arena, "FRONT");
+    try testing.expectEqual(0, (try labels.ofIssue(db, arena, other)).len);
+    try testing.expectError(error.NotFound, labels.remove(db, arena, id, &.{"front"}, user));
+    try testing.expectError(error.InvalidRequest, labels.add(db, arena, try f.addProposal(null, &.{}), &.{"x"}, user));
 }
 
 test "an issue is blocked, opened and closed" {

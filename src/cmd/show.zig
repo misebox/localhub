@@ -120,6 +120,12 @@ const Entry = union(enum) {
 fn writeIssue(app: *App, w: *Writer, item: items.Item) !void {
     const issue = try issues.get(&app.db, app.arena, item.id);
     try w.print("Type: {s}\n", .{if (issue.issue_type) |kind| @tagName(kind) else "none"});
+    const found = try db_mod.labels.ofIssue(&app.db, app.arena, item.id);
+    if (found.len > 0) {
+        try w.writeAll("Labels: ");
+        for (found, 0..) |label, i| try w.print("{s}{s}", .{ if (i > 0) ", " else "", label.name });
+        try w.writeAll("\n");
+    }
     if (issue.blocked_reason) |reason| try w.print("Blocked: {s}\n", .{reason});
     for (try issues.listBranches(&app.db, app.arena, item.id)) |branch| {
         try w.print("Branch: {s} (from {s})\n", .{ branch.name, branch.base });
@@ -197,6 +203,8 @@ fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
         .ask_cancelled => "cancelled the request",
         .seen => "looked at it",
         .typed => if (event.detail == null) "cleared the type" else "set the type",
+        .labeled => "added the label",
+        .unlabeled => "took off the label",
         else => @tagName(event.kind),
     };
     try w.print("  {s}  {s} {s}", .{ &localTime(app, event.created_at), event.author.name, text });

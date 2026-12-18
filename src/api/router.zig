@@ -10,6 +10,7 @@ const db_mod = @import("../lib/db.zig");
 const diffs = @import("diffs.zig");
 const items_view = @import("items.zig");
 const json = @import("../lib/json.zig");
+const labels_api = @import("labels.zig");
 const lists = @import("lists.zig");
 const merging = @import("../lib/merging.zig");
 const project = @import("project.zig");
@@ -166,7 +167,19 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("commands/*")) return try commands_api.view(app, parts.all[1]);
     if (parts.match("runs/#")) return try commands_api.viewRunWithLog(app, parts.number(1));
     if (parts.match("triggers")) return try commands_api.viewTriggers(app);
+    if (parts.match("labels")) return try labels_api.list(app);
     return null;
+}
+
+/// PATCH and DELETE /api/labels?name=: the name is in the query, as it may have
+/// any characters.
+fn changeLabels(context: Context, parts: Parts, request: Request) !?[]const u8 {
+    const app = context.app;
+    if (!parts.match("labels") or (request.method != .PATCH and request.method != .DELETE)) return null;
+    const name = try request.query.get(&app.db, app.arena, "name") orelse
+        return app.db.refuse(error.InvalidRequest, "the name of the label is missing", .{});
+    if (request.method == .DELETE) return try labels_api.delete(app, name);
+    return try labels_api.change(app, name, try parse(context, labels_api.Body, request));
 }
 
 /// Commands, runs, triggers and branches. Null if it is none of them.
@@ -234,6 +247,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .POST and parts.match("issues")) return try createIssue(context, request);
     if (request.method == .POST and parts.match("proposals")) return try createProposal(context, request);
     if (try changeCommands(context, parts, request)) |body| return body;
+    if (try changeLabels(context, parts, request)) |body| return body;
     if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
     const id = parts.number(1);
 
@@ -265,6 +279,7 @@ fn createIssue(context: Context, request: Request) ![]const u8 {
         dependsOn: []const u32 = &.{},
         related: []const u32 = &.{},
         issueType: ?[]const u8 = null,
+        labels: []const []const u8 = &.{},
     }, request);
     try app.begin();
     const id = try creating.createIssue(app, .{
@@ -274,6 +289,7 @@ fn createIssue(context: Context, request: Request) ![]const u8 {
         .issue_type = try issues.IssueType.parse(&app.db, body.issueType orelse ""),
     });
     for (body.related) |other| try issues.relate(&app.db, app.arena, id, other, app.by);
+    _ = try db_mod.labels.add(&app.db, app.arena, id, body.labels, app.by);
     try app.commit();
     return items_view.view(context, id, .{});
 }
@@ -343,6 +359,9 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);
                 try issues.setType(db, arena, id, try issues.IssueType.parse(db, body.issueType orelse ""), by);
+            } else if (parts.match("items/#/labels")) {
+                const body = try parse(context, struct { labels: []const []const u8 }, request);
+                try db_mod.labels.set(db, arena, id, body.labels, by);
             } else if (parts.match("items/#/comments/#/resolved")) {
                 const body = try parse(context, struct { resolved: bool }, request);
                 try comments.setResolved(db, arena, id, parts.number(3), body.resolved, try app.headOf(id), by);

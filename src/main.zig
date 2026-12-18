@@ -26,6 +26,7 @@ const serve_cmd = @import("cmd/serve.zig");
 const command_cmd = @import("cmd/command.zig");
 const run_cmd = @import("cmd/run.zig");
 const trigger_cmd = @import("cmd/trigger.zig");
+const label_cmd = @import("cmd/label.zig");
 
 pub const version = @import("build_options").version;
 
@@ -55,6 +56,7 @@ const Command = enum {
     command,
     run,
     trigger,
+    label,
     status,
     serve,
     config,
@@ -109,6 +111,7 @@ const usage =
     \\  command    list, show, add, edit, remove commands such as tests and builds
     \\  run        Run a command here; list, show and cancel runs
     \\  trigger    Choose the commands of Proposal Check and After Merge
+    \\  label      list, rename, color, delete the labels of issues
     \\  serve      Show issues and proposals in the browser, always current
     \\
     \\Setup:
@@ -211,6 +214,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .command => command_cmd.usage,
         .run => run_cmd.usage,
         .trigger => trigger_cmd.usage,
+        .label => label_cmd.usage,
         .@"run-job" =>
         \\Usage: lh run-job <id>
         \\
@@ -300,6 +304,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .command => try app.run(init, sub_args, command_cmd.run),
         .run => try app.run(init, sub_args, run_cmd.run),
         .trigger => try app.run(init, sub_args, trigger_cmd.run),
+        .label => try app.run(init, sub_args, label_cmd.run),
         .@"run-job" => try app.run(init, sub_args, run_cmd.runJob),
         .status => try app.run(init, sub_args, status_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),

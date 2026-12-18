@@ -303,6 +303,24 @@ http 200 GET "/api/items?kind=issue&type=none&perPage=all"
 lacks '"title":"Add a form"'
 http 200 PUT "/api/items/$issue/type" '{"issueType":null}'
 has '"issueType":null'
+http 200 PUT "/api/items/$issue/labels" '{"labels":["web","設計"]}'
+has '"labels":[{"name":"web","color":"red"},{"name":"設計","color":"orange"}]'
+http 200 GET "/api/items?kind=issue&label=WEB&label=%E8%A8%AD%E8%A8%88&perPage=all"
+has '"title":"Add a form"'
+http 200 GET "/api/items?kind=issue&label=web&label=other&perPage=all"
+lacks '"title":"Add a form"'
+http 200 PATCH "/api/labels?name=%E8%A8%AD%E8%A8%88" '{"name":"design","color":"teal"}'
+has '"name":"design","color":"teal","issueCount":1'
+has '"maxCount":100'
+http 400 PATCH "/api/labels?name=design" '{"name":"WEB"}'
+has "there is a label web already"
+http 200 DELETE "/api/labels?name=design"
+lacks '"design"'
+http 200 PUT "/api/items/$issue/labels" '{"labels":[]}'
+has '"labels":[]'
+http 200 GET /api/labels
+has '"name":"web","color":"red","issueCount":0'
+http 200 DELETE "/api/labels?name=web"
 http 200 DELETE "/api/items/$issue/dependencies/2"
 ok "$lh" issue start "$issue"
 branch=$(git branch --show-current)
