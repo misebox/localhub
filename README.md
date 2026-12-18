@@ -4,6 +4,8 @@
 
 Built with Zig 0.17. Zero runtime dependencies.
 
+![A project's overview in lh serve](docs/images/overview.jpg)
+
 ## Install
 
 Requires Zig 0.17.1 and [Bun](https://bun.sh), which builds the web pages. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
@@ -61,6 +63,14 @@ An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`
 Labels group issues your own way, any number per issue. `lh issue label <id> <name>...` adds them (a new name makes a label with one of 16 colors), `lh issue unlabel` takes them off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Project > Labels rename, recolor and delete them.
 
 Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
+
+## Web pages
+
+`lh serve` shows every registered project in the browser, where you can read and change issues and proposals, review a proposal's changes and merge it.
+
+![A proposal's conversation](docs/images/proposal.jpg)
+
+![A proposal's changed files](docs/images/proposal-files.jpg)
 
 ## Files lh writes
 
