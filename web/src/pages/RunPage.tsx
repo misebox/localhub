@@ -11,6 +11,7 @@ import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
 import { createTask } from "../item/createTask.ts";
+import { itemHref } from "../paths.ts";
 import { Button, Skeleton } from "../ui";
 
 /** How often a running run is read again. */
@@ -62,7 +63,7 @@ export function RunPage() {
             {(id) => (
               <>
                 {" "}
-                <a href={`/${id()}`}>#{id()}</a>
+                <a href={itemHref(id())}>#{id()}</a>
               </>
             )}
           </Show>

@@ -3,6 +3,8 @@ import { BlobPage } from "./pages/BlobPage.tsx";
 import { BranchCommitsPage } from "./pages/BranchCommitsPage.tsx";
 import { BranchesPage } from "./pages/BranchesPage.tsx";
 import { CommandPage, CommandsPage } from "./pages/CommandsPage.tsx";
+import { DashboardPage } from "./pages/DashboardPage.tsx";
+import { GlobalSettingsPage } from "./pages/GlobalSettingsPage.tsx";
 import { RunPage } from "./pages/RunPage.tsx";
 import { TriggersPage } from "./pages/TriggersPage.tsx";
 import { CommitPage } from "./pages/CommitPage.tsx";
@@ -27,33 +29,42 @@ import { TreePage } from "./pages/TreePage.tsx";
 
 export const Router = createRouter({
   routes: [
-    { path: "/", component: OverviewPage },
-    { path: "/issues", component: IssuesPage },
-    { path: "/issues/new", component: NewIssuePage },
-    { path: "/proposals", component: ProposalsPage },
-    { path: "/proposals/new", component: NewProposalPage },
-    { path: "/project", component: PolicyPage },
-    { path: "/project/memory", component: MemoryPage },
-    { path: "/project/settings", component: SettingsPage },
-    { path: "/project/commands", component: CommandsPage },
-    { path: "/project/commands/:name", component: CommandPage },
-    { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
-    { path: "/project/triggers", component: TriggersPage },
-    { path: "/project/labels", component: LabelsPage },
-    { path: "/branches", component: BranchesPage },
-    { path: "/commits/*ref", component: BranchCommitsPage },
-    { path: "/commit/:hash", component: CommitPage },
-    { path: "/tree/*at", component: TreePage },
-    { path: "/blob/*at", component: BlobPage },
+    { path: "/", component: DashboardPage },
+    { path: "/settings", component: GlobalSettingsPage },
     {
-      path: "/:id",
-      component: ItemLayout,
-      matchFilters: { id: /^\d+$/ },
+      // The pages of one project; their paths are from here.
+      path: "/projects/:project",
       children: [
-        { path: "/", component: ConversationPage },
-        { path: "/commits", component: ProposalCommitsPage },
-        { path: "/files", component: ProposalFilesPage },
-        { path: "/conflicts", component: ConflictsPage },
+        { path: "/", component: OverviewPage },
+        { path: "/issues", component: IssuesPage },
+        { path: "/issues/new", component: NewIssuePage },
+        { path: "/proposals", component: ProposalsPage },
+        { path: "/proposals/new", component: NewProposalPage },
+        { path: "/project", component: PolicyPage },
+        { path: "/project/memory", component: MemoryPage },
+        { path: "/project/settings", component: SettingsPage },
+        { path: "/project/commands", component: CommandsPage },
+        { path: "/project/commands/:name", component: CommandPage },
+        { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
+        { path: "/project/triggers", component: TriggersPage },
+        { path: "/project/labels", component: LabelsPage },
+        { path: "/branches", component: BranchesPage },
+        { path: "/commits/*ref", component: BranchCommitsPage },
+        { path: "/commit/:hash", component: CommitPage },
+        { path: "/tree/*at", component: TreePage },
+        { path: "/blob/*at", component: BlobPage },
+        {
+          path: "/:id",
+          component: ItemLayout,
+          matchFilters: { id: /^\d+$/ },
+          children: [
+            { path: "/", component: ConversationPage },
+            { path: "/commits", component: ProposalCommitsPage },
+            { path: "/files", component: ProposalFilesPage },
+            { path: "/conflicts", component: ConflictsPage },
+          ],
+        },
+        { path: "*rest", component: NotFoundPage },
       ],
     },
     { path: "*rest", component: NotFoundPage },

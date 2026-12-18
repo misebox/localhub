@@ -1,4 +1,5 @@
 import { createMemo, useContext, type Accessor } from "solid-js";
+import { apiPath } from "../project.ts";
 import { getJson } from "./client.ts";
 import { RevisionContext } from "./revision.ts";
 
@@ -7,7 +8,8 @@ export function createRemote<T>(path: Accessor<string>): Accessor<T> {
   const revision = useContext(RevisionContext);
   const text = createMemo(async () => {
     revision();
-    return JSON.stringify(await getJson<T>(path()));
+    // Read here, so that another project's page reads again.
+    return JSON.stringify(await getJson<T>(apiPath(path())));
   });
   return createMemo(() => JSON.parse(text()) as T);
 }

@@ -8,6 +8,7 @@ import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { listHref } from "../lists/listQuery.ts";
+import { to } from "../project.ts";
 import { Button, EmptyState, SelectInput, Skeleton, TextFieldInput } from "../ui";
 
 export function LabelsPage() {
@@ -51,7 +52,7 @@ function LabelRow(props: { label: LabelEntry; colors: readonly LabelColor[] }) {
     <li>
       <span class="row-actions">
         <LabelChip name={props.label.name} color={props.label.color} />
-        <a href={listHref("issue", { state: "all", labels: [props.label.name] })}>
+        <a href={to(listHref("issue", { state: "all", labels: [props.label.name] }))}>
           {props.label.issueCount} {props.label.issueCount === 1 ? "issue" : "issues"}
         </a>
       </span>

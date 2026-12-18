@@ -6,6 +6,7 @@ import type { ConflictResolution, Conflicts, FileDiff, Proposal } from "../api/t
 import { ErrorText } from "../components/ErrorText.tsx";
 import { DiffView } from "../diff/DiffView.tsx";
 import { formatCount } from "../format.ts";
+import { itemHref } from "../paths.ts";
 import { createTask } from "../item/createTask.ts";
 import { useItem } from "../item/ItemContext.ts";
 import { Button, Skeleton } from "../ui";
@@ -61,7 +62,7 @@ function Resolver(props: { proposal: Proposal; branch: string }) {
     commit.run(async () => {
       await sendJson("POST", `${api()}/resolution`, resolution());
       session.reload();
-      navigate(`/${props.proposal.id}`);
+      navigate(itemHref(props.proposal.id));
     });
 
   return (

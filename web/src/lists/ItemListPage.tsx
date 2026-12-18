@@ -3,6 +3,7 @@ import { createMemo, createProjection, createSignal, isPending, Loading, Show } 
 import { ISSUE_TYPES, type IssueSummary, type ProposalSummary } from "../api/types.ts";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { formatCount } from "../format.ts";
+import { to } from "../project.ts";
 import {
   EmptyState,
   Pagination,
@@ -72,7 +73,7 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
   const columns = createMemo(() => markSortable(props.kind, props.columns));
 
   const show = (change: Partial<ListQuery>) =>
-    navigate(listHref(props.kind, { ...query(), page: 1, ...change }), { scroll: false });
+    navigate(to(listHref(props.kind, { ...query(), page: 1, ...change })), { scroll: false });
 
   return (
     <>
@@ -80,7 +81,7 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
         <PageTitle text={props.title} />
         <a
           class="so-button so-button--primary so-button--md"
-          href={props.kind === "issue" ? "/issues/new" : "/proposals/new"}
+          href={to(props.kind === "issue" ? "/issues/new" : "/proposals/new")}
         >
           New {props.kind}
         </a>

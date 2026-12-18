@@ -1,0 +1,118 @@
+import { createSignal, For, Loading, Show } from "solid-js";
+import { sendJson } from "../api/client.ts";
+import { createRemote } from "../api/createRemote.ts";
+import type { GlobalSettings, ProjectSummary, Registration } from "../api/types.ts";
+import { ErrorText } from "../components/ErrorText.tsx";
+import { PageForm } from "../components/PageForm.tsx";
+import { PageTitle } from "../components/PageTitle.tsx";
+import { createTask } from "../item/createTask.ts";
+import { projectPath } from "../project.ts";
+import { Button, Checkbox, Skeleton, TextField, TextFieldInput } from "../ui";
+
+/** The settings of lh for all projects, and the registered projects. */
+export function GlobalSettingsPage() {
+  const settings = createRemote<GlobalSettings>(() => "/api/global-settings");
+  const list = createRemote<{ projects: ProjectSummary[] }>(() => "/api/projects");
+  return (
+    <>
+      <PageTitle text="Global Settings" />
+      <Loading fallback={<Skeleton height="10rem" />}>
+        <p class="muted">Saved in {settings().path}</p>
+        <SettingsForm settings={settings()} />
+      </Loading>
+      <h2>Projects</h2>
+      <p class="muted">lh init and lh update register a project; lh uninstall takes it out.</p>
+      <Loading fallback={<Skeleton height="10rem" />}>
+        <ul class="registered-projects">
+          <For
+            each={list().projects.toSorted((a, b) => a.name.localeCompare(b.name))}
+            keyed={(project) => project.path}
+          >
+            {(project) => <ProjectRow project={project()} />}
+          </For>
+        </ul>
+      </Loading>
+    </>
+  );
+}
+
+function SettingsForm(props: { settings: GlobalSettings }) {
+  const [port, setPort] = createSignal(() => String(props.settings.port));
+  const [strictPort, setStrictPort] = createSignal(() => props.settings.strictPort);
+  const [isSaved, setIsSaved] = createSignal(false);
+  const portNumber = () => Number(port());
+  const isValid = () =>
+    Number.isInteger(portNumber()) && portNumber() >= 1 && portNumber() <= 65535;
+
+  async function save(): Promise<void> {
+    await sendJson<GlobalSettings>("PATCH", "/api/global-settings", {
+      port: portNumber(),
+      strictPort: strictPort(),
+    });
+    setIsSaved(true);
+  }
+
+  return (
+    <PageForm submitLabel="Save settings" isDisabled={!isValid()} onSubmit={save}>
+      <TextField
+        label="Port"
+        hint="The next lh serve listens on it."
+        inputmode="numeric"
+        value={port()}
+        onInput={(value) => {
+          setPort(value);
+          setIsSaved(false);
+        }}
+      />
+      <Checkbox
+        label="Stop when the port is taken, instead of using another one"
+        checked={strictPort()}
+        onChange={(value) => {
+          setStrictPort(value);
+          setIsSaved(false);
+        }}
+      />
+      <Show when={isSaved()}>
+        <p class="muted" role="status">
+          Saved
+        </p>
+      </Show>
+    </PageForm>
+  );
+}
+
+function ProjectRow(props: { project: ProjectSummary }) {
+  const [name, setName] = createSignal(() => props.project.name);
+  const task = createTask();
+  const change = (body: Partial<Registration>) =>
+    void task.run(() =>
+      sendJson<Registration>("PATCH", `/api/projects/${props.project.urlName}/registration`, body),
+    );
+  const isRenamed = () => name().trim() !== "" && name() !== props.project.name;
+  return (
+    <li>
+      <form
+        class="registered-project"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isRenamed()) change({ name: name() });
+        }}
+      >
+        <TextFieldInput aria-label="Name" value={name()} onInput={setName} />
+        <Button size="sm" type="submit" disabled={!isRenamed() || task.isBusy()}>
+          Rename
+        </Button>
+        <Checkbox
+          label="Visible"
+          checked={props.project.isVisible}
+          disabled={task.isBusy()}
+          onChange={(isVisible) => change({ isVisible })}
+        />
+        <a href={projectPath(props.project.urlName)} class="muted path">
+          {props.project.path}
+        </a>
+      </form>
+      <ErrorText message={task.error()} />
+    </li>
+  );
+}

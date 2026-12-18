@@ -1,3 +1,5 @@
+import { apiPath } from "../project.ts";
+
 export class ApiError extends Error {
   override name = "ApiError";
 
@@ -29,7 +31,7 @@ export function errorMessage(error: unknown): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const response = await fetch(apiPath(path), init);
   if (response.ok) return (await response.json()) as T;
   throw await readError(response);
 }

@@ -1,3 +1,4 @@
+import { to } from "../project.ts";
 import { PageTitle } from "./PageTitle.tsx";
 import { Tabs } from "./Tabs.tsx";
 
@@ -17,7 +18,11 @@ export function ProjectHeader(props: { tab: (typeof TABS)[number]["label"] }) {
       <PageTitle text={props.tab} />
       <Tabs
         label="Project"
-        tabs={TABS.map((tab) => ({ ...tab, isCurrent: tab.label === props.tab }))}
+        tabs={TABS.map((tab) => ({
+          ...tab,
+          href: to(tab.href),
+          isCurrent: tab.label === props.tab,
+        }))}
       />
     </>
   );

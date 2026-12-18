@@ -133,6 +133,72 @@ header.top .inner {
   margin-right: 12px;
   color: var(--edge);
 }
+.project-menu {
+  max-width: 14em;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+.gear {
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+}
+.gear:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* Dashboard and Global Settings */
+.project-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-card {
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+.project-card.is-hidden {
+  opacity: 0.6;
+}
+.project-card h2 {
+  margin: 0 0 4px;
+}
+.project-card p {
+  margin: 0 0 8px;
+}
+.project-card .problem {
+  color: var(--danger);
+}
+.path {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+.registered-projects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.registered-project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.registered-project input[type="text"] {
+  width: 16em;
+}
 header.top nav {
   display: flex;
   gap: 2px;

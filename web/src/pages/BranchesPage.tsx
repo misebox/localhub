@@ -2,6 +2,7 @@ import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { Branch, Command, ItemRef } from "../api/types.ts";
+import { itemHref } from "../paths.ts";
 import { RunOnBranch } from "../commands/RunControls.tsx";
 import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
@@ -105,7 +106,7 @@ function Refs(props: { items: readonly ItemRef[] }) {
     <span class="ref-list">
       <For each={props.items}>
         {(item) => (
-          <a href={`/${item.id}`} title={item.title}>
+          <a href={itemHref(item.id)} title={item.title}>
             #{item.id} <StateLabel state={item.state} />
           </a>
         )}

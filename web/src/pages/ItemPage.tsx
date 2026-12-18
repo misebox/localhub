@@ -15,19 +15,20 @@ import { ProposalActions } from "../item/ProposalActions.tsx";
 import { ProposalFiles } from "../item/ProposalFiles.tsx";
 import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
+import { itemHref } from "../paths.ts";
 import { Alert, Skeleton } from "../ui";
 
 /** The title and the tabs of an item, around the page of a tab. */
 export function ItemLayout(props: { children?: JSX.Element }) {
-  const params = useParams<{ id: string }>();
+  const params = useParams<{ project: string; id: string }>();
   return (
-    <Show when={params.id} keyed>
-      {(id) => <ItemFrame id={id}>{props.children}</ItemFrame>}
+    <Show when={params.id ? { project: params.project, id: params.id } : null} keyed>
+      {(at) => <ItemFrame id={at.id}>{props.children}</ItemFrame>}
     </Show>
   );
 }
 
-/** One item; another id gets a new one, so that no draft moves to it. */
+/** One item; another id or project gets a new one, so that no draft moves to it. */
 function ItemFrame(props: { id: string; children?: JSX.Element }) {
   const session = createItemSession(() => props.id);
   return (
@@ -57,7 +58,7 @@ function ItemFrame(props: { id: string; children?: JSX.Element }) {
 function ProposalTabs(props: { proposal: Proposal }) {
   const location = useLocation();
   const tab = (label: string, path: string) => {
-    const href = `/${props.proposal.id}${path}`;
+    const href = itemHref(props.proposal.id, path);
     return { label, href, isCurrent: location.pathname === href };
   };
   return (

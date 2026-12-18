@@ -391,6 +391,35 @@ export interface AttachmentPreview {
   bodyHtml: string | null;
 }
 
+/** A registered project, as the dashboard shows it. */
+export interface ProjectSummary {
+  name: string;
+  /** The name in URLs: "my.app" is "my-app". */
+  urlName: string;
+  path: string;
+  /** Null when the project cannot be opened. */
+  repositoryName: string | null;
+  isVisible: boolean;
+  openIssues: number;
+  openProposals: number;
+  lastActivityAt: string | null;
+  /** Why it cannot be opened. */
+  problem: string | null;
+}
+
+export interface Registration {
+  name: string;
+  urlName: string;
+  isVisible: boolean;
+}
+
+export interface GlobalSettings {
+  port: number;
+  strictPort: boolean;
+  /** Where the global config is. */
+  path: string;
+}
+
 export interface Repository {
   name: string;
   userName: string;

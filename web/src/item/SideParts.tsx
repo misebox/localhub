@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import type { ItemRef } from "../api/types.ts";
 import { StateLabel } from "../components/StateLabel.tsx";
+import { itemHref } from "../paths.ts";
 
 interface SectionProps {
   title: string;
@@ -39,7 +40,7 @@ export function ItemRefs(props: ItemRefsProps) {
       <For each={props.items}>
         {(item) => (
           <li>
-            <a href={`/${item.id}`} target={props.opensTab ? "_blank" : undefined}>
+            <a href={itemHref(item.id)} target={props.opensTab ? "_blank" : undefined}>
               #{item.id} {item.title}
             </a>
             <div class="item-ref-bar">

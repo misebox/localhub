@@ -4,6 +4,7 @@ import { createRemote } from "../api/createRemote.ts";
 import type { Proposal, ProposalDiff } from "../api/types.ts";
 import { createViewedFiles } from "../diff/createViewedFiles.ts";
 import { DiffView, type LinePlace } from "../diff/DiffView.tsx";
+import { itemHref } from "../paths.ts";
 import { Select, Skeleton, type SelectOption } from "../ui";
 import { CommentNav } from "./CommentNav.tsx";
 import { Composer } from "./Composer.tsx";
@@ -136,7 +137,7 @@ function ProposalChanges(props: { proposal: Proposal; path: string }) {
         </Show>
         <Show when={places().unresolvedElsewhere[0]}>
           {(first) => (
-            <a href={`/${props.proposal.id}#${first().root.number}`}>
+            <a href={itemHref(props.proposal.id, `#${first().root.number}`)}>
               {places().unresolvedElsewhere.length} unresolved in Conversation
             </a>
           )}

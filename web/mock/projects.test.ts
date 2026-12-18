@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import type { GlobalSettings, Item, ProjectSummary, Registration } from "../src/api/types.ts";
+import { createMockServer } from "./projects.ts";
+
+async function send(
+  handle: ReturnType<typeof createMockServer>,
+  method: string,
+  path: string,
+  body?: unknown,
+) {
+  const init = body === undefined ? { method } : { method, body: JSON.stringify(body) };
+  const response = await handle(new Request(`http://localhost${path}`, init));
+  return { status: response.status, body: await response.json() };
+}
+
+test("every project is listed, and its API is under its name", async () => {
+  const handle = createMockServer();
+  const { body } = await send(handle, "GET", "/api/projects");
+  const projects = (body as { projects: ProjectSummary[] }).projects;
+  expect(projects.map((p) => p.urlName).toSorted()).toEqual(["example", "my-app"]);
+  expect(projects.every((p) => p.openIssues > 0 && p.problem === null)).toBe(true);
+
+  const repository = await send(handle, "GET", "/api/projects/my-app/repository");
+  expect(repository.body.name).toBe("my.app");
+  expect((await send(handle, "GET", "/api/projects/nope/repository")).status).toBe(404);
+});
+
+test("links in text go to the project's pages", async () => {
+  const handle = createMockServer();
+  const list = await send(handle, "GET", "/api/projects/my-app/items?kind=issue&state=all");
+  for (const { id } of list.body.items as { id: number }[]) {
+    const item = (await send(handle, "GET", `/api/projects/my-app/items/${id}`)).body as Item;
+    expect(item.bodyHtml ?? "").not.toMatch(/(href|src)="\/(?!projects\/my-app\/)/);
+    for (const file of item.attachments) expect(file.url).toStartWith("/projects/my-app/files/");
+  }
+});
+
+test("a project is hidden, renamed, and no two have one name in URLs", async () => {
+  const handle = createMockServer();
+  const hidden = await send(handle, "PATCH", "/api/projects/example/registration", {
+    isVisible: false,
+  });
+  expect(hidden.body as Registration).toEqual({
+    name: "example",
+    urlName: "example",
+    isVisible: false,
+  });
+  const clash = await send(handle, "PATCH", "/api/projects/example/registration", {
+    name: "MY.APP",
+  });
+  expect([clash.status, clash.body.error.code]).toEqual([409, "name_taken"]);
+  expect(
+    (await send(handle, "PATCH", "/api/projects/example/registration", { name: "a b" })).status,
+  ).toBe(400);
+  const renamed = await send(handle, "PATCH", "/api/projects/example/registration", {
+    name: "demo.x",
+  });
+  expect(renamed.body.urlName).toBe("demo-x");
+  expect((await send(handle, "GET", "/api/projects/demo-x/repository")).status).toBe(200);
+});
+
+test("the global settings change, within the ports", async () => {
+  const handle = createMockServer();
+  const changed = await send(handle, "PATCH", "/api/global-settings", {
+    port: 4000,
+    strictPort: true,
+  });
+  expect(changed.body as GlobalSettings).toMatchObject({ port: 4000, strictPort: true });
+  expect((await send(handle, "PATCH", "/api/global-settings", { port: 0 })).status).toBe(400);
+  const before = (await send(handle, "GET", "/api/revision")).body.revision;
+  await send(handle, "PATCH", "/api/global-settings", { strictPort: false });
+  expect((await send(handle, "GET", "/api/revision")).body.revision).not.toBe(before);
+});

@@ -7,6 +7,8 @@ import { PageTitle } from "../components/PageTitle.tsx";
 import { ACTIVE_PROPOSAL_COLUMNS, ISSUE_COLUMNS } from "../lists/columns.tsx";
 import { createItemList } from "../lists/createItemList.ts";
 import { LISTS, markSortable, parseListQuery, sortBy, type ListQuery } from "../lists/listQuery.ts";
+import { itemHref } from "../paths.ts";
+import { to } from "../project.ts";
 import { Alert, Skeleton, Table, type Column } from "../ui";
 
 // Outside the page, so that coming back to it keeps the order.
@@ -59,7 +61,8 @@ function FailedAfterMerge() {
       {(job) => (
         <Alert variant="danger">
           <p>
-            After Merge of <a href={`/${job().proposal}`}>#{job().proposal}</a> {job().state}.
+            After Merge of <a href={itemHref(job().proposal ?? 0)}>#{job().proposal}</a>{" "}
+            {job().state}.
           </p>
           <JobSummary job={job()} />
         </Alert>
@@ -85,7 +88,7 @@ function ActiveItems<T extends IssueSummary | ProposalSummary>(props: ActiveItem
   return (
     <section>
       <h2>
-        <a href={LISTS[props.kind].path}>{props.title}</a>
+        <a href={to(LISTS[props.kind].path)}>{props.title}</a>
       </h2>
       <Loading fallback={<Skeleton height="8rem" />}>
         <div aria-busy={isPending(() => list.items) ? "true" : "false"}>

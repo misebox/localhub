@@ -1,9 +1,11 @@
+import { useLocation, useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Errored, Loading, Show } from "solid-js";
+import { createEffect, Errored, For, Loading, Show } from "solid-js";
 import { createRemote } from "./api/createRemote.ts";
 import { createRevision, RevisionContext } from "./api/revision.ts";
-import type { Repository } from "./api/types.ts";
+import type { ProjectSummary, Repository } from "./api/types.ts";
 import { PageError } from "./components/PageError.tsx";
+import { currentProject, followLocation, projectPath, to } from "./project.ts";
 import { Router } from "./router.ts";
 import { setRepositoryName } from "./title.ts";
 import { Alert } from "./ui";
@@ -13,19 +15,22 @@ export function App() {
   return (
     <RevisionContext value={revision}>
       <Router>
-        {(props) => (
-          <>
-            <TopBar />
-            <main>
-              <Show when={isOffline()}>
-                <Alert variant="warning">
-                  lh serve is not running. The page updates when it is back.
-                </Alert>
-              </Show>
-              <Page>{props.children}</Page>
-            </main>
-          </>
-        )}
+        {(props) => {
+          followLocation(useLocation());
+          return (
+            <>
+              <TopBar />
+              <main>
+                <Show when={isOffline()}>
+                  <Alert variant="warning">
+                    lh serve is not running. The page updates when it is back.
+                  </Alert>
+                </Show>
+                <Page>{props.children}</Page>
+              </main>
+            </>
+          );
+        }}
       </Router>
     </RevisionContext>
   );
@@ -40,7 +45,6 @@ function Page(props: { children: JSX.Element }) {
 }
 
 function TopBar() {
-  const repository = createRemote<Repository>(() => "/api/repository");
   return (
     <header class="top">
       <div class="inner">
@@ -50,23 +54,68 @@ function TopBar() {
         </a>
         <Errored fallback={null}>
           <Loading>
-            <RepositoryName name={repository().name} />
+            <ProjectMenu />
           </Loading>
         </Errored>
-        <nav>
-          <a href="/">Overview</a>
-          <a href="/issues">Issues</a>
-          <a href="/proposals">Proposals</a>
-          <a href="/branches">Branches</a>
-          <a href="/project">Project</a>
-        </nav>
+        <a class="gear" href="/settings" aria-label="Global Settings" title="Global Settings">
+          ⚙
+        </a>
+        <Show when={currentProject()} fallback={<RepositoryName name="" />}>
+          <Errored fallback={null}>
+            <Loading>
+              <ProjectRepositoryName />
+            </Loading>
+          </Errored>
+          <nav>
+            <a href={to("/")}>Overview</a>
+            <a href={to("/issues")}>Issues</a>
+            <a href={to("/proposals")}>Proposals</a>
+            <a href={to("/branches")}>Branches</a>
+            <a href={to("/project")}>Project</a>
+          </nav>
+        </Show>
       </div>
     </header>
   );
 }
 
+/** Goes to another project's overview. Hidden projects are left out, but for the current one. */
+function ProjectMenu() {
+  const list = createRemote<{ projects: ProjectSummary[] }>(() => "/api/projects");
+  const navigate = useNavigate();
+  const shown = () =>
+    list()
+      .projects.filter((project) => project.isVisible || project.urlName === currentProject())
+      .toSorted((a, b) => a.name.localeCompare(b.name));
+  return (
+    <select
+      class="project-menu"
+      aria-label="Project"
+      value={currentProject()}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        navigate(next === "" ? "/" : projectPath(next));
+      }}
+    >
+      <option value="">All projects</option>
+      <For each={shown()} keyed={(project) => project.urlName}>
+        {(project) => <option value={project().urlName}>{project().name}</option>}
+      </For>
+    </select>
+  );
+}
+
+function ProjectRepositoryName() {
+  const repository = createRemote<Repository>(() => "/api/repository");
+  return <RepositoryName name={repository().name} />;
+}
+
 /** The repository's name in the top bar and in the browser tab's title. */
 function RepositoryName(props: { name: string }) {
   createEffect(() => props.name, setRepositoryName);
-  return <span class="repo">{props.name}</span>;
+  return (
+    <Show when={props.name}>
+      <span class="repo">{props.name}</span>
+    </Show>
+  );
 }

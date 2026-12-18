@@ -7,6 +7,8 @@ import { StateLabel } from "../components/StateLabel.tsx";
 import type { Column } from "../ui";
 import type { IssueRow, TreePlace } from "./issueTree.ts";
 import { nextStep } from "./nextStep.ts";
+import { itemHref } from "../paths.ts";
+import { to } from "../project.ts";
 
 type Summary = IssueSummary | ProposalSummary;
 
@@ -28,7 +30,7 @@ function ageColumn(key: "createdAt" | "updatedAt", header: string): Column<Summa
     nowrap: true,
     // Above the row's link, as the age has text on hover; so it is a link too.
     render: (_, item) => (
-      <a class={key === "createdAt" ? "created" : ""} href={`/${item.id}`} tabindex={-1}>
+      <a class={key === "createdAt" ? "created" : ""} href={itemHref(item.id)} tabindex={-1}>
         <Age at={item[key]} />
       </a>
     ),
@@ -48,7 +50,7 @@ const unresolvedColumn: Column<Summary> = {
 
 function TitleLink(props: { item: Summary }) {
   return (
-    <a class="row-link" href={`/${props.item.id}`}>
+    <a class="row-link" href={itemHref(props.item.id)}>
       {props.item.title}
     </a>
   );
@@ -57,7 +59,7 @@ function TitleLink(props: { item: Summary }) {
 function ItemLinks(props: { ids: readonly number[] }) {
   return (
     <span class="item-links">
-      <For each={props.ids}>{(id) => <a href={`/${id}`}>#{id}</a>}</For>
+      <For each={props.ids}>{(id) => <a href={itemHref(id)}>#{id}</a>}</For>
     </span>
   );
 }
@@ -67,7 +69,7 @@ function Next(props: { item: ProposalSummary }) {
   return (
     <Show when={step().href} fallback={<span class="muted">{step().label}</span>}>
       {(href) => (
-        <a class="next-step" href={href()}>
+        <a class="next-step" href={to(href())}>
           {step().label}
         </a>
       )}

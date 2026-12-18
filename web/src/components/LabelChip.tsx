@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import type { Label, LabelColor } from "../api/types.ts";
 import { listHref } from "../lists/listQuery.ts";
+import { to } from "../project.ts";
 
 interface LabelChipProps {
   name: string;
@@ -25,7 +26,7 @@ export function LabelChip(props: LabelChipProps) {
         </span>
       }
     >
-      <a class={className()} href={listHref("issue", { labels: [props.name] })}>
+      <a class={className()} href={to(listHref("issue", { labels: [props.name] }))}>
         {props.name}
       </a>
     </Show>

@@ -1,12 +1,13 @@
 import { sendJson } from "../api/client.ts";
 import type { Run, RunWithLog } from "../api/types.ts";
+import { to } from "../project.ts";
 
 export function runHref(id: number): string {
-  return `/project/runs/${id}`;
+  return to(`/project/runs/${id}`);
 }
 
 export function commandHref(name: string): string {
-  return `/project/commands/${encodeURIComponent(name)}`;
+  return to(`/project/commands/${encodeURIComponent(name)}`);
 }
 
 /** Runs a command on the newest commit of a branch, or of the base branch. */

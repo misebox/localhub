@@ -6,6 +6,7 @@ import type { Branch, ItemRef, Proposal } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { IssueLinks } from "../item/LinkedIssues.tsx";
+import { itemHref } from "../paths.ts";
 import { Checkbox, Select, Skeleton, TextArea, TextField } from "../ui";
 
 export function NewProposalPage() {
@@ -54,7 +55,7 @@ function ProposalForm(props: { branches: readonly Branch[] }) {
       issues: issues().map((issue) => issue.id),
       isDraft: isDraft() || !hasBranch(),
     });
-    navigate(`/${id}`);
+    navigate(itemHref(id));
   }
 
   return (

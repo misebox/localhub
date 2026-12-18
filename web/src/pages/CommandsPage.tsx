@@ -3,6 +3,7 @@ import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { Command, CommandFields, Run, Trigger } from "../api/types.ts";
+import { to } from "../project.ts";
 import {
   commandHref,
   describeOrigin,
@@ -141,7 +142,7 @@ export function CommandPage() {
           variant="danger"
           onConfirm={async () => {
             await sendJson("DELETE", path());
-            navigate("/project/commands");
+            navigate(to("/project/commands"));
           }}
           onClose={() => setIsDeleting(false)}
         >

@@ -10,6 +10,7 @@ import { ISSUE_TYPE_HINTS, ISSUE_TYPE_OPTIONS, parseIssueType } from "../item/is
 import { LabelEditor } from "../item/LabelEditor.tsx";
 import { IssueLinks } from "../item/LinkedIssues.tsx";
 import { Section } from "../item/SideParts.tsx";
+import { itemHref } from "../paths.ts";
 import { SelectInput, TextArea, TextField } from "../ui";
 
 export function NewIssuePage() {
@@ -31,7 +32,7 @@ export function NewIssuePage() {
       dependsOn: dependsOn().map((issue) => issue.id),
       related: related().map((issue) => issue.id),
     });
-    navigate(`/${id}`);
+    navigate(itemHref(id));
   }
 
   return (

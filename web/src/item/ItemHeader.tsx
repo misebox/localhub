@@ -5,6 +5,7 @@ import { AuthorName } from "../components/AuthorName.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
+import { itemHref } from "../paths.ts";
 import { Button, TextField } from "../ui";
 import { AgentRequestLine, AskAgentButton } from "./AskAgent.tsx";
 import { Composer } from "./Composer.tsx";
@@ -24,7 +25,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
-  const bodyPage = () => `/${item.id}`;
+  const bodyPage = () => itemHref(item.id);
   // The text, with the button to save, is only on one of the tabs.
   const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
 

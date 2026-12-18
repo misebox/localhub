@@ -5,6 +5,7 @@ import { CommitLink } from "../components/CommitLink.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { formatCount } from "../format.ts";
+import { itemHref } from "../paths.ts";
 import { Alert, Button } from "../ui";
 import { FIRST_UNRESOLVED } from "./createCommentTarget.ts";
 import { createTask } from "./createTask.ts";
@@ -109,7 +110,7 @@ function OpenPanel(props: OpenPanelProps) {
           </li>
           <Show when={unresolved() > 0}>
             <li>
-              <a href={`/${props.proposal.id}${FIRST_UNRESOLVED}`}>
+              <a href={itemHref(props.proposal.id, FIRST_UNRESOLVED)}>
                 {formatCount(unresolved(), "unresolved comment")}
               </a>
             </li>
@@ -117,7 +118,7 @@ function OpenPanel(props: OpenPanelProps) {
         </ul>
         <Show when={props.proposal.mergeability.status === "conflicting"}>
           <p>
-            <a href={`/${props.proposal.id}/conflicts`}>Resolve conflicts</a>
+            <a href={itemHref(props.proposal.id, "/conflicts")}>Resolve conflicts</a>
           </p>
         </Show>
       </Show>
