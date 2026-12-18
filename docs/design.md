@@ -357,7 +357,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 ### 登録
 
-- `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外す。
+- `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外し、古い版のファイルを `lh update` と同じように片付ける。Claude Code のファイルは `lh uninstall-claude` で外す。`lh uninstall --purge` は、`.localhub/worktrees/` に worktree があれば断る。
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
 - 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
 - 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
@@ -447,7 +447,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `PostToolUse`、`UserPromptSubmit` | `lh ask-watch` |
 | `Stop` | `lh flush` |
 | `PreToolUse`（`Bash`） | `lh check-deny` |
-| `PermissionRequest` | `lh log-permission` |
+| `PermissionRequest` | `lh log-permission`（`.localhub/permission.log` に書く） |
 
 - どの hook も、入力の `cwd` から上にたどって `.localhub/` を探す。見つからなければ何もしない。localhub を使わないプロジェクトには影響しない。
 - `lh session-start` は、lh の使い方と方針を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
@@ -458,10 +458,10 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 `lh update` が、古い版がプロジェクトに書いたものを片付ける。
 
-- lh が書いたままの `.claude/commands/lh-*.md` と `.localhub/hooks/` を消す。
+- lh が書いたままの `.claude/commands/lh-*.md` と `.localhub/hooks/` を消す。`.localhub/hooks/permission.log` は `.localhub/permission.log` に移す。
 - `.claude/settings.local.json` から、`.localhub/hooks/` のスクリプトを動かす hook を取り除く。ほかに何も残らなければファイルを消す。
 - `CLAUDE.local.md` から、lh が書いたままの `## localhub` の節を取り除く。ほかに何も残らなければファイルを消す。
-- `.git/info/exclude` から、lh が足した行を取り除く。
+- `.git/info/exclude` から、lh が足した行を取り除く。その行が外しているファイルが残っている間は、その行を残す。
 - `.lh-worktrees/` の worktree を `.localhub/worktrees/` に移す。実行中のランが使っているものは、次の `lh update` まで残す。
 - 利用者が変えたファイルは残し、何が残ったかを表示する。
 
