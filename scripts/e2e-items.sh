@@ -36,6 +36,30 @@ ng "$lh" issue create --file docs/second.md "title too"
 ng "$lh" issue create $'two\nlines'
 ng "$lh" issue create "Bad" --slug "Bad Slug"
 
+# The type: set when it is made, changed by anyone, cleared with "".
+ng "$lh" issue create "Bad" --type task
+has "there is no issue type task (types: bug, feature, refactor, docs, design, test, chore, research)"
+ok "$lh" show 2
+has "Type: none"
+ok as_agent "$lh" edit 2 --type research
+ok "$lh" show 2
+has "Type: research"
+has "helper set the type: research"
+ok "$lh" issue list --type research
+has "Second  [research]  (waits for #1)"
+lacks "Add login page"
+ok "$lh" issue list --type ""
+has "Add login page"
+lacks "Second"
+ok "$lh" issue list --json --type research
+has '"issueType":"research"'
+lacks '"id":1,'
+ng "$lh" edit 1.1 --type bug
+ok "$lh" edit 2 --type ""
+ok "$lh" show 2
+has "Type: none"
+has "e2e cleared the type"
+
 # Import creates all files or none; a file may depend on the ones before it.
 printf 'no heading\n' >docs/bad.md
 printf '# 一つ目\nslug: first-one\n\nBody 1\n' >docs/a.md

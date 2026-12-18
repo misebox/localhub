@@ -62,6 +62,7 @@ pub fn view(context: Context, id: u32, more: anytype) ![]const u8 {
 }
 
 const IssuePart = struct {
+    issue_type: ?issues.IssueType,
     blocked_reason: ?[]const u8,
     branches: []const struct { name: []const u8, base_branch: []const u8 },
     proposals: []const items.Ref,
@@ -76,8 +77,10 @@ fn issuePart(context: Context, id: u32) !IssuePart {
     const recorded = try issues.listBranches(db, app.arena, id);
     const branch_views = try app.arena.alloc(std.meta.Elem(@FieldType(IssuePart, "branches")), recorded.len);
     for (recorded, branch_views) |branch, *branch_view| branch_view.* = .{ .name = branch.name, .base_branch = branch.base };
+    const issue = try issues.get(db, app.arena, id);
     return .{
-        .blocked_reason = (try issues.get(db, app.arena, id)).blocked_reason,
+        .issue_type = issue.issue_type,
+        .blocked_reason = issue.blocked_reason,
         .branches = branch_views,
         .proposals = try issues.listProposals(db, app.arena, id),
         .depends_on = try issues.listDependencies(db, app.arena, id),

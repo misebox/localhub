@@ -9,12 +9,39 @@ const By = db_mod.By;
 const Db = db_mod.Db;
 
 pub const Branch = struct { name: []const u8, base: []const u8 };
-pub const Issue = struct { blocked_reason: ?[]const u8, slug: []const u8 };
+pub const Issue = struct { blocked_reason: ?[]const u8, slug: []const u8, issue_type: ?IssueType };
+
+/// The kind of work an issue is.
+pub const IssueType = enum {
+    bug,
+    feature,
+    /// No change of behavior. Making it faster is a feature.
+    refactor,
+    /// Writing down what was decided.
+    docs,
+    /// Deciding how to do something.
+    design,
+    @"test",
+    /// Dependencies, CI, build scripts, the environment.
+    chore,
+    /// Gathering information. Finding the cause of a bug is a bug.
+    research,
+
+    pub const names = "bug, feature, refactor, docs, design, test, chore, research";
+
+    /// Null for "", which means no type; error.InvalidRequest for an unknown name.
+    pub fn parse(db: *Db, name: []const u8) !?IssueType {
+        if (name.len == 0) return null;
+        return std.meta.stringToEnum(IssueType, name) orelse
+            db.refuse(error.InvalidRequest, "there is no issue type {s} (types: " ++ names ++ ")", .{name});
+    }
+};
 
 pub const Summary = struct {
     id: u32,
     title: []const u8,
     state: items.State,
+    issue_type: ?IssueType,
     comment_count: u32,
     unresolved_count: u32,
     created_at: []const u8,
@@ -27,24 +54,34 @@ pub const New = struct {
     /// The part of its branch names after the number.
     slug: []const u8,
     depends_on: []const u32 = &.{},
+    issue_type: ?IssueType = null,
 };
 
 pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
     const id = try items.insert(db, .issue, new.title, new.body, by);
-    try db.run("INSERT INTO issues (item_id, status, slug) VALUES (?, 'open', ?)", .{ id, new.slug });
+    try db.run("INSERT INTO issues (item_id, status, slug, issue_type) VALUES (?, 'open', ?, ?)", .{ id, new.slug, new.issue_type });
     try addDependencies(db, arena, id, new.depends_on);
     return id;
 }
 
 pub fn get(db: *Db, arena: Allocator, id: u32) !Issue {
-    const found = try db.first(arena, Issue, "SELECT blocked_reason, slug FROM issues WHERE item_id = ?", .{id});
+    const found = try db.first(arena, Issue, "SELECT blocked_reason, slug, issue_type FROM issues WHERE item_id = ?", .{id});
     return found orelse db.refuse(error.NotFound, "there is no issue #{d}", .{id});
+}
+
+/// Sets the type of an issue, or clears it with null. Anyone may change it.
+pub fn setType(db: *Db, arena: Allocator, id: u32, issue_type: ?IssueType, by: By) !void {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    if ((try get(db, arena, id)).issue_type == issue_type) return;
+    try db.run("UPDATE issues SET issue_type = ? WHERE item_id = ?", .{ issue_type, id });
+    try items.addEvent(db, id, .{ .kind = .typed, .detail = if (issue_type) |kind| @tagName(kind) else null }, by);
+    try items.touch(db, id, by);
 }
 
 /// All issues that are not deleted, newest first.
 pub fn list(db: *Db, arena: Allocator) ![]Summary {
     return db.all(arena, Summary,
-        \\SELECT i.id, i.title, s.status,
+        \\SELECT i.id, i.title, s.status, s.issue_type,
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
         \\  i.created_at, i.updated_at

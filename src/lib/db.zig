@@ -21,7 +21,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.

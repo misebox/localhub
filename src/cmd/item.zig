@@ -16,6 +16,7 @@ const web = @import("../lib/web.zig");
 const Args = args_mod.Args;
 const Target = args_mod.Target;
 const comments = db_mod.comments;
+const issues = db_mod.issues;
 const items = db_mod.items;
 
 pub const Command = enum { show, edit, comment, reply, delete, history, resolve, unresolve, react, ask, close, reopen };
@@ -24,7 +25,7 @@ pub const Command = enum { show, edit, comment, reply, delete, history, resolve,
 fn syntax(command: Command) []const u8 {
     return switch (command) {
         .show => "lh show <id> [--json | --web [--no-open]]",
-        .edit => "lh edit <id> [--title <title>] [--body <text>] | lh edit <id>.<n> --body <text>",
+        .edit => "lh edit <id> [--title <title>] [--body <text>] [--type <type>] | lh edit <id>.<n> --body <text>",
         .comment => "lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "lh reply <id>.<n> <text>",
         .delete => "lh delete <id> | lh delete <id>.<n>",
@@ -47,7 +48,11 @@ fn about(command: Command) []const u8 {
         \\An agent first gets the waiting request of `lh ask`, which counts as seen
         \\after that, and what others changed since it last looked.
         ,
-        .edit => "Change a title or a text you wrote. The text before is kept in the history.",
+        .edit =>
+        \\Change a title or a text you wrote. The text before is kept in the history.
+        \\--type: the type of an issue ("" for none; `lh issue --help` lists them).
+        \\Anyone may change it.
+        ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
         \\--category: the kind of finding, such as security, performance or style.
@@ -157,21 +162,26 @@ fn edit(app: *App, args: *Args) !void {
     const target = nextTarget(args);
     var title: ?[]const u8 = null;
     var body: ?[]const u8 = null;
+    var issue_type: ?[]const u8 = null;
     while (args.next()) |arg| {
         if (args.option(arg, "--title")) |value| {
             title = value;
         } else if (args.option(arg, "--body")) |value| {
             body = value;
+        } else if (args.option(arg, "--type")) |value| {
+            issue_type = value;
         } else args.unexpected(arg);
     }
-    if (title == null and body == null) args.fail();
+    if (title == null and body == null and issue_type == null) args.fail();
 
     try app.begin();
     if (target.comment) |number| {
         if (title != null) app.fail("a comment has no title", .{});
+        if (issue_type != null) app.fail("a comment has no type", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
-        try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
+        if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);
+        if (title != null or body != null) try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
     }
     try app.commit();
     try printDone(app, "Updated", target);

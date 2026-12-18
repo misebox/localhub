@@ -216,7 +216,7 @@ fn list(app: *App, args: *Args) !void {
         // The page has no list of drafts and open ones together.
         return web.open(app.arena, app.io, if (shows_all) "/proposals?state=all" else "/proposals?state=open", page);
     }
-    if (is_json) return print_json.all(app, lists.listProposals, if (shows_all) "all" else "active");
+    if (is_json) return print_json.all(app, lists.listProposals, .{ .state = if (shows_all) "all" else "active" });
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
     try writeList(app, &stdout.interface, shows_all);

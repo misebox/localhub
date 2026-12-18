@@ -18,6 +18,7 @@ pub const NewIssue = struct {
     /// The part of its branch names after the number. Null: made from the title.
     slug: ?[]const u8 = null,
     depends_on: []const u32 = &.{},
+    issue_type: ?issues.IssueType = null,
 };
 
 pub fn createIssue(app: *App, new: NewIssue) !u32 {
@@ -26,6 +27,7 @@ pub fn createIssue(app: *App, new: NewIssue) !u32 {
         .body = new.body,
         .slug = try slugOf(app, new),
         .depends_on = new.depends_on,
+        .issue_type = new.issue_type,
     }, app.by);
 }
 

@@ -285,12 +285,24 @@ http 200 POST /api/issues '{"title":"Add a form","body":"**Text**","dependsOn":[
 has '"state":"open"'
 has '"dependsOn":[{"id":2,'
 has '"related":[{"id":1,'
+has '"issueType":null'
 http 400 POST /api/issues '{"title":" "}'
 http 404 POST /api/issues '{"title":"Lost","related":[99]}'
+http 400 POST /api/issues '{"title":"Odd","issueType":"task"}'
+has "there is no issue type task"
 ok "$lh" issue list
 has "Add a form"
 lacks "Lost"
+lacks "Odd"
 issue=$("$lh" issue list | sed -n 's/.*#\([0-9]*\).*Add a form.*/\1/p')
+http 200 PUT "/api/items/$issue/type" '{"issueType":"feature"}'
+has '"issueType":"feature"'
+http 200 GET "/api/items?kind=issue&type=feature&perPage=all"
+has '"title":"Add a form"'
+http 200 GET "/api/items?kind=issue&type=none&perPage=all"
+lacks '"title":"Add a form"'
+http 200 PUT "/api/items/$issue/type" '{"issueType":null}'
+has '"issueType":null'
 http 200 DELETE "/api/items/$issue/dependencies/2"
 ok "$lh" issue start "$issue"
 branch=$(git branch --show-current)

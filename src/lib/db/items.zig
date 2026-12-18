@@ -57,6 +57,8 @@ pub const EventKind = enum {
     asked,
     ask_cancelled,
     seen,
+    /// The issue type was set (`detail`) or cleared (no detail).
+    typed,
 };
 
 pub const Event = struct {

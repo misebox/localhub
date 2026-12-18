@@ -22,6 +22,8 @@ pub const Options = struct {
     verdict: []const u8 = "",
     /// Only proposals for this issue.
     issue: ?u32 = null,
+    /// An issue type or "none"; empty for all.
+    issue_type: []const u8 = "",
     /// The name of a field in the JSON.
     sort: []const u8 = "id",
     is_ascending: bool = false,
@@ -34,6 +36,7 @@ const IssueRow = struct {
     kind: db_mod.items.Kind,
     title: []const u8,
     state: State,
+    issue_type: ?issues.IssueType,
     branches: []const []const u8,
     depends_on: []const u32,
     /// Those of `depends_on` that are not closed.
@@ -67,6 +70,7 @@ pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
         .title = try query.get(db, arena, "q") orelse "",
         .verdict = try query.get(db, arena, "verdict") orelse "",
         .issue = try query.getNumber(db, arena, "issue"),
+        .issue_type = try query.get(db, arena, "type") orelse "",
         .sort = try query.get(db, arena, "sort") orelse "id",
         .is_ascending = std.mem.eql(u8, try query.get(db, arena, "dir") orelse "", "asc"),
         .page = if (std.mem.eql(u8, try query.get(db, arena, "perPage") orelse "", "all")) null else try .of(query, db, arena),
@@ -96,6 +100,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .kind = .issue,
             .title = summary.title,
             .state = summary.state,
+            .issue_type = summary.issue_type,
             .branches = branches.items,
             .depends_on = depends_on.items,
             .waits_for = waits_for.items,
@@ -184,7 +189,10 @@ fn select(arena: Allocator, comptime Row: type, rows: []const Row, options: Opti
 
 fn matches(row: anytype, options: Options) bool {
     if (std.ascii.findIgnoreCase(row.title, options.title) == null) return false;
-    if (@TypeOf(row) != ProposalRow) return true;
+    if (@TypeOf(row) == IssueRow) {
+        const issue_type = if (row.issue_type) |kind| @tagName(kind) else "none";
+        return options.issue_type.len == 0 or std.mem.eql(u8, options.issue_type, issue_type);
+    }
     if (options.issue) |issue| if (std.mem.findScalar(u32, row.issues, issue) == null) return false;
     const verdict = if (row.verdict) |verdict| @tagName(verdict) else "none";
     return options.verdict.len == 0 or std.mem.eql(u8, options.verdict, verdict);
@@ -300,4 +308,37 @@ test select {
     }
     const open = try select(arena.allocator(), ProposalRow, &rows, .{ .state = "open", .title = "a", .page = .{ .number = 1, .size = 1 } });
     try testing.expect(std.mem.endsWith(u8, open, "\"page\":1,\"perPage\":1,\"total\":2,\"counts\":{\"all\":4,\"draft\":1,\"open\":2,\"merged\":1}}"));
+}
+
+test "issues by type" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const blank: IssueRow = .{
+        .id = 0,
+        .kind = .issue,
+        .title = "",
+        .state = .open,
+        .issue_type = null,
+        .branches = &.{},
+        .depends_on = &.{},
+        .waits_for = &.{},
+        .comment_count = 0,
+        .unresolved_count = 0,
+        .created_at = "",
+        .updated_at = "",
+    };
+    var rows: [3]IssueRow = @splat(blank);
+    for (&rows, [_]?issues.IssueType{ .bug, null, .@"test" }, 1..) |*row, issue_type, id| {
+        row.id = @intCast(id);
+        row.issue_type = issue_type;
+    }
+    const cases = [_]struct { []const u8, []const u8 }{ .{ "", "3 2 1" }, .{ "bug", "1" }, .{ "none", "2" }, .{ "test", "3" }, .{ "docs", "" } };
+    for (cases) |case| {
+        const text = try select(arena.allocator(), IssueRow, &rows, .{ .issue_type = case[0] });
+        const list = try std.json.parseFromSliceLeaky(struct { items: []const struct { id: u32 } }, arena.allocator(), text, .{ .ignore_unknown_fields = true });
+        var ids: std.ArrayList(u8) = .empty;
+        for (list.items, 0..) |item, i| try ids.print(arena.allocator(), "{s}{d}", .{ if (i > 0) " " else "", item.id });
+        try testing.expectEqualStrings(case[1], ids.items);
+    }
+    try testing.expect(std.mem.find(u8, try select(arena.allocator(), IssueRow, rows[1..2], .{}), "\"issueType\":null") != null);
 }

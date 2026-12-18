@@ -14,9 +14,9 @@ pub fn item(app: *App, id: u32, visit: Visit) !void {
     try app.print("{s}\n", .{try items_view.view(.{ .app = app, .cache = &cache }, id, visit)});
 }
 
-/// `list` is one of the functions of lists.zig. `state` is as in the API.
-pub fn all(app: *App, list: *const fn (Context, lists.Options) anyerror![]const u8, state: []const u8) !void {
+/// `list` is one of the functions of lists.zig, filtered as in the API.
+pub fn all(app: *App, list: *const fn (Context, lists.Options) anyerror![]const u8, options: lists.Options) !void {
     var cache: GitCache = .init(app.gpa);
     defer cache.deinit();
-    try app.print("{s}\n", .{try list(.{ .app = app, .cache = &cache }, .{ .state = state })});
+    try app.print("{s}\n", .{try list(.{ .app = app, .cache = &cache }, options)});
 }

@@ -22,11 +22,12 @@ pub const usage =
     \\Usage: lh issue <subcommand> [args]
     \\
     \\Plan:
-    \\  create <title> [--body <text>] [--depends <ids>] [--slug <slug>]
-    \\                       Create an issue. No branch is made. --depends 3,5:
-    \\                       it waits for #3 and #5. --slug: the branch name
-    \\                       part (default: made from the title)
-    \\  create --file <path> [--depends <ids>] [--slug <slug>]
+    \\  create <title> [--body <text>] [--type <type>] [--depends <ids>] [--slug <slug>]
+    \\                       Create an issue. No branch is made. --type: see
+    \\                       below. --depends 3,5: it waits for #3 and #5.
+    \\                       --slug: the branch name part (default: made from
+    \\                       the title)
+    \\  create --file <path> [--type <type>] [--depends <ids>] [--slug <slug>]
     \\                       Create an issue from a Markdown file (see below)
     \\  import [--dry-run] <file>...
     \\                       Create one issue per Markdown file. --dry-run lists
@@ -51,16 +52,30 @@ pub const usage =
     \\  unblock <id>         Make a blocked issue open again
     \\
     \\Look:
-    \\  list [--all|--blocked]   Open issues ("waits for #N" while a dependency
+    \\  list [--all|--blocked] [--type <type>]
+    \\                           Open issues ("waits for #N" while a dependency
     \\                           is open); --all adds blocked and closed ones.
-    \\                           --json: as JSON. --web: in the browser, while
+    \\                           --type: only that type ("" for none). --json:
+    \\                           as JSON. --web: in the browser, while
     \\                           `lh serve` runs
     \\
     \\show, edit, comment, close and delete work on issues and proposals alike:
-    \\lh show 3, lh close 3, ... (`lh help` lists them).
+    \\lh show 3, lh close 3, ... (`lh help` lists them). `lh edit 3 --type bug`
+    \\changes the type of an issue ("" for none).
+    \\
+    \\Types: an issue has one, or none until it is classified.
+    \\  bug       something does not work as it should; finding the cause too
+    \\  feature   new or changed behavior, including making it faster
+    \\  refactor  a change of the code that keeps the behavior
+    \\  docs      writing down what was decided
+    \\  design    deciding how to do something
+    \\  test      adding or fixing tests
+    \\  chore     dependencies, CI, build scripts, the environment
+    \\  research  gathering information
     \\
     \\Markdown files: the first line "# Title" is the title. Lines right after
-    \\it may set "depends: 3,5" and "slug: email-limit"; the rest is the body.
+    \\it may set "type: bug", "depends: 3,5" and "slug: email-limit"; the rest
+    \\is the body.
     \\
 ;
 
@@ -71,7 +86,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown issue subcommand: {s} (run `lh issue --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .create => "lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] | --file <path> [--depends <ids>] [--slug <slug>]",
+        .create => "lh issue create <title> [--body <text>] [--type <type>] [--depends <ids>] [--slug <slug>] | --file <path> [--type <type>] [--depends <ids>] [--slug <slug>]",
         .import => "lh issue import [--dry-run] <file>...",
         .depends => "lh issue depends <id> <ids>   (\"\" for none)",
         .relate => "lh issue relate <id> <issue>...",
@@ -80,7 +95,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .block => "lh issue block <id> <reason>",
         .unblock => "lh issue unblock <id>",
-        .list => "lh issue list [--all | --blocked] [--json | --web]",
+        .list => "lh issue list [--all | --blocked] [--type <type>] [--json | --web]",
     } };
     switch (sub) {
         .create => try create(app, &args),
@@ -112,6 +127,8 @@ const Draft = struct {
     /// Dependencies as written, such as "3,5".
     depends: ?[]const u8 = null,
     slug: ?[]const u8 = null,
+    /// The type as written, such as "bug".
+    type: ?[]const u8 = null,
 };
 
 fn create(app: *App, args: *Args) !void {
@@ -120,11 +137,14 @@ fn create(app: *App, args: *Args) !void {
     var file: ?[]const u8 = null;
     var depends: ?[]const u8 = null;
     var slug: ?[]const u8 = null;
+    var issue_type: ?[]const u8 = null;
     while (args.next()) |arg| {
         if (args.option(arg, "--body")) |value| {
             body = value;
         } else if (args.option(arg, "--file")) |value| {
             file = value;
+        } else if (args.option(arg, "--type")) |value| {
+            issue_type = value;
         } else if (args.option(arg, "--depends")) |value| {
             depends = value;
         } else if (args.option(arg, "--slug")) |value| {
@@ -140,6 +160,7 @@ fn create(app: *App, args: *Args) !void {
     } else .{ .title = title orelse args.fail(), .body = body orelse "" };
     if (depends) |ids| draft.depends = ids;
     if (slug) |text| draft.slug = text;
+    if (issue_type) |name| draft.type = name;
 
     try app.begin();
     const id = try add(app, draft);
@@ -154,12 +175,14 @@ fn add(app: *App, draft: Draft) !u32 {
         .body = draft.body,
         .slug = draft.slug,
         .depends_on = try args_mod.parseIds(app.arena, depends) orelse app.fail("invalid issue numbers: {s}", .{depends}),
+        .issue_type = try issues.IssueType.parse(&app.db, draft.type orelse ""),
     });
 }
 
 fn printCreated(app: *App, id: u32, draft: Draft) !void {
     app.noteWork(&.{id});
     try app.print("Created issue #{d}: {s}\n", .{ id, std.mem.trim(u8, draft.title, " \t") });
+    if (draft.type) |name| if (name.len > 0) try app.print("  type: {s}\n", .{name});
     try printDependencies(app, draft);
 }
 
@@ -207,7 +230,7 @@ fn readDraft(app: *App, path: []const u8) !Draft {
 }
 
 /// The title is the first line that is not blank, "# Title". The lines right after
-/// it may be "depends: ..." and "slug: ..."; the rest is the body.
+/// it may be "type: ...", "depends: ..." and "slug: ..."; the rest is the body.
 fn parseDraft(content: []const u8) ?Draft {
     var lines: LineReader = .{ .rest = content };
     const first = lines.nextNonBlank() orelse return null;
@@ -223,6 +246,8 @@ fn parseDraft(content: []const u8) ?Draft {
             draft.depends = value;
         } else if (valueOf(line, "slug:")) |value| {
             draft.slug = value;
+        } else if (valueOf(line, "type:")) |value| {
+            draft.type = value;
         } else {
             lines.rest = before;
             break;
@@ -418,6 +443,7 @@ fn link(app: *App, args: *Args) !void {
 fn list(app: *App, args: *Args) !void {
     var shown: enum { open, blocked, all } = .open;
     var is_json = false;
+    var issue_type: ?[]const u8 = null;
     var page: web.Options = .{};
     while (args.next()) |arg| {
         if (args_mod.isFlag(arg, "--all")) {
@@ -426,13 +452,23 @@ fn list(app: *App, args: *Args) !void {
             shown = .blocked;
         } else if (args_mod.isFlag(arg, "--json")) {
             is_json = true;
+        } else if (args.option(arg, "--type")) |value| {
+            issue_type = value;
         } else if (!page.take(arg)) args.unexpected(arg);
     }
     page.check(app.io);
+    // "none" is how the pages and the JSON name issues without a type.
+    const type_filter: ?[]const u8 = if (issue_type) |name|
+        if (try issues.IssueType.parse(&app.db, name)) |kind| @tagName(kind) else "none"
+    else
+        null;
     if (page.web) {
-        return web.open(app.arena, app.io, try std.fmt.allocPrint(app.arena, "/issues?state={t}", .{shown}), page);
+        const path = try std.fmt.allocPrint(app.arena, "/issues?state={t}{s}{s}", .{
+            shown, if (type_filter == null) "" else "&type=", type_filter orelse "",
+        });
+        return web.open(app.arena, app.io, path, page);
     }
-    if (is_json) return print_json.all(app, lists.listIssues, @tagName(shown));
+    if (is_json) return print_json.all(app, lists.listIssues, .{ .state = @tagName(shown), .issue_type = type_filter orelse "" });
     const states: []const items.State = switch (shown) {
         .open => &.{.open},
         .blocked => &.{.blocked},
@@ -440,17 +476,21 @@ fn list(app: *App, args: *Args) !void {
     };
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
-    try writeList(app, &stdout.interface, states);
+    try writeList(app, &stdout.interface, states, type_filter);
     try stdout.interface.flush();
 }
 
-/// One "#1  open     Title  (waits for #3)" line per issue in these states.
-pub fn writeList(app: *App, w: *Writer, states: []const items.State) !void {
+/// One "#1  open     Title  [bug]  (waits for #3)" line per issue in these states,
+/// of the type `type_filter` ("none" for those without one) unless it is null.
+pub fn writeList(app: *App, w: *Writer, states: []const items.State, type_filter: ?[]const u8) !void {
     const all = try issues.list(&app.db, app.arena);
     std.mem.reverse(issues.Summary, all);
     for (all) |issue| {
         if (std.mem.findScalar(items.State, states, issue.state) == null) continue;
+        const type_name = if (issue.issue_type) |kind| @tagName(kind) else "none";
+        if (type_filter) |wanted| if (!std.mem.eql(u8, wanted, type_name)) continue;
         try w.print("#{d: <4} {t: <8} {s}", .{ issue.id, issue.state, issue.title });
+        if (issue.issue_type) |kind| try w.print("  [{t}]", .{kind});
         if (issue.state != .closed) try writeWaiting(app, w, issue.id);
         try w.writeAll("\n");
     }
@@ -473,7 +513,8 @@ test parseDraft {
     try testing.expectEqualStrings("Add login", draft.title);
     try testing.expectEqualStrings("Form and\nvalidation", draft.body);
     try testing.expect(draft.depends == null and draft.slug == null);
-    const meta = parseDraft("# メール\n\ndepends: 3, 5\nslug: email-limit\n\nBody\ndepends: not meta\n").?;
+    const meta = parseDraft("# メール\n\ntype: bug\ndepends: 3, 5\nslug: email-limit\n\nBody\ndepends: not meta\n").?;
+    try testing.expectEqualStrings("bug", meta.type.?);
     try testing.expectEqualStrings("3, 5", meta.depends.?);
     try testing.expectEqualStrings("email-limit", meta.slug.?);
     try testing.expectEqualStrings("Body\ndepends: not meta", meta.body);

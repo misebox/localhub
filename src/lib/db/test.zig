@@ -136,6 +136,29 @@ test "related issues are linked both ways" {
     try testing.expectEqual(1, (try issues.listRelated(db, arena, b)).len);
 }
 
+test "anyone sets the type of an issue, and each change is an event" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addIssue("Login", &.{});
+    try testing.expectEqual(null, (try issues.get(db, arena, id)).issue_type);
+
+    try issues.setType(db, arena, id, .bug, agent);
+    try issues.setType(db, arena, id, .bug, user);
+    try testing.expectEqual(issues.IssueType.bug, (try issues.get(db, arena, id)).issue_type);
+    try issues.setType(db, arena, id, null, user);
+    try testing.expectEqual(null, (try issues.get(db, arena, id)).issue_type);
+    const events = try items.listEvents(db, arena, id);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqualStrings("bug", events[0].detail orelse "");
+    try testing.expectEqual(null, events[1].detail);
+
+    try testing.expectError(error.InvalidRequest, issues.IssueType.parse(db, "task"));
+    try testing.expectEqual(issues.IssueType.@"test", try issues.IssueType.parse(db, "test"));
+    try testing.expectError(error.InvalidRequest, issues.setType(db, arena, try f.addProposal(null, &.{}), .bug, user));
+}
+
 test "an issue is blocked, opened and closed" {
     var f: Fixture = try .init();
     defer f.deinit();

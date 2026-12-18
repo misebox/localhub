@@ -264,9 +264,15 @@ fn createIssue(context: Context, request: Request) ![]const u8 {
         body: []const u8 = "",
         dependsOn: []const u32 = &.{},
         related: []const u32 = &.{},
+        issueType: ?[]const u8 = null,
     }, request);
     try app.begin();
-    const id = try creating.createIssue(app, .{ .title = body.title, .body = body.body, .depends_on = body.dependsOn });
+    const id = try creating.createIssue(app, .{
+        .title = body.title,
+        .body = body.body,
+        .depends_on = body.dependsOn,
+        .issue_type = try issues.IssueType.parse(&app.db, body.issueType orelse ""),
+    });
     for (body.related) |other| try issues.relate(&app.db, app.arena, id, other, app.by);
     try app.commit();
     return items_view.view(context, id, .{});
@@ -333,6 +339,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
         .PUT => {
             if (parts.match("items/#/state")) {
                 try setState(context, id, request);
+            } else if (parts.match("items/#/type")) {
+                // null clears it.
+                const body = try parse(context, struct { issueType: ?[]const u8 }, request);
+                try issues.setType(db, arena, id, try issues.IssueType.parse(db, body.issueType orelse ""), by);
             } else if (parts.match("items/#/comments/#/resolved")) {
                 const body = try parse(context, struct { resolved: bool }, request);
                 try comments.setResolved(db, arena, id, parts.number(3), body.resolved, try app.headOf(id), by);
