@@ -356,7 +356,7 @@ fn checkAccess(arena: Allocator, request: Request, state: web.State) !?Reply {
     return null;
 }
 
-const log_in_page = "<!DOCTYPE html><meta charset=\"utf-8\"><title>LocalHub</title>" ++
+const log_in_page = "<!DOCTYPE html><meta charset=\"utf-8\"><title>LH</title>" ++
     "<p>Open the URL that <code>lh serve</code> printed, or run <code>lh status --web</code>.</p>\n";
 
 /// "/auth/<token>?next=/3" sets the cookie and goes to the page.

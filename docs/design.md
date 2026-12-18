@@ -864,6 +864,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 - 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
 
+- ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。

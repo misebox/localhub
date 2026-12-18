@@ -1,10 +1,11 @@
 import type { JSX } from "@solidjs/web";
-import { Errored, Loading, Show } from "solid-js";
+import { createEffect, Errored, Loading, Show } from "solid-js";
 import { createRemote } from "./api/createRemote.ts";
 import { createRevision, RevisionContext } from "./api/revision.ts";
 import type { Repository } from "./api/types.ts";
 import { PageError } from "./components/PageError.tsx";
 import { Router } from "./router.ts";
+import { setRepositoryName } from "./title.ts";
 import { Alert } from "./ui";
 
 export function App() {
@@ -49,7 +50,7 @@ function TopBar() {
         </a>
         <Errored fallback={null}>
           <Loading>
-            <span class="repo">{repository().name}</span>
+            <RepositoryName name={repository().name} />
           </Loading>
         </Errored>
         <nav>
@@ -62,4 +63,10 @@ function TopBar() {
       </div>
     </header>
   );
+}
+
+/** The repository's name in the top bar and in the browser tab's title. */
+function RepositoryName(props: { name: string }) {
+  createEffect(() => props.name, setRepositoryName);
+  return <span class="repo">{props.name}</span>;
 }
