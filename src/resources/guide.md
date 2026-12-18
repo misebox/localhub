@@ -4,7 +4,7 @@ lh keeps issues, proposals and notes for one git repository in `.localhub/`,
 for you and Claude Code. A proposal asks to merge a branch, like a pull
 request on GitHub.
 
-- Nothing it writes is committed, and it never pushes.
+- Nothing in `.localhub/` is committed, and it never pushes.
 - Project commands work from any subdirectory of the repository.
 
 Each section below is one task:
@@ -26,28 +26,36 @@ init refuses to run:
 - on a detached HEAD
 - where `.localhub/` already exists, here or in a parent directory
 
-It creates:
-
-- `.localhub/`, where issues, proposals and notes are kept
-- Claude Code hooks and the slash commands `/lh-issue`, `/lh-review`,
-  `/lh-status` and `/lh-work`
-- a `## localhub` section in `CLAUDE.local.md` that tells Claude to use lh
+It creates `.localhub/`, where issues, proposals and notes are kept, and
+writes nothing else in the repository. `.localhub/` keeps itself out of git.
 
 It also registers the project in `~/.config/localhub/config.json`, so that
 `lh serve` shows it. The project's name there is `repository_name`; if
 another project has the same name, give one with `lh init --name <name>`.
 
-It does not commit, create branches, or change `.gitignore` or `CLAUDE.md`.
-Start a new Claude Code session to pick up the hooks and commands.
+It does not commit, create branches, or change `.gitignore`, `CLAUDE.md` or
+`.claude/`.
 
-The hooks run `lh` from your PATH. If lh is not found there, every Bash
-command Claude runs is denied, so install lh first.
+Then give Claude Code the skills `/lh-work`, `/lh-review`, `/lh-issue` and
+`/lh-status`, and the hooks that tell each session how to use lh:
 
-After upgrading lh, run `lh update` to refresh those files.
+    lh install-claude            # in this project's .claude/
+    lh install-claude --global   # in ~/.claude/, for all projects
+
+- The hooks do nothing in projects without `.localhub/`.
+- Your other Claude Code settings are kept.
+- After a project install, lh prints the commands that keep its files out of
+  git. Run them if you need to.
+- Start a new Claude Code session to pick up the hooks and skills.
+- The hooks run `lh` from your PATH, so install lh first.
+
+After upgrading lh, run `lh update`, and `lh install-claude` again.
 
 - Files you have not edited are replaced.
 - Files you edited are kept, and the new version is written next to them
   as `.lh-new`. Compare the two and merge by hand.
+- `lh update` removes what older versions wrote outside `.localhub/`, and
+  moves their worktrees from `.lh-worktrees/` to `.localhub/worktrees/`.
 - Issues and reviews kept in files are moved to the database. Issues keep
   their numbers, and the reviews of a branch become one proposal. The files
   go to `.localhub/backup/`.
@@ -178,11 +186,10 @@ branch (see `settings`) and switches to it.
 To keep your current checkout as it is, start the issue in a worktree:
 
     lh issue start 1 --worktree
-    cd .lh-worktrees/issue-1-add-login-page
+    cd .localhub/worktrees/issue-1-add-login-page
 
-- The worktree is made under `.lh-worktrees/` at the repository root,
-  which is kept out of git. lh prints the path; it cannot change your
-  shell's directory itself.
+- The worktree is made under `.localhub/worktrees/`, which is kept out of
+  git. lh prints the path; it cannot change your shell's directory itself.
 - Uncommitted changes in the current checkout do not matter here.
 - Running it again prints the path of the existing worktree.
 
@@ -256,7 +263,7 @@ Then decide, and merge:
 - approve warns about unresolved comments. `lh config set require_resolved
   true` makes approve and merge refuse instead.
 - merge makes a merge commit on the base branch, closes the proposal's
-  issues and deletes the branch and its worktree under `.lh-worktrees/`.
+  issues and deletes the branch and its worktree under `.localhub/worktrees/`.
 - An issue stays open while another proposal of it is open. Drafts do not
   count.
 - `--squash` makes one commit without the branch's history. `--keep-open`
@@ -300,7 +307,7 @@ To have an agent look again, after comments or edits of yours:
 ## parallel: several agents at once
 
 Run each agent in its own git worktree inside the repository directory.
-`lh issue start <id> --worktree` makes one under `.lh-worktrees/`. lh finds
+`lh issue start <id> --worktree` makes one under `.localhub/worktrees/`. lh finds
 `.localhub/` by looking upward from the current directory, so a worktree
 outside the repository gets "not a localhub project".
 
@@ -334,7 +341,7 @@ Make them run on their own:
   new commits while `lh serve` runs, and on `lh pr check <id>`. With
   `--required`, a proposal is merged only when its newest commit passed.
 - After Merge runs on the merge commit after each merge.
-- Both run in the background, in worktrees under `.lh-worktrees/`.
+- Both run in the background, in worktrees under `.localhub/worktrees/`.
   `lh show <id>` shows how they went; `lh run show <run>` shows the output.
 - They run code an agent may have written: keep production keys out of them.
 
@@ -363,8 +370,10 @@ settings too.
 The policy is Markdown with the rules that every issue and proposal follows.
 The Project page of `lh serve` shows and edits it.
 
-- Claude Code reads it when a session starts, as `CLAUDE.local.md` imports
-  it. A running session keeps the one it has read.
+- Claude Code gets it when a session starts, from the hook
+  `lh session-start`. A running session keeps the one it has read.
+- The hook gives at most 10,000 characters with the usage of lh. A longer
+  policy is cut, with a note to read all of it with `lh policy`.
 - Claude changes it only when you ask.
 - Keep it short: all of it is read each time. What was learned along the way
   goes to `lh memory` (see `remember`).
@@ -377,7 +386,7 @@ The Project page of `lh serve` shows and edits it.
     lh memory forget p001
 
 - search matches any part of a pattern or its context, ignoring case.
-- Claude records and searches patterns as told by `CLAUDE.local.md`.
+- Claude records and searches patterns as told by `lh session-start`.
 - The Project page of `lh serve` lists them.
 
 ## safety: commands Claude may not run
@@ -396,7 +405,7 @@ Instead of `rm -r`, Claude uses `lh safe-rm <path>`:
 
 - It deletes only inside the current directory or /tmp.
 - It never deletes `.git`, `.localhub`, the current directory or one of
-  its parents.
+  its parents. Files inside a worktree in `.localhub/worktrees/` may go.
 
 These rules stop accidents, not someone determined to get around them. You
 can still run any of these commands yourself.
@@ -411,31 +420,32 @@ Everything is in `.localhub/` at the repository root:
     memory/patterns.jsonl   remembered patterns
     config                  settings (see `settings`)
     logs/                   the output of runs (see `commands`)
+    worktrees/              worktrees made by `lh issue start --worktree`,
+                            and those where commands run
 
-- It is excluded from git, so it stays on this machine, in this clone.
+- Its `.gitignore` keeps it out of git, so it stays on this machine, in this
+  clone.
 - A new clone starts empty. To keep the data, back up the directory.
 - The commits of proposals are kept in git under `refs/lh/`, so they can be
   shown after their branch is changed or deleted.
-
-Worktrees made by `lh issue start --worktree`, and those where commands run,
-are in `.lh-worktrees/` at the repository root, also excluded from git.
 
 Outside the repository, lh keeps:
 
     ~/.config/localhub/config.json   the port of lh serve and the registered
                                      projects ($XDG_CONFIG_HOME if set)
+    ~/.config/localhub/claude-files  what `lh install-claude --global` wrote
     ~/.local/state/localhub/serve    the port and token of the running
                                      lh serve ($XDG_STATE_HOME if set)
 
 ## remove: stop using lh
 
+    lh uninstall-claude       # the skills and hooks in .claude/ (--global: ~/.claude/)
     lh uninstall --dry-run
     lh uninstall              # keeps .localhub/ (issues, proposals, memory)
     lh uninstall --purge      # deletes .localhub/ too
 
-- Hooks, slash commands and the `CLAUDE.local.md` section are removed.
-- The project is taken out of `~/.config/localhub/config.json`.
-- Ones you edited are kept.
+- Skills you edited are kept.
 - Your other Claude Code settings are kept.
-- Worktrees in `.lh-worktrees/` are kept; remove them with
-  `git worktree remove`.
+- The project is taken out of `~/.config/localhub/config.json`.
+- `--purge` refuses while `.localhub/worktrees/` has worktrees; remove them
+  with `git worktree remove` first.

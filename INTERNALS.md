@@ -6,15 +6,19 @@
 .localhub/
 ├── config                  key=value settings
 ├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema/)
-├── policy.md               rules for all work, imported by CLAUDE.local.md
+├── .gitignore              "*": keeps .localhub/ out of git
+├── policy.md               rules for all work, given to each session by lh session-start
 ├── memory/patterns.jsonl   learned patterns (JSONL)
-├── hooks/                  hook scripts registered in .claude/settings.local.json
-├── installed-files         SHA-256 of each file lh last wrote, to detect user edits
+├── installed-files         SHA-256 of each file lh install-claude last wrote, to detect user edits
+├── permission.log          permission prompts, written by lh log-permission
 ├── logs/<name>/<run>.log   the last 1000 lines of each run; the newest 20 of a command
+├── worktrees/<name>/       worktrees of lh issue start --worktree, and run-<n>/: detached
+│                           worktrees where commands run, reused when idle
 ├── tmp/                    lock files, edited files, items and requests per session
 └── cache/
-.lh-worktrees/run-<n>/      detached worktrees where commands run, reused when idle
 ```
+
+Outside projects: `$XDG_CONFIG_HOME/localhub/` (else `~/.config/localhub/`) has `config.json` and `claude-files`, the hashes of what `lh install-claude --global` wrote to `~/.claude/` (`$CLAUDE_CONFIG_DIR`).
 
 ## Source structure
 
@@ -24,7 +28,10 @@ src/
 ├── cmd/                one file per command
 │   ├── init.zig
 │   ├── update.zig
+│   ├── legacy.zig      what update cleans up of older versions' files and worktrees
 │   ├── uninstall.zig
+│   ├── install_claude.zig  lh install-claude, lh uninstall-claude
+│   ├── session_start.zig   hook that gives a session the usage and the policy
 │   ├── issue.zig       lh issue
 │   ├── proposal.zig    lh proposal, lh pr
 │   ├── item.zig        commands that take a number: edit, comment, resolve, close, ...
@@ -46,6 +53,7 @@ src/
 │   ├── generate.zig
 │   ├── track.zig
 │   ├── flush.zig
+│   ├── log_permission.zig
 │   ├── safe_rm.zig
 │   └── check_deny.zig  shell splitting and deny rules for the PreToolUse hook
 ├── api/                the JSON under /api/ (docs/design.md), also printed by --json
@@ -91,6 +99,8 @@ src/
 │   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
 │   ├── global_config.zig  the global config: port and registered projects
+│   ├── claude.zig      the skills and hooks for Claude Code, where they go, merging settings
+│   ├── hook.zig        hook input, and the project found from its cwd
 │   ├── exclude.zig     .git/info/exclude entries
 │   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
@@ -98,14 +108,10 @@ src/
 │   ├── lock.zig        flock wrapper
 │   └── paths.zig       project root lookup
 └── resources/          embedded templates (@embedFile)
-    ├── hooks.json
-    ├── check-deny.sh
-    ├── log-permission.sh
-    ├── lh-review.md
-    ├── lh-issue.md
-    ├── lh-status.md
-    ├── lh-work.md
-    └── claude-md-section.md
+    ├── hooks.json          hooks and permission merged into the settings
+    ├── skills/lh-*.md      bodies of the skills; frontmatter is added in claude.zig
+    ├── session-start.md    the usage that lh session-start gives
+    └── guide.md
 web/
 ├── src/                the pages (Solid, TypeScript)
 └── mock/               the API over data in memory, for `bun run dev` and the tests
@@ -113,20 +119,21 @@ web/
 
 ## Design notes
 
-- All data access through `lh` — Claude Code never reads/writes `.localhub/` directly
+- All data access through `lh` — Claude Code never reads/writes `.localhub/` directly, except in the worktrees in `.localhub/worktrees/`
 - A command that changes issues or proposals holds the lh lock (`flock`) and one `BEGIN IMMEDIATE` transaction, git operations included (`App.begin`, `App.commit`)
 - The rules of issues and proposals (who may edit, which state may follow which) are in `src/lib/db/`; a refused change is an error of `RuleError` with a message for the user. Code that the API uses must refuse this way: `App.fail` ends the process
 - A proposal's commits are read from git while it is a draft or open, and stored when it is merged or closed. Its head commits are kept as `refs/lh/<id>/<commit>`
 - A merge is built with `git merge-tree --write-tree` (git 2.38 or later) and `git commit-tree`, touching no working tree, and stops on a conflict. Then it moves the base branch: with `git merge --ff-only` in the worktree where the base is checked out, else with `git update-ref` from the old value
 - Conflicts are shown with `git merge-file --object-id` (git 2.43 or later). A resolution is written as a tree through a temporary index in `.localhub/tmp/`, and becomes a merge commit on the proposal's branch
-- Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
+- The files for Claude Code (hooks, skills, the usage of lh session-start) are embedded in the binary via `@embedFile`
+- Hooks read their input first and find the project from its `cwd` (`src/lib/hook.zig`); outside a project they return before doing anything. Except check-deny, which denies when it cannot check, they ignore their errors
 - `zig build` builds the pages with Bun (`scripts/build-web.sh`) and embeds `index.html`, `app.js` and `app.css`. It runs again only when a file it read has changed
-- Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
+- `lh init` and `lh update` write only in `.localhub/`, whose `.gitignore` is `*`. lh writes no `.gitignore`, `.git/info/exclude` or git config
 - One `.localhub/` per project. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `--root <path>` makes that folder both the project root and the directory git runs in
 - The only state outside projects is the global config `$XDG_CONFIG_HOME/localhub/config.json` (else `~/.config/localhub/`): the port and the registered projects (`src/lib/global_config.zig`). `lh init`, `lh update` and `lh uninstall` change it, and so do the dashboard and Global Settings. A change holds a nonblocking flock on `config.lock` beside it, reads, changes, and writes a temporary file that is renamed over the config; a held lock is an error, not a wait
 - config, policy.md and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
-- `lh update` plans every change before writing, so `--dry-run` prints the same plan
+- `lh update` and `lh install-claude` plan every change before writing, so `--dry-run` prints the same plan
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
 - Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
 - `lh wait` reads the database every second

@@ -13,7 +13,7 @@ scripts/install.sh                 # installs ~/.local/bin/lh
 scripts/install.sh --prefix /usr/local
 ```
 
-The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh init`. To update, run the script again. To uninstall, delete the binary.
+The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh install-claude`. To update, run the script again. To uninstall, delete the binary.
 
 ## Test
 
@@ -42,7 +42,8 @@ The version is written only in `build.zig.zon`. The script must run on a clean `
 
 ```sh
 cd your-project
-lh init                            # creates .localhub/, hooks, commands; records the current branch as base_branch
+lh init                            # creates .localhub/; records the current branch as base_branch
+lh install-claude                  # adds the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
 lh issue create "Add login page"   # creates issue #1; no branch yet
 lh issue start 1                   # creates feature/issue-1-add-login-page from base_branch and switches to it
 # ... edit files and commit ...
@@ -53,7 +54,7 @@ lh pr merge 2                      # merges the branch into its base, closes iss
 
 A proposal asks to merge a branch, like a pull request on GitHub. Issues and proposals share their numbers, and `2.1` is the first comment of #2.
 
-`lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.lh-worktrees/` (excluded from git) instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
+`lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.localhub/worktrees/` instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
 
 An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
 
@@ -63,39 +64,72 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 
 ## Files lh writes
 
-`lh init` and `lh update` write only these files. Proposals also keep their commits in git under `refs/lh/`. All of the files in the repository are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed. `lh init --help` lists every file and check; `lh init --dry-run` and `lh update --dry-run` show what would change without writing anything.
+`lh init` and `lh update` write only these files. Proposals also keep their commits in git under `refs/lh/`. `lh init --help` lists every file and check; `lh init --dry-run` and `lh update --dry-run` show what would change without writing anything.
 
 | Path | What happens |
 |---|---|
-| `.localhub/` | config, issues, proposals, attached files, policy, memory, hook scripts |
-| `.claude/settings.local.json` | lh hooks and `Bash(lh:*)` are merged in; other settings are kept. If the file cannot be parsed, it is left as is and `settings.local.json.lh-new` is written |
-| `.claude/commands/lh-*.md` | slash commands |
-| `CLAUDE.local.md` | a `## localhub` section is appended if missing, and replaced when lh has a new version; the rest of the file is not touched |
-| `.git/info/exclude` | the paths above are appended if missing |
+| `.localhub/` | config, issues, proposals, attached files, policy, memory, worktrees. Its `.gitignore` is `*`, so it keeps itself out of git. lh does not write `.gitignore`, `.git/info/exclude` or the git config |
 | `~/.config/localhub/config.json` | the project's path and name are added to the global config (`$XDG_CONFIG_HOME/localhub/` if set), which `lh serve` reads. The name is `repository_name` unless `--name <name>` gives another; a name that is the same in URLs as another project's is refused |
-
-`lh update` replaces a slash command, hook script or the `## localhub` section only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix (for the section: `CLAUDE.local.md.lh-new`).
 
 If `repository_name` in `.localhub/config` is not valid UTF-8, `lh update` replaces it with the directory name.
 
 It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/reviews/`) to the database. Issues keep their numbers, and the reviews of a branch become one proposal. The files go to `.localhub/backup/`.
 
-`lh uninstall` undoes this, and `lh uninstall --dry-run` shows what it would do:
+`lh update` cleans up what older versions of lh wrote outside `.localhub/`, unless you edited it, and lists what it keeps:
 
-- slash commands and hook scripts are removed, unless you edited them; `.lh-new` files are removed
-- only lh's hooks and `Bash(lh:*)` are taken out of `settings.local.json`; the file is removed if nothing else is left
-- the `## localhub` section is taken out of `CLAUDE.local.md` if it is unchanged; the file is removed if nothing else is left
-- `.git/info/exclude` entries are removed once no file they cover is left
-- the project is taken out of the global config
-- `.localhub/` (issues, proposals, memory) is kept. `lh uninstall --purge` deletes it too
+- the slash commands `.claude/commands/lh-*.md` and the hook scripts in `.localhub/hooks/` are removed; `permission.log` moves to `.localhub/`
+- the hooks that ran those scripts are taken out of `.claude/settings.local.json`; the file is removed if nothing else is left
+- the `## localhub` section is taken out of `CLAUDE.local.md`; the file is removed if nothing else is left
+- lh's lines are taken out of `.git/info/exclude`, each once no file it covers is left
+- the worktrees in `.lh-worktrees/` move to `.localhub/worktrees/` with `git worktree move`. One that a run uses is moved by the next `lh update`
+
+`lh init` and `lh update` tell you to run `lh install-claude` while lh's hooks are in neither the project's settings nor yours.
+
+`lh uninstall` takes the project out of the global config and cleans up what older versions wrote, as `lh update` does; `lh uninstall --dry-run` shows what it would do. `.localhub/` (issues, proposals, memory) is kept. `lh uninstall --purge` deletes it too, and refuses while `.localhub/worktrees/` has worktrees.
+
+## Claude Code
+
+`lh install-claude` writes only to the project's `.claude/`. With `--global`, it writes only to `~/.claude/` (`$CLAUDE_CONFIG_DIR` if set), for all projects.
+
+| What | `lh install-claude` | `lh install-claude --global` |
+|---|---|---|
+| skills `/lh-work`, `/lh-review`, `/lh-issue`, `/lh-status` | `.claude/skills/<name>/SKILL.md` | `~/.claude/skills/<name>/SKILL.md` |
+| hooks and `Bash(lh:*)` | merged into `.claude/settings.local.json` | merged into `~/.claude/settings.json` |
+
+- Other settings are kept. If the settings cannot be parsed, nothing is changed and lh's are written next to them with the `.lh-new` suffix.
+- Running it again replaces a file only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix. The hashes of what lh wrote are in `.localhub/installed-files`, or with `--global` in `claude-files` of the global config folder.
+- The global skills have `disable-model-invocation: true`: they load only when you call them, so Claude does not load them in projects without lh.
+- After a project install, lh prints the commands that keep its files out of git, to run if you need them. It does not run them:
+
+  ```sh
+  echo 'settings.local.json' >> .claude/.gitignore
+  echo 'skills/lh-*' >> .claude/.gitignore
+  ```
+
+- `lh uninstall-claude [--global]` takes out what lh added, from the same place: the skills you have not edited, and lh's hooks and `Bash(lh:*)`. A settings file left empty is removed.
+
+The hooks are lh commands. Each one finds `.localhub/` by looking upward from the `cwd` in its input, and does nothing if there is none, so projects without lh are not affected. Their errors never block Claude Code. If `lh` is not on `PATH`, the hooks fail, and `check-deny` cannot check commands.
+
+| Event | Command |
+|---|---|
+| `SessionStart` (`startup`, `resume`, `clear`, `compact`) | `lh session-start`: tells the session how to use lh, and the policy |
+| `PostToolUse` (`Write`, `Edit`) | `lh track`: records the edited file |
+| `PostToolUse`, `UserPromptSubmit` | `lh ask-watch`: tells the session about requests of `lh ask` |
+| `Stop` | `lh flush`: records the edited files on the branch's issue |
+| `PreToolUse` (`Bash`) | `lh check-deny`: denies destructive commands |
+| `PermissionRequest` | `lh log-permission`: logs the prompt to `.localhub/permission.log` |
+
+`lh session-start` gives at most 10,000 characters, Claude Code's limit. A policy that does not fit is cut, with a note to read all of it with `lh policy`.
 
 ## Usage
 
 ```
 lh --root <path> <command> ...     Run the command on the project in that folder
 lh init [name] [--name <name>] [--dry-run]   Set up localhub in this repository and register it
-lh update [--name <name>] [--dry-run]        Refresh hooks, commands, and CLAUDE.local.md, and register the project
-lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
+lh update [--name <name>] [--dry-run]        Bring .localhub/ up to date after upgrading lh, and register the project
+lh uninstall [--dry-run] [--purge] Take the project out of the global config (--purge: delete .localhub/ too)
+lh install-claude [--global] [--dry-run]     Add the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
+lh uninstall-claude [--global] [--dry-run]   Remove what install-claude added
 lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
 lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
@@ -143,25 +177,24 @@ lh status [--web]                  Project overview
 lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
-lh track <file>                    Record an edited file path
-lh flush                           Record the edited files on the current branch's issue
-lh generate hooks/commands/prompts Output Claude Code templates
+lh generate hooks|skills           Print what lh install-claude writes
 lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
-                                   (never the current directory, its parents, .git or .localhub)
-lh check-deny                      PreToolUse hook: deny destructive Bash commands
-lh ask-watch                       PostToolUse and UserPromptSubmit hook: tell the session about requests of lh ask
+                                   (never the current directory, its parents, .git or .localhub,
+                                   except the files inside a worktree in .localhub/worktrees/)
 ```
+
+The hook commands (`lh session-start`, `lh track`, `lh flush`, `lh check-deny`, `lh log-permission`, `lh ask-watch`) are in "Claude Code" above.
 
 ## Denied commands
 
-The PreToolUse hook `.localhub/hooks/check-deny.sh` runs `lh check-deny`, which denies:
+The PreToolUse hook `lh check-deny` denies:
 
 - `git reset --hard`, `git rebase`, `git branch -D`, `git commit --amend`, `git push --force` (and `+<refspec>`), `git clean -f`
 - commands that discard changes: `git checkout -- <path>`, `git checkout .`, `git checkout --force`, `git switch --discard-changes`, `git restore` (except `--staged` alone)
 - `rm -r` (use `lh safe-rm`), `chmod` other than `+x`, `chown`, `sudo`, `killall`, `pkill`
 - piping into a shell (`curl ... | sh`)
 
-The command is split the way a shell splits it, so extra spaces, `git -C <dir>`, `cd x;` prefixes, `$(...)`, `sh -c`, `eval`, `xargs` and `find -exec` do not hide a denied command. Heredoc bodies with a quoted delimiter are not checked, because they do not run. If the hook input cannot be read, or `lh` is not on `PATH`, the command is denied.
+The command is split the way a shell splits it, so extra spaces, `git -C <dir>`, `cd x;` prefixes, `$(...)`, `sh -c`, `eval`, `xargs` and `find -exec` do not hide a denied command. Heredoc bodies with a quoted delimiter are not checked, because they do not run. If the hook input cannot be read, the command is denied. Outside a localhub project, and if `lh` is not on `PATH`, nothing is checked.
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
