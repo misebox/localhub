@@ -75,6 +75,15 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 may change it. `lh issue list --type bug` lists one type; `--type none`
 lists the issues without one.
 
+Labels are names of your own to group issues; an issue may have several.
+
+- `lh issue create "Add logout" --label UI --label auth` gives them when it
+  is made; `lh issue label 2 UI` and `lh issue unlabel 2 UI` change them.
+- A new name makes a label, with a color of its own.
+- `lh issue list --label UI --label auth` lists the issues that have both.
+- `lh label list|rename|color|delete` and Project > Labels in the pages
+  manage them.
+
 `--depends 1` means the issue waits for #1:
 
 - `lh issue list` shows "(waits for #1)" until #1 is closed.

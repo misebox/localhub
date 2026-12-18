@@ -17,6 +17,8 @@
    - `test`: テストを足す、直す
    - `chore`: 依存関係、CI、ビルドスクリプト、環境
    - `research`: 情報を集める（bug の原因を探すのは `bug`）
+
+   ラベルはユーザーが自分の軸で issue をまとめるためのもの。付けるときは `lh label list` にあるものを使い、頼まれない限り新しいラベルを作らない。
 2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
 3. `lh pr create --body "説明"` で proposal を作る（issue とタイトルは、ブランチから決まる）
 4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける

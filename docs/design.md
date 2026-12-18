@@ -10,6 +10,7 @@
 | proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、判定、添付を持つ。`pr` とも書ける |
 | item | issue と proposal の総称 |
 | 種類 | issue の `issue_type`。下の 8 つのどれか、または未分類 |
+| ラベル | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
 | コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
 | 判定 | proposal への `approve` または `request-changes` |
 | コマンド | 名前を付けて登録した 1 行のシェルコマンド |
@@ -38,6 +39,23 @@ issue は作るときに種類を 1 つ選べる。選ばなければ未分類�
 | `test` | テストを足す、直す |
 | `chore` | 依存関係、CI、ビルドスクリプト、環境 |
 | `research` | 情報を集める。bug の原因を探すのは `bug` |
+
+## ラベル
+
+issue にはラベルをいくつでも付けられる。proposal には付けない（つながる issue のラベルで追える）。
+
+- ラベルは、名前を初めて issue に付けたときにできる。名前の変更、色の変更、削除は `lh label` と Project の Labels タブで行う。
+- 名前は前後の空白を除き、1〜16 文字。文字数は Unicode のコードポイントで数える。間の空白と日本語は使える。制御文字は使えない。
+- 名前は大文字と小文字を区別せずに一意。付けるときと絞り込むときも区別しない。
+- 色は次の 16 色のどれか。色相を離してあり、明るい背景でも暗い背景でも読める。新しいラベルには、使っているラベルが最も少ない色を、この順で最初のものから選ぶ。DB には色の名前を入れる。
+
+  `red`、`orange`、`amber`、`yellow`、`lime`、`green`、`emerald`、`teal`、`cyan`、`sky`、`blue`、`indigo`、`violet`、`purple`、`magenta`、`rose`
+
+- 1 つのプロジェクトのラベルは 100 個まで。
+- 付けるたびに `labeled`、外すたびに `unlabeled` のイベントを残す。`detail` はラベルの名前。
+- ラベルを削除すると、付いていた issue から外れる。イベントは残る。
+- 一覧の絞り込みは、選んだラベルをすべて持つ issue を出す（AND）。
+- AI は、頼まれない限り新しいラベルを作らず、あるものを使う。
 
 ## proposal
 
@@ -412,9 +430,11 @@ lh reopen 13
 種類が決まっている操作は、`lh issue` と `lh proposal`（短縮形 `lh pr`）に置く。
 
 ```
-lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>] [--type <type>]
+lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...
 lh issue import [--dry-run] <file>...
-lh issue list [--all | --blocked] [--type <type>] [--json] [--web]
+lh issue list [--all | --blocked] [--type <type>] [--label <name>]... [--json] [--web]
+lh issue label 3 <name>...
+lh issue unlabel 3 <name>...
 lh issue start 3 [--branch <name>] [--from <branch>] [--worktree]
 lh issue link 3 <branch> [--base <branch>]
 lh issue depends 3 <ids>
@@ -460,6 +480,10 @@ lh trigger show
 lh trigger check <name>... | --none [--required|--optional]
 lh trigger after-merge <name>... | --none
 lh pr check <id>
+lh label list
+lh label rename <name> <new>
+lh label color <name> <color>
+lh label delete <name>
 ```
 
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
@@ -470,6 +494,7 @@ lh pr check <id>
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
+- `lh issue list` はラベルを `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
 - `--json` は API と同じ形を出す。
 
 ## DB
@@ -497,6 +522,8 @@ erDiagram
     issues ||--o{ issue_branches : ""
     issues ||--o{ issue_dependencies : ""
     issues ||--o{ issue_relations : ""
+    issues ||--o{ issue_labels : ""
+    labels ||--o{ issue_labels : ""
     issues ||--o{ edited_files : ""
     issues ||--o{ proposal_issues : ""
     proposals ||--o{ proposal_issues : ""
@@ -513,6 +540,7 @@ erDiagram
 テーブルの定義は [`src/lib/schema/`](../src/lib/schema/) にある。`1.sql` が最初のバージョンで、`2.sql` 以降は前のバージョンとの差分。
 
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
+- `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue かラベルが消えると一緒に消える。
 
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
@@ -574,15 +602,19 @@ erDiagram
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
 | `GET /api/revision` | DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
-| `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
+| `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "labels": ["UI"], "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
-| `GET /api/items?kind=&state=&q=&verdict=&type=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
+| `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `{ "state": "closed" }`。`blocked` には `reason` が要る |
 | `PUT /api/items/3/type` | `{ "issueType": "bug" }`。`null` で未分類に戻す。issue だけ |
+| `PUT /api/items/3/labels` | `{ "labels": ["UI", "設計"] }`。issue のラベルをこの名前の集まりにする。ない名前はラベルを作る。issue だけ |
+| `GET /api/labels` | `{ "labels": [{ "name": "UI", "color": "red", "issueCount": 2 }], "colors": ["red", …], "maxCount": 100, "maxName": 16 }`。名前の順。`issueCount` は削除していない issue の数 |
+| `PATCH /api/labels?name=UI` | `{ "name": "画面", "color": "teal" }`。どちらも省ける。応答は `GET /api/labels` と同じ |
+| `DELETE /api/labels?name=UI` | ラベルを削除し、issue から外す。応答は `GET /api/labels` と同じ |
 | `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す。`"commit": "d4e5f6…", "position": { "path": "login.ts", "line": 12 }` |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
@@ -643,7 +675,7 @@ erDiagram
 issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`dependsOn` は依存先、`waitsFor` はそのうち閉じていない issue。
 
 ```json
-{ "issueType": "bug", "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
+{ "issueType": "bug", "labels": [{ "name": "UI", "color": "red" }], "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
 ```
 
 - `state` は状態の名前か、`active`（closed と merged 以外）か、`all`。
@@ -651,6 +683,7 @@ issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を
 - `q` はタイトルの一部。大文字と小文字を区別しない。
 - `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
 - `type` は issue の種類か、未分類の `none`。issue だけに使う。`issueType` は未分類なら `null`。
+- `label` は重ねられる。すべてのラベルを持つ issue だけを出す。大文字と小文字は区別しない。issue だけに使う。`labels` は名前の順。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
 - `counts` は、`state` 以外の条件に合う item の状態ごとの件数。0 件の状態は省く。
 
@@ -731,6 +764,7 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
 ```json
 {
   "issueType": "bug",
+  "labels": [{ "name": "UI", "color": "red" }],
   "blockedReason": null,
   "branches": [{ "name": "feature/issue-3-login", "baseBranch": "main" }],
   "proposals": [{ "id": 13, "title": "Add login page", "state": "open" }],
@@ -807,7 +841,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | パス | 画面 |
 |---|---|
 | `/` | 進行中の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
-| `/issues`、`/proposals` | 一覧。状態、タイトル、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
+| `/issues`、`/proposals` | 一覧。状態、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
 | `/branches` | ブランチの一覧。上部メニューの Branches |
 | `/project` | 方針。表示と編集 |
@@ -816,6 +850,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/commands/<name>` | コマンドの編集とランの一覧 |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
 | `/project/triggers` | Proposal Check と After Merge の設定 |
+| `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更 |
 | `/13` | item。`/13#2` はコメント 2 |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
@@ -827,11 +862,12 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Settings。
+- 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
 
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
+- issue の Labels も見出しの Edit から変える。名前の一部でラベルを探すか、ない名前を入れて作る。ラベルはその色のチップで出し、押すとそのラベルの issue の一覧を開く。
 - `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、issue のタイトルか最初の commit の件名になる。
 - コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。

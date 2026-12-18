@@ -37,6 +37,7 @@ src/
 │   ├── command.zig     lh command
 │   ├── run.zig         lh run, and lh run-job, which runs a job in the background
 │   ├── trigger.zig     lh trigger: Proposal Check and After Merge
+│   ├── label.zig       lh label: rename, recolor and delete labels
 │   ├── memory.zig
 │   ├── policy.zig
 │   ├── status.zig
@@ -58,6 +59,7 @@ src/
 │   ├── project.zig     settings, branches, policy, patterns
 │   ├── conflicts.zig   showing and resolving conflicts
 │   ├── commands.zig    commands, runs and triggers
+│   ├── labels.zig      the labels of the project
 │   └── attachments.zig
 ├── lib/                shared utilities
 │   ├── app.zig         what item commands share: config, database, lock, author
@@ -73,7 +75,7 @@ src/
 │   ├── patterns.zig    patterns.jsonl read
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
-│   ├── db/             issues, proposals, comments, attachments, commands and jobs, and their rules
+│   ├── db/             issues, labels, proposals, comments, attachments, commands and jobs, and their rules
 │   ├── schema/         the tables: 1.sql, and what each later version adds
 │   ├── migrate.zig     moves issues and reviews from files to the database
 │   ├── migrate/        readers of those files
