@@ -65,11 +65,19 @@ export class Labels {
     for (const item of this.items) item.labels = item.labels.filter((one) => one !== label);
   }
 
+  /** As the server picks it: the least used, the first in PICK_ORDER on a tie. */
   private leastUsedColor(): LabelColor {
     const count = (color: LabelColor) => this.all.filter((label) => label.color === color).length;
-    return LABEL_COLORS.reduce((best, color) => (count(color) < count(best) ? color : best));
+    return PICK_ORDER.reduce((best, color) => (count(color) < count(best) ? color : best));
   }
 }
+
+/**
+ * 7 steps round the wheel each time, so that the first labels get hues far apart.
+ * 7 × 7 = 49 ≡ 1 (mod 16), so the color at index i comes at place i × 7 mod 16.
+ */
+const placeOf = (color: LabelColor) => (LABEL_COLORS.indexOf(color) * 7) % LABEL_COLORS.length;
+const PICK_ORDER = LABEL_COLORS.toSorted((a, b) => placeOf(a) - placeOf(b));
 
 export function sortLabels(labels: readonly Label[]): Label[] {
   return labels.toSorted((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));

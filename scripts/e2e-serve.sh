@@ -304,7 +304,7 @@ lacks '"title":"Add a form"'
 http 200 PUT "/api/items/$issue/type" '{"issueType":null}'
 has '"issueType":null'
 http 200 PUT "/api/items/$issue/labels" '{"labels":["web","設計"]}'
-has '"labels":[{"name":"web","color":"red"},{"name":"設計","color":"orange"}]'
+has '"labels":[{"name":"web","color":"red"},{"name":"設計","color":"teal"}]'
 http 200 GET "/api/items?kind=issue&label=WEB&label=%E8%A8%AD%E8%A8%88&perPage=all"
 has '"title":"Add a form"'
 http 200 GET "/api/items?kind=issue&label=web&label=other&perPage=all"

@@ -171,7 +171,7 @@ test "labels are made on first use, kept unique and taken off with their label" 
     const added = try labels.add(db, arena, id, &.{ " UI ", "設計 メモ" }, agent);
     try testing.expectEqual(2, added.len);
     try testing.expectEqual(labels.Color.red, added[0].color);
-    try testing.expectEqual(labels.Color.orange, added[1].color);
+    try testing.expectEqual(labels.Color.teal, added[1].color);
     _ = try labels.add(db, arena, other, &.{"ui"}, user);
     try testing.expectEqual(2, (try labels.list(db, arena)).len);
     try testing.expectEqual(2, (try labels.list(db, arena))[0].issue_count);

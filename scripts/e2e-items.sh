@@ -81,7 +81,7 @@ ng "$lh" label color ui pink
 has "there is no color pink"
 ok "$lh" label rename "設計 メモ" design
 ok "$lh" label list
-has "design  orange  1 issue"
+has "design  teal  1 issue"
 has "UI  blue  2 issues"
 ok "$lh" issue unlabel 2 design
 has "Unlabeled #2: design"
@@ -94,7 +94,7 @@ ok "$lh" issue create "Labeled" --label ui --label new
 has "labels: ui, new"
 ok "$lh" label list
 has "ui  red  1 issue"
-has "new  orange  1 issue"
+has "new  teal  1 issue"
 cd "$p1" || exit 1
 
 # Import creates all files or none; a file may depend on the ones before it.

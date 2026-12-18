@@ -86,13 +86,27 @@ pub fn create(db: *Db, arena: Allocator, name: []const u8, by: By) !Label {
     return .{ .id = try db.lastId(), .name = clean, .color = color };
 }
 
-/// The color that the fewest of `used` have; the first in the wheel on a tie.
 const ColorRow = struct { color: Color };
 
+const color_count = std.enums.values(Color).len;
+
+/// The order new labels take the colors in: 7 steps round the wheel each time,
+/// so that the first labels of a project get hues far apart.
+const pick_order = blk: {
+    var order: [color_count]Color = undefined;
+    for (&order, 0..) |*color, i| color.* = @fromBackingInt(@intCast(i * 7 % color_count));
+    break :blk order;
+};
+
+/// The color that the fewest of `used` have; the first in `pick_order` on a tie.
 fn leastUsed(used: []const ColorRow) Color {
-    var counts: [std.enums.values(Color).len]u32 = @splat(0);
+    var counts: [color_count]u32 = @splat(0);
     for (used) |row| counts[@backingInt(row.color)] += 1;
-    return @fromBackingInt(@intCast(std.mem.indexOfMin(u32, &counts)));
+    var best = pick_order[0];
+    for (pick_order) |color| {
+        if (counts[@backingInt(color)] < counts[@backingInt(best)]) best = color;
+    }
+    return best;
 }
 
 pub fn rename(db: *Db, arena: Allocator, name: []const u8, new_name: []const u8) !Label {
@@ -191,6 +205,14 @@ test trimSpaces {
 
 test leastUsed {
     try testing.expectEqual(Color.red, leastUsed(&.{}));
-    try testing.expectEqual(Color.orange, leastUsed(&.{.{ .color = .red }}));
-    try testing.expectEqual(Color.amber, leastUsed(&.{ .{ .color = .red }, .{ .color = .orange } }));
+    try testing.expectEqual(Color.teal, leastUsed(&.{.{ .color = .red }}));
+    try testing.expectEqual(Color.magenta, leastUsed(&.{ .{ .color = .red }, .{ .color = .teal } }));
+    // A color used less wins over the order.
+    try testing.expectEqual(Color.red, leastUsed(&.{ .{ .color = .teal }, .{ .color = .magenta } }));
+}
+
+test pick_order {
+    var seen: [color_count]bool = @splat(false);
+    for (pick_order) |color| seen[@backingInt(color)] = true;
+    try testing.expect(std.mem.allEqual(bool, &seen, true));
 }

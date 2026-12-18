@@ -79,8 +79,8 @@ test("labels are made on first use, filtered by together and taken off when dele
 
   const labeled = await send(handle, "PUT", "items/117/labels", { labels: [" ui ", "docs"] });
   expect((labeled.body as Issue).labels).toEqual([
-    { name: "docs", color: "amber" },
-    { name: "UI", color: "orange" },
+    { name: "docs", color: "teal" },
+    { name: "UI", color: "magenta" },
   ]);
   expect((await send(handle, "PUT", "items/117/labels", { labels: ["x".repeat(17)] })).status).toBe(
     400,

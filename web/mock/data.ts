@@ -236,7 +236,7 @@ const attachment = (id: number, name: string, mediaType: string, text: string) =
 /** A new copy each time, so that tests do not share changes. */
 export function createItems(): ItemRecord[] {
   const login: Label = { name: "ログイン", color: "red" };
-  const ui: Label = { name: "UI", color: "orange" };
+  const ui: Label = { name: "UI", color: "magenta" };
   return [
     ...finishedItems(),
     issue(111, "Add a login page", {
