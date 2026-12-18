@@ -430,14 +430,9 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。
 
   ```
-  echo '.claude/settings.local.json' >> .gitignore
-  echo '*' > .claude/skills/lh-work/.gitignore
-  echo '*' > .claude/skills/lh-review/.gitignore
-  echo '*' > .claude/skills/lh-issue/.gitignore
-  echo '*' > .claude/skills/lh-status/.gitignore
+  echo 'settings.local.json' >> .claude/.gitignore
+  echo 'skills/lh-*' >> .claude/.gitignore
   ```
-
-  `.gitignore` に書くのは `.claude/` でもよいと書き添える。スキルの行は、そのとき入れたスキルの分だけ出す。
 
 - `lh uninstall-claude [--global]` は、同じ場所から lh が足したものだけを取り外す。
 - `lh init` と `lh update` は、どちらにも入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
