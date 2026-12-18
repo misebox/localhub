@@ -121,35 +121,79 @@ header.top .inner {
   background: var(--signal);
   box-shadow: 5px 5px 0 0 var(--open);
 }
-.repo {
+.project-switcher {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.project-switcher::before {
+  content: "/";
+  margin-right: 8px;
+  color: var(--edge);
+}
+.project-name {
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: var(--ink);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.repo::before {
-  content: "/";
-  margin-right: 12px;
-  color: var(--edge);
+.project-menu-button {
+  anchor-name: --project-menu;
+  display: flex;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.project-menu-button:hover {
+  border-color: var(--edge);
+  color: var(--ink);
 }
 .project-menu {
-  max-width: 14em;
-  padding: 4px 8px;
+  position-anchor: --project-menu;
+  position-area: bottom span-right;
+  min-width: 14em;
+  max-height: 60vh;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-y: auto;
   border: 1px solid var(--edge);
   border-radius: 8px;
   background: var(--page);
+  list-style: none;
+}
+.project-menu a {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 6px;
   color: var(--ink);
-  font: inherit;
+}
+.project-menu a:hover {
+  background: var(--soft);
+  text-decoration: none;
+}
+.project-menu a[aria-current="page"] {
+  font-weight: 600;
 }
 .gear {
+  display: flex;
+  margin-left: auto;
+  padding: 6px;
+  border-radius: 6px;
   color: var(--muted);
-  font-size: 22px;
-  line-height: 1;
+}
+header.top nav + .gear {
+  margin-left: 4px;
 }
 .gear:hover {
   color: var(--ink);
-  text-decoration: none;
+  background: var(--soft);
 }
 
 /* Dashboard and Global Settings */
@@ -162,9 +206,29 @@ header.top .inner {
   list-style: none;
 }
 .project-card {
+  position: relative;
   padding: 16px 18px;
   border: 1px solid var(--rule);
   border-radius: 10px;
+}
+.project-card:hover {
+  border-color: var(--edge);
+  background: var(--soft);
+}
+.project-card h2 a {
+  color: var(--ink);
+}
+.project-card h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.project-card h2 a:hover {
+  text-decoration: none;
+}
+.project-card button {
+  position: relative;
 }
 .project-card.is-hidden {
   opacity: 0.6;
