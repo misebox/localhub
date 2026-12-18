@@ -5,6 +5,7 @@ import type { GlobalSettings, ProjectSummary, Registration } from "../api/types.
 import { ErrorText } from "../components/ErrorText.tsx";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
+import { isTimeZone } from "../format.ts";
 import { createTask } from "../item/createTask.ts";
 import { projectPath } from "../project.ts";
 import { Button, Checkbox, Skeleton, TextField, TextFieldInput } from "../ui";
@@ -39,21 +40,28 @@ export function GlobalSettingsPage() {
 function SettingsForm(props: { settings: GlobalSettings }) {
   const [port, setPort] = createSignal(() => String(props.settings.port));
   const [strictPort, setStrictPort] = createSignal(() => props.settings.strictPort);
+  const [zone, setZone] = createSignal(() => props.settings.timeZone);
   const [isSaved, setIsSaved] = createSignal(false);
   const portNumber = () => Number(port());
-  const isValid = () =>
+  const isPortValid = () =>
     Number.isInteger(portNumber()) && portNumber() >= 1 && portNumber() <= 65535;
+  const isZoneValid = () => zone().trim() === "" || isTimeZone(zone().trim());
 
   async function save(): Promise<void> {
     await sendJson<GlobalSettings>("PATCH", "/api/global-settings", {
       port: portNumber(),
       strictPort: strictPort(),
+      timeZone: zone().trim(),
     });
     setIsSaved(true);
   }
 
   return (
-    <PageForm submitLabel="Save settings" isDisabled={!isValid()} onSubmit={save}>
+    <PageForm
+      submitLabel="Save settings"
+      isDisabled={!isPortValid() || !isZoneValid()}
+      onSubmit={save}
+    >
       <TextField
         label="Port"
         hint="The next lh serve listens on it."
@@ -69,6 +77,17 @@ function SettingsForm(props: { settings: GlobalSettings }) {
         checked={strictPort()}
         onChange={(value) => {
           setStrictPort(value);
+          setIsSaved(false);
+        }}
+      />
+      <TextField
+        label="Time zone"
+        hint="Times on the pages are shown in it, such as Asia/Tokyo. Empty is the browser's."
+        error={isZoneValid() ? undefined : `The browser does not know ${zone().trim()}.`}
+        placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone}
+        value={zone()}
+        onInput={(value) => {
+          setZone(value);
           setIsSaved(false);
         }}
       />

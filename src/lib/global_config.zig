@@ -4,6 +4,7 @@
 //!     {
 //!       "port": 10641,
 //!       "strict_port": false,
+//!       "time_zone": "Asia/Tokyo",
 //!       "projects": [
 //!         {"name":"sqbyte","path":"/Users/me/work/sqbyte","visible":true}
 //!       ]
@@ -40,6 +41,8 @@ pub const Project = struct {
 pub const Config = struct {
     port: u16 = default_port,
     strict_port: bool = false,
+    /// The IANA time zone the pages show times in, such as Asia/Tokyo; empty is the browser's.
+    time_zone: []const u8 = "",
     projects: []const Project = &.{},
 
     /// The project whose URL form is `url_name`, ignoring case.
@@ -220,8 +223,19 @@ pub fn parse(arena: Allocator, text: []const u8) !Config {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidConfig,
     };
-    if (config.port == 0) return error.InvalidConfig;
+    if (config.port == 0 or !isTimeZoneName(config.time_zone)) return error.InvalidConfig;
     return config;
+}
+
+/// Whether `name` can be an IANA time zone name, such as Asia/Tokyo or Etc/GMT+9, or is empty.
+/// The browser checks that the zone exists.
+pub fn isTimeZoneName(name: []const u8) bool {
+    if (name.len > max_name_length or std.mem.startsWith(u8, name, "/")) return false;
+    if (std.mem.indexOf(u8, name, "..") != null) return false;
+    for (name) |c| {
+        if (!std.ascii.isAlphanumeric(c) and std.mem.indexOfScalar(u8, "_+-/", c) == null) return false;
+    }
+    return true;
 }
 
 pub fn format(arena: Allocator, config: Config) ![]const u8 {
@@ -239,7 +253,7 @@ test "parse and format" {
     const arena = arena_state.allocator();
 
     const config = try parse(arena,
-        \\{"port": 4000, "strict_port": true, "theme": "dark",
+        \\{"port": 4000, "strict_port": true, "time_zone": "Asia/Tokyo", "theme": "dark",
         \\ "projects": [{"name": "sqbyte", "path": "/Users/me/work/my \"app\"", "color": "red"},
         \\              {"name": "b", "path": "/b", "visible": false}]}
     );
@@ -255,6 +269,7 @@ test "parse and format" {
         \\{
         \\  "port": 4000,
         \\  "strict_port": true,
+        \\  "time_zone": "Asia/Tokyo",
         \\  "projects": [
         \\    {"name":"sqbyte","path":"/Users/me/work/my \"app\"","visible":true},
         \\    {"name":"b","path":"/b","visible":false}
@@ -266,13 +281,15 @@ test "parse and format" {
 
     const empty = try parse(arena, "{}");
     try testing.expectEqual(default_port, empty.port);
-    try testing.expectEqualStrings("{\n  \"port\": 10641,\n  \"strict_port\": false,\n  \"projects\": []\n}\n", try format(arena, empty));
+    try testing.expectEqualStrings("{\n  \"port\": 10641,\n  \"strict_port\": false,\n  \"time_zone\": \"\",\n  \"projects\": []\n}\n", try format(arena, empty));
 
     for ([_][]const u8{
         "",
         "{\"port\": 70000}",
         "{\"port\": 0}",
         "{\"strict_port\": \"yes\"}",
+        "{\"time_zone\": \"../etc/passwd\"}",
+        "{\"time_zone\": \"Asia Tokyo\"}",
         "{\"projects\": [{\"name\": \"x\"}]}",
         "{\"projects\": {}}",
         "[]",

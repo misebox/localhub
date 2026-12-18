@@ -414,12 +414,16 @@ http 200 PATCH /api/projects/serve/registration '{"isVisible":true}'
 http 404 GET /api/projects/nope/items
 has "there is no project nope"
 http 200 GET /api/global-settings
-has '{"port":10641,"strictPort":false,"path":"'"$global"'"}'
+has '{"port":10641,"strictPort":false,"timeZone":"","path":"'"$global"'"}'
 http 200 PATCH /api/global-settings '{"strictPort":true}'
 has '"strictPort":true'
 contains "$global" '"strict_port": true'
 http 400 PATCH /api/global-settings '{"port":0}'
-http 200 PATCH /api/global-settings '{"strictPort":false}'
+http 200 PATCH /api/global-settings '{"timeZone":"Asia/Tokyo"}'
+has '"timeZone":"Asia/Tokyo"'
+contains "$global" '"time_zone": "Asia/Tokyo"'
+http 400 PATCH /api/global-settings '{"timeZone":"../etc/passwd"}'
+http 200 PATCH /api/global-settings '{"strictPort":false,"timeZone":""}'
 # A project whose folder is gone shows why; the others still work.
 mv "$work/my.app" "$work/my.app.moved"
 http 200 GET /api/projects

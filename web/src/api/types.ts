@@ -416,6 +416,8 @@ export interface Registration {
 export interface GlobalSettings {
   port: number;
   strictPort: boolean;
+  /** The IANA time zone the pages show times in; empty is the browser's. */
+  timeZone: string;
   /** Where the global config is. */
   path: string;
 }

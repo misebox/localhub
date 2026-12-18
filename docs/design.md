@@ -335,6 +335,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 {
   "port": 10641,
   "strict_port": false,
+  "time_zone": "Asia/Tokyo",
   "projects": [
     {"name":"sqbyte","path":"/Users/me/work/sqbyte","visible":true}
   ]
@@ -345,6 +346,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 |---|---|---|
 | `port` | `10641` | `lh serve` のポート |
 | `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
+| `time_zone` | 空 | 画面の時刻を表示するタイムゾーン（IANA の名前。例: `Asia/Tokyo`）。空ならブラウザのタイムゾーン。ブラウザが知らない名前も、ブラウザのタイムゾーンで表示する |
 | `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
 
 - `std.json` で読み書きする。外側は 2 文字の字下げで整形し、`projects` の要素は 1 つを 1 行に詰めて書く（要素の型の `jsonStringify`）。
@@ -388,7 +390,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 ### グローバル設定の画面
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
-- `port` と `strict_port` を変えられる。ポートの変更は、次に `lh serve` を起動したときに使う。
+- `port`、`strict_port`、`time_zone` を変えられる。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
 - 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
 
 ## 方針とメモリ
@@ -638,8 +640,8 @@ erDiagram
 |---|---|
 | `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null }] }`。最後に動きがあった順。`problem` は開けない理由 |
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
-| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "path": "…/config.json" }` |
-| `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true }`。変えるものだけを送る。応答は `GET` と同じ |
+| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "path": "…/config.json" }` |
+| `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "" }`。変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
 
 - グローバル設定のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。

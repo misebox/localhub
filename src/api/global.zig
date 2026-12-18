@@ -107,20 +107,27 @@ pub fn viewSettings(arena: Allocator, config: Config, dirs: Dirs) !Answer {
     return .{ .status = .ok, .body = try json.text(arena, .{
         .port = config.port,
         .strict_port = config.strict_port,
+        .time_zone = config.time_zone,
         .path = try dirs.configPath(arena),
     }) };
 }
 
-/// PATCH /api/global-settings {port?, strictPort?}
+/// PATCH /api/global-settings {port?, strictPort?, timeZone?}
 pub fn changeSettings(arena: Allocator, io: Io, dirs: Dirs, body: []const u8) !Answer {
-    const Body = struct { port: ?u16 = null, strictPort: ?bool = null };
+    const Body = struct { port: ?u16 = null, strictPort: ?bool = null, timeZone: ?[]const u8 = null };
     const change = parse(arena, Body, body) catch |err| return refuse(arena, err, "invalid body");
     if (change.port == 0) return router.refusal(arena, .bad_request, "invalid_request", "the port must be 1 to 65535");
+    if (change.timeZone) |zone| {
+        if (!global_config.isTimeZoneName(zone)) {
+            return router.refusal(arena, .bad_request, "invalid_request", "the time zone must be an IANA name such as Asia/Tokyo, or empty");
+        }
+    }
     const Change = struct {
         body: Body,
         pub fn apply(c: @This(), _: Allocator, config: *Config) !void {
             if (c.body.port) |port| config.port = port;
             if (c.body.strictPort) |strict| config.strict_port = strict;
+            if (c.body.timeZone) |zone| config.time_zone = zone;
         }
     };
     global_config.update(arena, io, dirs, Change{ .body = change }) catch |err| return refuse(arena, err, "");

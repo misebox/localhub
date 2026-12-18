@@ -67,6 +67,10 @@ test("the global settings change, within the ports", async () => {
   });
   expect(changed.body as GlobalSettings).toMatchObject({ port: 4000, strictPort: true });
   expect((await send(handle, "PATCH", "/api/global-settings", { port: 0 })).status).toBe(400);
+  const zoned = await send(handle, "PATCH", "/api/global-settings", { timeZone: "Asia/Tokyo" });
+  expect((zoned.body as GlobalSettings).timeZone).toBe("Asia/Tokyo");
+  const outside = { timeZone: "../etc/passwd" };
+  expect((await send(handle, "PATCH", "/api/global-settings", outside)).status).toBe(400);
   const before = (await send(handle, "GET", "/api/revision")).body.revision;
   await send(handle, "PATCH", "/api/global-settings", { strictPort: false });
   expect((await send(handle, "GET", "/api/revision")).body.revision).not.toBe(before);

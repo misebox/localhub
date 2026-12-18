@@ -3,10 +3,11 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, Errored, For, Loading, Show } from "solid-js";
 import { createRemote } from "./api/createRemote.ts";
 import { createRevision, RevisionContext } from "./api/revision.ts";
-import type { ProjectSummary, Repository } from "./api/types.ts";
+import type { GlobalSettings, ProjectSummary, Repository } from "./api/types.ts";
 import { PageError } from "./components/PageError.tsx";
 import { currentProject, followLocation, projectPath, to } from "./project.ts";
 import { Router } from "./router.ts";
+import { setTimeZone } from "./timeZone.ts";
 import { setRepositoryName } from "./title.ts";
 import { Alert } from "./ui";
 
@@ -55,6 +56,7 @@ function TopBar() {
         <Errored fallback={null}>
           <Loading>
             <ProjectMenu />
+            <TimeZoneSetting />
           </Loading>
         </Errored>
         <a class="gear" href="/settings" aria-label="Global Settings" title="Global Settings">
@@ -80,6 +82,13 @@ function TopBar() {
 }
 
 /** Goes to another project's overview. Hidden projects are left out, but for the current one. */
+/** Shows the times on every page in the global time zone. */
+function TimeZoneSetting() {
+  const settings = createRemote<GlobalSettings>(() => "/api/global-settings");
+  createEffect(() => settings().timeZone, setTimeZone);
+  return null;
+}
+
 function ProjectMenu() {
   const list = createRemote<{ projects: ProjectSummary[] }>(() => "/api/projects");
   const navigate = useNavigate();

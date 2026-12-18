@@ -1,8 +1,26 @@
-/** A UTC timestamp as local "YYYY-MM-DD HH:MM". */
-export function formatMinute(timestamp: string): string {
-  const date = new Date(timestamp);
-  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(pad).join("-");
-  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** A UTC timestamp as "YYYY-MM-DD HH:MM" in `timeZone`, or in the browser's without one. */
+export function formatMinute(timestamp: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(timestamp));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
+}
+
+/** Whether the browser knows `name` as a time zone. */
+export function isTimeZone(name: string): boolean {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone !== "";
+  } catch {
+    return false;
+  }
 }
 
 const MINUTES_IN: readonly [unit: string, minutes: number][] = [
@@ -29,8 +47,4 @@ export function formatSize(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
   if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
-function pad(value: number): string {
-  return String(value).padStart(2, "0");
 }

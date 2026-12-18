@@ -31,7 +31,7 @@ export function createMockServer(): Handle {
       handle: createMockApi({ name: "my.app" }),
     },
   ];
-  const settings = { port: 10641, strictPort: false };
+  const settings = { port: 10641, strictPort: false, timeZone: "" };
   let revision = 1;
 
   const find = (urlName: string): ProjectRecord => {
@@ -113,6 +113,16 @@ export function createMockServer(): Handle {
       settings.port = body.port;
     }
     if (body.strictPort !== undefined) settings.strictPort = body.strictPort;
+    if (body.timeZone !== undefined) {
+      if (!/^(?!\/)(?!.*\.\.)[A-Za-z0-9_+\-/]{0,64}$/.test(body.timeZone)) {
+        throw new RequestError(
+          400,
+          "invalid_request",
+          "the time zone must be an IANA name such as Asia/Tokyo, or empty",
+        );
+      }
+      settings.timeZone = body.timeZone;
+    }
     revision++;
     return viewSettings();
   }
