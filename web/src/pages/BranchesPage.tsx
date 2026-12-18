@@ -95,7 +95,7 @@ export function BranchesPage() {
         }}
         onClose={() => setDeleting(null)}
       >
-        <p>Its worktree under .lh-worktrees/ goes too, if lh made it.</p>
+        <p>Its worktree under .localhub/worktrees/ goes too, if lh made it.</p>
       </ConfirmDialog>
     </>
   );

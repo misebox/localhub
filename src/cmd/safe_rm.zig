@@ -1,6 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
+const paths = @import("../lib/paths.zig");
 
 /// Top-level names under the project that are never deleted.
 const protected_names = [_][]const u8{ ".git", ".localhub" };
@@ -13,7 +14,8 @@ pub const usage =
     \\    symlinked parents; the resolved path is printed when deleted
     \\  - A symlink is removed itself; its target is never touched
     \\  - The current directory, its parents, and any .git or .localhub
-    \\    (or anything inside them) are never deleted
+    \\    (or anything inside them) are never deleted, except the files inside
+    \\    a worktree in .localhub/worktrees/
     \\
 ;
 
@@ -114,15 +116,30 @@ fn isUnderDir(path: []const u8, dir: []const u8) bool {
 }
 
 /// Whether path is a .git or .localhub directory, or inside one, at any depth
-/// (also submodules, and projects reached through ../).
+/// (also submodules, and projects reached through ../). Files inside a worktree
+/// in .localhub/worktrees/ are not, unless they are in its own .git.
 fn isProtected(path: []const u8) bool {
     var it = std.mem.splitScalar(u8, path, '/');
     while (it.next()) |component| {
+        if (std.mem.eql(u8, component, paths.localhub_dir) and isInWorktree(it)) {
+            _ = it.next();
+            _ = it.next();
+            continue;
+        }
         for (protected_names) |name| {
             if (std.mem.eql(u8, component, name)) return true;
         }
     }
     return false;
+}
+
+/// Whether the rest of a path after .localhub is worktrees/<name>/<something>.
+fn isInWorktree(rest: std.mem.SplitIterator(u8, .scalar)) bool {
+    var it = rest;
+    const dir = it.next() orelse return false;
+    const name = it.next() orelse return false;
+    const inside = it.next() orelse return false;
+    return std.mem.eql(u8, dir, std.fs.path.basename(paths.worktrees_dir)) and name.len > 0 and inside.len > 0;
 }
 
 fn printErr(io: Io, comptime fmt: []const u8, args: anytype) void {
@@ -142,4 +159,10 @@ test isProtected {
     try std.testing.expect(isProtected("/p/src/.git"));
     try std.testing.expect(!isProtected("/p/.gitignore"));
     try std.testing.expect(!isProtected("/p/my.git/x"));
+    try std.testing.expect(!isProtected("/p/.localhub/worktrees/w/build"));
+    try std.testing.expect(isProtected("/p/.localhub/worktrees/w"));
+    try std.testing.expect(isProtected("/p/.localhub/worktrees"));
+    try std.testing.expect(isProtected("/p/.localhub/worktrees/w/.git"));
+    try std.testing.expect(isProtected("/p/.localhub/worktrees/w/sub/.localhub/x"));
+    try std.testing.expect(isProtected("/p/.localhub/files/w/x"));
 }

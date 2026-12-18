@@ -29,7 +29,7 @@ pub const usage =
     \\  cancel <run>   Stop a run, and the commands after it in its trigger
     \\
     \\Add commands with `lh command add`. Runs that the pages or the triggers start
-    \\run in a worktree of lh under .lh-worktrees/, on the newest commit.
+    \\run in a worktree of lh under .localhub/worktrees/, on the newest commit.
     \\
 ;
 

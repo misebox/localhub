@@ -4,14 +4,12 @@ const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
 const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
-const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const lists = @import("../api/lists.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
 const refs = @import("../lib/refs.zig");
-const update_cmd = @import("update.zig");
 const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
@@ -52,7 +50,7 @@ pub const usage =
     \\                       switch to the newest one; --branch makes another.
     \\                       Stops if tracked files have uncommitted changes or a
     \\                       dependency is open. --worktree: put the branch in a
-    \\                       worktree under .lh-worktrees/ and print its path
+    \\                       worktree under .localhub/worktrees/ and print its path
     \\  link <id> <branch> [--base <branch>]
     \\                       Make an existing branch a branch of the issue
     \\  block <id> <reason>  Set an issue aside
@@ -442,13 +440,13 @@ fn gitOrFail(app: *App, args: []const []const u8) !void {
     if (!result.success()) app.fail("git {s} failed: {s}", .{ args[0], std.mem.trim(u8, result.stderr, " \r\n") });
 }
 
-/// Puts the branch in a worktree under .lh-worktrees/, or finds the one it is in,
-/// and prints its path.
+/// Puts the branch in a worktree under .localhub/worktrees/, or finds the one it
+/// is in, and prints its path.
 fn addWorktree(app: *App, branch: []const u8, base: []const u8, exists: bool) !void {
     if (try git.worktreeOf(app.arena, app.io, branch)) |existing| {
         return app.print("{s} is checked out in {s}\ncd {s}\n", .{ branch, existing, existing });
     }
-    // feature/issue-1-add-login -> .lh-worktrees/issue-1-add-login
+    // feature/issue-1-add-login -> .localhub/worktrees/issue-1-add-login
     const short = if (std.mem.startsWith(u8, branch, "feature/")) branch["feature/".len..] else branch;
     const name = try app.arena.dupe(u8, short);
     std.mem.replaceScalar(u8, name, '/', '-');
@@ -456,9 +454,6 @@ fn addWorktree(app: *App, branch: []const u8, base: []const u8, exists: bool) !v
     const path = try std.fs.path.join(app.arena, &.{ root, paths.worktrees_dir, name });
     if (files.exists(app.io, path)) app.fail("{s} already exists but is not a worktree of {s}", .{ path, branch });
 
-    // Keeps the worktrees out of `git status` and commits.
-    const exclude: Exclude = try .read(app.arena, app.io);
-    try exclude.addMissing(app.arena, app.io, &.{update_cmd.worktrees_pattern});
     if (exists) {
         try gitOrFail(app, &.{ "worktree", "add", path, branch });
         try app.print("Checked out {s} in {s}\ncd {s}\n", .{ branch, path, path });

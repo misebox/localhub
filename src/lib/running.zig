@@ -24,7 +24,7 @@ const kept_logs = 20;
 const kept_lines = 1000;
 /// The most of a log that is read to find its last lines.
 const max_tail = 4 << 20;
-/// Worktrees of lh for runs: `.lh-worktrees/run-1`, ...
+/// Worktrees of lh for runs: `.localhub/worktrees/run-1`, ...
 const worktree_prefix = "run-";
 
 // ---- Registering ----

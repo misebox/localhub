@@ -20,7 +20,7 @@
 - 編集: `lh edit <id> --title "..." --body "..."`（自分が書いたものだけ）/ 編集前の文章: `lh history <id>`
 - 依存の変更: `lh issue depends <id> 3,5`
 - 関連 issue（依存はしない）: `lh issue relate <id> <id>...` / 解除は `lh issue unrelate <id> <id>...`
-- 着手: `lh issue start <id>`（ブランチを作って切り替える。依存先が閉じていないと止まる。`--worktree` で `.lh-worktrees/` に worktree を作る。2 つ目のブランチは `--branch <名前>`）
+- 着手: `lh issue start <id>`（ブランチを作って切り替える。依存先が閉じていないと止まる。`--worktree` で `.localhub/worktrees/` に worktree を作る。2 つ目のブランチは `--branch <名前>`）
 - 既存ブランチを紐づける: `lh issue link <id> <branch>`
 - ブロック: `lh issue block <id> "理由"` / 解除: `lh issue unblock <id>`
 - コメント: `lh comment <id> "本文"` / 返信: `lh reply <id>.<n> "本文"` / リアクション: `lh react <id>.<n> ok`

@@ -39,6 +39,9 @@ pub fn run(gpa: Allocator, io: Io, environ: *const std.process.Environ.Map, args
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    if (purge and try hasWorktrees(io)) {
+        cli.fail(io, "{s}/ has worktrees: remove them with `git worktree remove` first", .{paths.worktrees_dir});
+    }
     if (dry_run) try cli.write(io, "Dry run: nothing is changed.\n");
 
     // Slash commands and hook scripts
@@ -90,9 +93,7 @@ pub fn run(gpa: Allocator, io: Io, environ: *const std.process.Environ.Map, args
             (std.mem.eql(u8, pattern, "/" ++ lh ++ "/") and !purge) or
             (std.mem.eql(u8, pattern, "/" ++ update.claude_md_path) and !claude_md_gone) or
             (std.mem.eql(u8, pattern, "/" ++ update.settings_path) and !settings_gone) or
-            (std.mem.eql(u8, pattern, "/" ++ update.commands_dir ++ "/lh-*.md") and kept_command) or
-            // Worktrees are never removed by lh; keep them out of git while they exist.
-            (std.mem.eql(u8, pattern, update.worktrees_pattern) and files.exists(io, paths.worktrees_dir));
+            (std.mem.eql(u8, pattern, "/" ++ update.commands_dir ++ "/lh-*.md") and kept_command);
         if (!still_needed) try removable.append(arena, pattern);
     }
     const exclude = try Exclude.read(arena, io);
@@ -137,6 +138,16 @@ fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {
     } else {
         try cli.print(io, "  {s: <10} {s} ({s})\n", .{ @tagName(action), path, note });
     }
+}
+
+fn hasWorktrees(io: Io) !bool {
+    var dir = Io.Dir.cwd().openDir(io, paths.worktrees_dir, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    defer dir.close(io);
+    var it = dir.iterate();
+    return try it.next(io) != null;
 }
 
 fn deleteEmptyDir(io: Io, path: []const u8) void {

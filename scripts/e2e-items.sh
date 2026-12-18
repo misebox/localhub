@@ -277,11 +277,16 @@ lacks "An idea"
 
 # Conflicts stop a merge; update leaves them in the files of the branch's worktree.
 ok "$lh" issue start 3 --worktree
-has "/.lh-worktrees/issue-3-first-one"
+has "/.localhub/worktrees/issue-3-first-one"
 [ "$(git branch --show-current)" = "main" ] || fail "--worktree switched the main checkout"
-grep -qxF "/.lh-worktrees/" .git/info/exclude || fail ".lh-worktrees is not excluded"
+clean
 echo ours >a.txt && git commit -qam "Change a on main"
-cd .lh-worktrees/issue-3-first-one || exit 1
+cd .localhub/worktrees/issue-3-first-one || exit 1
+# Files in a worktree of lh may be deleted; its .git may not.
+mkdir -p build && ok "$lh" safe-rm build
+absent build
+ng "$lh" safe-rm .git
+exists .git
 echo theirs >a.txt && git commit -qam "Change a"
 ok "$lh" pr create
 has "Created proposal #7: 一つ目"
@@ -294,14 +299,14 @@ ng "$lh" pr merge 7
 has "run \`lh pr update 7\`"
 ok "$lh" pr update 7
 has "a.txt"
-cd .lh-worktrees/issue-3-first-one || exit 1
+cd .localhub/worktrees/issue-3-first-one || exit 1
 echo both >a.txt && git add a.txt && git commit -qm "Merge main"
 ok "$lh" pr approve 7
 # The worktree that lh made goes with the branch, also when lh runs in it.
 ok "$lh" pr merge 7 --squash --keep-open
 has "Deleted the branch"
 cd "$p1" || exit 1
-absent .lh-worktrees/issue-3-first-one
+absent .localhub/worktrees/issue-3-first-one
 [ "$(cat a.txt)" = both ] || fail "main does not have the merged file"
 [ "$(git rev-list --parents -1 HEAD | wc -w | tr -d ' ')" = 2 ] || fail "a squash has one parent"
 ok "$lh" show 3

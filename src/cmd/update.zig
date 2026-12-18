@@ -65,11 +65,7 @@ pub const excluded_patterns = [_][]const u8{
     "/" ++ settings_path ++ new_suffix,
     "/" ++ commands_dir ++ "/lh-*.md",
     "/" ++ commands_dir ++ "/lh-*.md" ++ new_suffix,
-    worktrees_pattern,
 };
-
-/// Worktrees made by `lh issue start --worktree`.
-pub const worktrees_pattern = "/" ++ paths.worktrees_dir ++ "/";
 
 /// Hook commands that only older versions registered.
 pub const legacy_hook_commands = [_][]const u8{
