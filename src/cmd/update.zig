@@ -557,13 +557,6 @@ pub fn reportLegacy(allocator: std.mem.Allocator, io: Io) !void {
         }
     }
 
-    if (try files.readOptional(io, allocator, ".gitignore", 1 << 20)) |content| {
-        defer allocator.free(content);
-        if (std.mem.find(u8, content, paths.localhub_dir ++ "/") != null) {
-            try found.appendSlice(allocator, "    .gitignore (" ++ paths.localhub_dir ++ "/ entry)\n");
-        }
-    }
-
     if (found.items.len == 0) return;
     try cli.write(io, "\nLeft by an older version of lh and no longer used (safe to remove):\n");
     try cli.write(io, found.items);
