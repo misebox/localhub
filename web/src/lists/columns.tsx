@@ -115,7 +115,9 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
     key: "issueType",
     header: "Type",
     render: (_, issue) => (
-      <Show when={issue.issueType}>{(type) => <span class="tag">{type()}</span>}</Show>
+      <Show when={issue.issueType}>
+        {(type) => <span class={`type-badge type-${type()}`}>{type()}</span>}
+      </Show>
     ),
   },
   {

@@ -522,6 +522,40 @@ h1 .title-field {
   color: var(--muted);
   font-size: 12px;
 }
+/* One hue per issue type, so that the types tell apart at a glance. */
+.type-badge {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--badge) 40%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--badge) 12%, transparent);
+  color: var(--badge);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.type-bug {
+  --badge: light-dark(#c4302b, #ff8a80);
+}
+.type-feature {
+  --badge: light-dark(#1a7f37, #56d364);
+}
+.type-refactor {
+  --badge: light-dark(#7a3fc4, #c39bff);
+}
+.type-docs {
+  --badge: light-dark(#1f62c9, #79b8ff);
+}
+.type-design {
+  --badge: light-dark(#b0307a, #f78fc6);
+}
+.type-test {
+  --badge: light-dark(#0f7c86, #4fd1dc);
+}
+.type-chore {
+  --badge: light-dark(#5f6573, #a7adbb);
+}
+.type-research {
+  --badge: light-dark(#8f5b00, #f2c14e);
+}
 .error-text {
   margin: 8px 0;
   color: var(--danger);
