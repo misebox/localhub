@@ -8,6 +8,7 @@ import type {
   IssueType,
   ItemEvent,
   ItemKind,
+  Label,
   Mergeability,
   Pattern,
   ProposalState,
@@ -51,6 +52,8 @@ export interface ItemRecord {
   updatedAt: string;
   blockedReason: string | null;
   issueType: IssueType | null;
+  /** Shared with the other issues that have them. */
+  labels: Label[];
   branches: string[];
   dependsOn: number[];
   /** Either side may have the link. */
@@ -98,6 +101,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   updatedAt: minutesAfterStart(id * 600 + 90),
   blockedReason: null,
   issueType: null,
+  labels: [],
   branches: [],
   dependsOn: [],
   related: [],
@@ -231,10 +235,13 @@ const attachment = (id: number, name: string, mediaType: string, text: string) =
 
 /** A new copy each time, so that tests do not share changes. */
 export function createItems(): ItemRecord[] {
+  const login: Label = { name: "ログイン", color: "red" };
+  const ui: Label = { name: "UI", color: "orange" };
   return [
     ...finishedItems(),
     issue(111, "Add a login page", {
       issueType: "feature",
+      labels: [login, ui],
       reactions: [
         { comment: null, kind: "ok", author: AGENT },
         { comment: 1, kind: "explain", author: AGENT },
@@ -284,6 +291,7 @@ export function createItems(): ItemRecord[] {
     }),
     issue(112, "ログイン画面の入力チェックを直す", {
       issueType: "bug",
+      labels: [login],
       body: "空のメールアドレスで送信できてしまう。",
       dependsOn: [111],
       events: [

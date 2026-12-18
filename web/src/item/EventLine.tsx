@@ -25,6 +25,8 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   ask_cancelled: "cancelled the request",
   seen: "saw the request",
   typed: "set the type to",
+  labeled: "added the label",
+  unlabeled: "took off the label",
 };
 
 export function EventLine(props: { event: ItemEvent }) {
@@ -57,6 +59,13 @@ function Detail(props: { event: ItemEvent }) {
       <Show when={props.event.kind === "blocked"}>{props.event.detail}</Show>
       <Show when={props.event.kind === "typed" && props.event.detail}>
         {(type) => <span class="tag">{type()}</span>}
+      </Show>
+      <Show
+        when={
+          (props.event.kind === "labeled" || props.event.kind === "unlabeled") && props.event.detail
+        }
+      >
+        {(name) => <span class="tag">{name()}</span>}
       </Show>
       <Show when={props.event.kind === "asked" && props.event.detail}>
         {(note) => <span class="agent-request-note">{note()}</span>}

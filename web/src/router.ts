@@ -14,6 +14,7 @@ import {
   ProposalCommitsPage,
   ProposalFilesPage,
 } from "./pages/ItemPage.tsx";
+import { LabelsPage } from "./pages/LabelsPage.tsx";
 import { MemoryPage } from "./pages/MemoryPage.tsx";
 import { NewIssuePage } from "./pages/NewIssuePage.tsx";
 import { NewProposalPage } from "./pages/NewProposalPage.tsx";
@@ -38,6 +39,7 @@ export const Router = createRouter({
     { path: "/project/commands/:name", component: CommandPage },
     { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
     { path: "/project/triggers", component: TriggersPage },
+    { path: "/project/labels", component: LabelsPage },
     { path: "/branches", component: BranchesPage },
     { path: "/commits/*ref", component: BranchCommitsPage },
     { path: "/commit/:hash", component: CommitPage },

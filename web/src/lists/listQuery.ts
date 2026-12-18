@@ -10,6 +10,8 @@ export interface ListQuery {
   verdict: string;
   /** An issue type or "none"; empty for all. */
   type: string;
+  /** Only issues that have all of these. */
+  labels: readonly string[];
   sort: string;
   dir: SortDirection;
   page: number;
@@ -62,6 +64,7 @@ const DEFAULT_QUERY: ListQuery = {
   q: "",
   verdict: "",
   type: "",
+  labels: [],
   sort: "id",
   dir: "desc",
   page: 1,
@@ -77,6 +80,7 @@ export function parseListQuery(kind: ItemKind, search: string): ListQuery {
     q: params.get("q") ?? "",
     verdict: oneOf(params.get("verdict"), verdicts, ""),
     type: oneOf(params.get("type"), types, ""),
+    labels: kind === "issue" ? params.getAll("label").filter((name) => name.trim() !== "") : [],
     sort,
     dir: parseDirection(params.get("dir")) ?? sorts[sort] ?? DEFAULT_QUERY.dir,
     page: parsePage(params.get("page")),
@@ -92,6 +96,7 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
   if (full.q) params.set("q", full.q);
   if (full.verdict) params.set("verdict", full.verdict);
   if (full.type) params.set("type", full.type);
+  for (const label of full.labels) params.append("label", label);
   if (full.sort !== DEFAULT_QUERY.sort || full.dir !== DEFAULT_QUERY.dir) {
     params.set("sort", full.sort);
     params.set("dir", full.dir);
@@ -102,8 +107,9 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
 }
 
 export function listApiPath(kind: ItemKind, query: Partial<ListQuery>): string {
-  const { state, q, verdict, type, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
+  const { state, q, verdict, type, labels, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
   const params = new URLSearchParams({ kind, state, q, verdict, type, sort, dir });
+  for (const label of labels) params.append("label", label);
   if (view === "tree") params.set("perPage", "all");
   else params.set("page", String(page));
   return `/api/items?${params}`;

@@ -67,6 +67,39 @@ test("an issue type is set, filtered by and cleared", async () => {
   expect((await send(handle, "PUT", "items/118/type", { issueType: "bug" })).status).toBe(400);
 });
 
+test("labels are made on first use, filtered by together and taken off when deleted", async () => {
+  const handle = createMockApi();
+  const ids = async (query: string) =>
+    (
+      (await send(handle, "GET", `items?kind=issue&state=all&${query}`))
+        .body as ItemList<IssueSummary>
+    ).items.map((item) => item.id);
+  expect(await ids("label=%E3%83%AD%E3%82%B0%E3%82%A4%E3%83%B3")).toEqual([112, 111]);
+  expect(await ids("label=ui&label=%E3%83%AD%E3%82%B0%E3%82%A4%E3%83%B3")).toEqual([111]);
+
+  const labeled = await send(handle, "PUT", "items/117/labels", { labels: [" ui ", "docs"] });
+  expect((labeled.body as Issue).labels).toEqual([
+    { name: "docs", color: "amber" },
+    { name: "UI", color: "orange" },
+  ]);
+  expect((await send(handle, "PUT", "items/117/labels", { labels: ["x".repeat(17)] })).status).toBe(
+    400,
+  );
+  expect((await send(handle, "PUT", "items/118/labels", { labels: ["ui"] })).status).toBe(400);
+
+  const renamed = await send(handle, "PATCH", "labels?name=docs", { name: "Docs", color: "teal" });
+  expect(renamed.body.labels).toContainEqual({ name: "Docs", color: "teal", issueCount: 1 });
+  expect((await send(handle, "PATCH", "labels?name=Docs", { name: "UI" })).status).toBe(400);
+  await send(handle, "DELETE", "labels?name=ui");
+  expect(await ids("label=ui")).toEqual([]);
+  const issue = (await send(handle, "GET", "items/117")).body as Issue;
+  expect(issue.labels).toEqual([{ name: "Docs", color: "teal" }]);
+  expect(issue.events.filter((event) => event.kind === "labeled").map((e) => e.detail)).toEqual([
+    "UI",
+    "docs",
+  ]);
+});
+
 test("the second page starts after the first", async () => {
   const first = await listProposals("state=all&perPage=10");
   const second = await listProposals("state=all&perPage=10&page=2");

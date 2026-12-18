@@ -34,6 +34,7 @@ import {
   type ItemRecord,
   type RevisionRecord,
 } from "./data.ts";
+import { cleanName, Labels, sameName } from "./labels.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
@@ -55,6 +56,7 @@ export function createMockApi(
   let policy = "- Write the tests with the change\n- Keep the dependencies few\n";
   const items = createItems();
   const repository = new Repository(items);
+  const labels = new Labels(items);
   checkConflicts();
   const commands = new Commands(options.clock ?? Date.now);
   seedCommands();
@@ -142,7 +144,41 @@ export function createMockApi(
       dependsOn: readIssueIds(body.dependsOn),
       related: readIssueIds(body.related),
     };
-    return add(newRecord(nextId(), "issue", requireText(body, "title"), draft));
+    const item = newRecord(nextId(), "issue", requireText(body, "title"), draft);
+    addLabels(item, readNames(body.labels));
+    return add(item);
+  }
+
+  /** Adds those it does not have, with an event for each. */
+  function addLabels(item: ItemRecord, names: readonly string[]): void {
+    for (const name of names) {
+      const label = labels.findOrCreate(name);
+      if (item.labels.includes(label)) continue;
+      item.labels.push(label);
+      item.events.push(newEvent("labeled", now(), { detail: label.name }));
+    }
+  }
+
+  function setLabels(item: ItemRecord, body: Body): Response {
+    checkNotDeleted(item);
+    if (item.kind !== "issue") {
+      throw new RequestError(400, "invalid_request", `#${item.id} is not an issue`);
+    }
+    const names = readNames(body.labels);
+    const kept = item.labels.filter((label) => names.some((name) => sameName(name, label.name)));
+    for (const label of item.labels.filter((one) => !kept.includes(one))) {
+      item.events.push(newEvent("unlabeled", now(), { detail: label.name }));
+    }
+    item.labels = kept;
+    addLabels(item, names);
+    return saved(item);
+  }
+
+  function changeLabels(method: string, url: URL, body: Body): Response {
+    const name = url.searchParams.get("name") ?? "";
+    if (method === "DELETE") labels.delete(name);
+    else labels.change(name, body);
+    return changes(labels.list());
   }
 
   function createProposal(body: Body): Response {
@@ -807,6 +843,12 @@ export function createMockApi(
         return Response.json({ patterns: PATTERNS });
       case "POST issues":
         return createIssue((await request.json()) as Body);
+      case "GET labels":
+        return Response.json(labels.list());
+      case "PATCH labels":
+        return changeLabels("PATCH", url, (await request.json()) as Body);
+      case "DELETE labels":
+        return changeLabels("DELETE", url, {});
       case "GET revision":
         // A run that ends changes the data too.
         return Response.json({ revision: `${revision}.${commands.countEnded()}` });
@@ -862,6 +904,8 @@ export function createMockApi(
         return changeState(item, await readBody());
       case "PUT type":
         return setType(item, await readBody());
+      case "PUT labels":
+        return setLabels(item, await readBody());
       case "PUT dependencies :number":
       case "DELETE dependencies :number":
         return setLink(item, "dependsOn", Number(number), request.method === "PUT");
@@ -929,6 +973,15 @@ function readFields(body: Body): CommandFields {
   }
   if (typeof body.isShortcut === "boolean") fields.isShortcut = body.isShortcut;
   return fields;
+}
+
+/** Names of labels, checked before anything changes, as the server does in one transaction. */
+function readNames(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (Array.isArray(value) && value.every((name) => typeof name === "string")) {
+    return value.map(cleanName);
+  }
+  throw new RequestError(400, "invalid_request", "labels must be a list of names");
 }
 
 /** What new issues and proposals have in common. */

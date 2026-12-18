@@ -23,6 +23,7 @@ import {
   sortBy,
   type ListQuery,
 } from "./listQuery.ts";
+import { LabelFilter } from "./LabelFilter.tsx";
 import { ViewToggle } from "./ViewToggle.tsx";
 
 const VERDICT_OPTIONS = [
@@ -108,6 +109,9 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
                 options={TYPE_OPTIONS}
                 onChange={(type) => show({ type })}
               />
+            </Show>
+            <Show when={props.kind === "issue"}>
+              <LabelFilter chosen={query().labels} onChange={(labels) => show({ labels })} />
             </Show>
             <SearchField
               aria-label="Search titles"

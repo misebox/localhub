@@ -9,12 +9,24 @@ test("a URL without a query is the default list", () => {
     q: "",
     verdict: "",
     type: "",
+    labels: [],
     sort: "id",
     dir: "desc",
     page: 1,
     view: "list",
   });
   expect(listHref("issue", defaults)).toBe("/issues");
+});
+
+test("labels repeat in the URL and go to the API", () => {
+  const href = listHref("issue", { labels: ["UI", "設計 メモ"] });
+  expect(href).toBe("/issues?label=UI&label=%E8%A8%AD%E8%A8%88+%E3%83%A1%E3%83%A2");
+  expect(parseListQuery("issue", new URL(href, "http://x").search).labels).toEqual([
+    "UI",
+    "設計 メモ",
+  ]);
+  expect(parseListQuery("proposal", "?label=UI").labels).toEqual([]);
+  expect(listApiPath("issue", { labels: ["a", "b"] })).toContain("label=a&label=b");
 });
 
 test("only issues have a tree, which is one page", () => {
@@ -31,6 +43,7 @@ test("a query survives the URL", () => {
     q: "log in & out",
     verdict: "none",
     type: "",
+    labels: [],
     sort: "title",
     dir: "asc",
     page: 3,

@@ -522,8 +522,10 @@ h1 .title-field {
   color: var(--muted);
   font-size: 12px;
 }
-/* One hue per issue type, so that the types tell apart at a glance. */
-.type-badge {
+/* One hue per issue type, so that the types tell apart at a glance. Labels
+   look the same, in the color of each. */
+.type-badge,
+.label-chip {
   padding: 1px 7px;
   border: 1px solid color-mix(in srgb, var(--badge) 40%, transparent);
   border-radius: 6px;
@@ -555,6 +557,94 @@ h1 .title-field {
 }
 .type-research {
   --badge: light-dark(#8f5b00, #f2c14e);
+}
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  --badge: var(--muted);
+}
+a.label-chip {
+  text-decoration: none;
+}
+.label-chip button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.label-red {
+  --badge: light-dark(#c42b2b, #ff8a8a);
+}
+.label-orange {
+  --badge: light-dark(#c2500a, #ffa066);
+}
+.label-amber {
+  --badge: light-dark(#a15c00, #f5b74a);
+}
+.label-yellow {
+  --badge: light-dark(#806500, #f0d24a);
+}
+.label-lime {
+  --badge: light-dark(#4d7c0f, #b5e35a);
+}
+.label-green {
+  --badge: light-dark(#1a7f37, #5fd47a);
+}
+.label-emerald {
+  --badge: light-dark(#047857, #4fd8a8);
+}
+.label-teal {
+  --badge: light-dark(#0f766e, #4fd1c5);
+}
+.label-cyan {
+  --badge: light-dark(#0e7490, #5fd3ee);
+}
+.label-sky {
+  --badge: light-dark(#0369a1, #7cc8f8);
+}
+.label-blue {
+  --badge: light-dark(#1d4ed8, #8fb0ff);
+}
+.label-indigo {
+  --badge: light-dark(#4338ca, #a5a8ff);
+}
+.label-violet {
+  --badge: light-dark(#6d28d9, #c3a2ff);
+}
+.label-purple {
+  --badge: light-dark(#8e24aa, #e19aff);
+}
+.label-magenta {
+  --badge: light-dark(#b0208f, #ff8fe0);
+}
+.label-rose {
+  --badge: light-dark(#be123c, #ff8fa8);
+}
+.label-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.label-rows {
+  padding: 0;
+  list-style: none;
+}
+.label-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.label-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .error-text {
   margin: 8px 0;

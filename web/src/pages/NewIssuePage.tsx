@@ -1,10 +1,13 @@
 import { useNavigate } from "@solidjs/router";
-import { createSignal, Show } from "solid-js";
+import { createSignal, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
-import type { Issue, IssueType, ItemRef } from "../api/types.ts";
+import { createRemote } from "../api/createRemote.ts";
+import type { Issue, IssueType, ItemRef, LabelList } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
+import { sameName } from "../item/findLabels.ts";
 import { ISSUE_TYPE_HINTS, ISSUE_TYPE_OPTIONS, parseIssueType } from "../item/issueTypes.ts";
+import { LabelEditor } from "../item/LabelEditor.tsx";
 import { IssueLinks } from "../item/LinkedIssues.tsx";
 import { Section } from "../item/SideParts.tsx";
 import { SelectInput, TextArea, TextField } from "../ui";
@@ -16,12 +19,15 @@ export function NewIssuePage() {
   const [issueType, setIssueType] = createSignal<IssueType | null>(null);
   const [dependsOn, setDependsOn] = createSignal<readonly ItemRef[]>([]);
   const [related, setRelated] = createSignal<readonly ItemRef[]>([]);
+  const [labelNames, setLabelNames] = createSignal<readonly string[]>([]);
+  const labels = createRemote<LabelList>(() => "/api/labels");
 
   async function create(): Promise<void> {
     const { id } = await sendJson<Issue>("POST", "/api/issues", {
       title: title(),
       body: body(),
       issueType: issueType(),
+      labels: labelNames(),
       dependsOn: dependsOn().map((issue) => issue.id),
       related: related().map((issue) => issue.id),
     });
@@ -49,6 +55,17 @@ export function NewIssuePage() {
                 {(type) => <p class="muted">{ISSUE_TYPE_HINTS[type()]}</p>}
               </Show>
             </Section>
+            <Loading fallback={<p class="muted">Loading labels</p>}>
+              <LabelEditor
+                labels={labelNames().map(
+                  (name) => labels().labels.find((label) => sameName(label.name, name)) ?? { name },
+                )}
+                onAdd={(name) => setLabelNames([...labelNames(), name])}
+                onRemove={(name) =>
+                  setLabelNames(labelNames().filter((other) => !sameName(other, name)))
+                }
+              />
+            </Loading>
             <IssueLinks
               title="Depends on"
               issues={dependsOn()}

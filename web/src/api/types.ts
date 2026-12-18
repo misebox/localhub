@@ -30,11 +30,52 @@ export const ISSUE_TYPES = [
 ] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
 
+/** The colors a label can have, in the order new labels get them. */
+export const LABEL_COLORS = [
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "magenta",
+  "rose",
+] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+export interface Label {
+  name: string;
+  color: LabelColor;
+}
+
+export interface LabelEntry extends Label {
+  /** Issues with it that are not deleted. */
+  issueCount: number;
+}
+
+export interface LabelList {
+  labels: LabelEntry[];
+  colors: LabelColor[];
+  maxCount: number;
+  /** The most characters a name has. */
+  maxName: number;
+}
+
 export interface IssueSummary extends SummaryBase {
   kind: "issue";
   state: IssueState;
   /** Null until it is classified. */
   issueType: IssueType | null;
+  /** By name. */
+  labels: Label[];
   branches: string[];
   dependsOn: number[];
   /** Those of `dependsOn` that are not closed. */
@@ -123,7 +164,10 @@ export type ItemEventKind =
   | "asked"
   | "ask_cancelled"
   | "seen"
-  | "typed";
+  | "typed"
+  /** The detail is the name of the label. */
+  | "labeled"
+  | "unlabeled";
 
 export interface ItemEvent {
   id: number;
@@ -171,6 +215,8 @@ export interface Issue extends ItemBase {
   kind: "issue";
   state: IssueState;
   issueType: IssueType | null;
+  /** By name. */
+  labels: Label[];
   blockedReason: string | null;
   branches: { name: string; baseBranch: string }[];
   proposals: ItemRef[];

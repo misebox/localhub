@@ -10,6 +10,7 @@ import type {
   Reaction,
 } from "../src/api/types.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
+import { sortLabels } from "./labels.ts";
 import type { CommentRecord, ItemRecord } from "./data.ts";
 import { highlight } from "./highlight.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -36,6 +37,7 @@ export function viewSummary(
       kind: "issue",
       state: item.state as IssueState,
       issueType: item.issueType,
+      labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       branches: item.branches,
       dependsOn: item.dependsOn,
       waitsFor: item.dependsOn.filter((id) => all.find((i) => i.id === id)?.state !== "closed"),
@@ -90,6 +92,7 @@ export function viewItem(
       kind: "issue",
       state: item.state as IssueState,
       issueType: item.issueType,
+      labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       blockedReason: item.blockedReason,
       branches: item.branches.map((name) => ({ name, baseBranch: "main" })),
       proposals: refs((other) => other.issues.includes(item.id)),

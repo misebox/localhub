@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import type { IssueSummary, ProposalSummary } from "../api/types.ts";
 import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
+import { LabelChips } from "../components/LabelChip.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import type { Column } from "../ui";
 import type { IssueRow, TreePlace } from "./issueTree.ts";
@@ -119,6 +120,11 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
         {(type) => <span class={`type-badge type-${type()}`}>{type()}</span>}
       </Show>
     ),
+  },
+  {
+    key: "labels",
+    header: "Labels",
+    render: (_, issue) => <LabelChips labels={issue.labels} isLink />,
   },
   {
     key: "branches",
