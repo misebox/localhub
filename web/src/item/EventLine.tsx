@@ -24,6 +24,7 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   asked: "asked an agent to look at it",
   ask_cancelled: "cancelled the request",
   seen: "saw the request",
+  typed: "set the type to",
 };
 
 export function EventLine(props: { event: ItemEvent }) {
@@ -32,7 +33,11 @@ export function EventLine(props: { event: ItemEvent }) {
       <AuthorName author={props.event.author} />{" "}
       <Show
         when={props.event.kind === "approved" || props.event.kind === "changes_requested"}
-        fallback={EVENT_TEXT[props.event.kind]}
+        fallback={
+          props.event.kind === "typed" && props.event.detail === null
+            ? "cleared the type"
+            : EVENT_TEXT[props.event.kind]
+        }
       >
         <StateLabel state={props.event.kind} />
       </Show>{" "}
@@ -50,6 +55,9 @@ function Detail(props: { event: ItemEvent }) {
       </Show>
       <Show when={props.event.comment}>{(comment) => <CommentLink comment={comment()} />}</Show>
       <Show when={props.event.kind === "blocked"}>{props.event.detail}</Show>
+      <Show when={props.event.kind === "typed" && props.event.detail}>
+        {(type) => <span class="tag">{type()}</span>}
+      </Show>
       <Show when={props.event.kind === "asked" && props.event.detail}>
         {(note) => <span class="agent-request-note">{note()}</span>}
       </Show>

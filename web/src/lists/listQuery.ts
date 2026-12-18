@@ -1,4 +1,4 @@
-import type { ItemKind } from "../api/types.ts";
+import { ISSUE_TYPES, type ItemKind } from "../api/types.ts";
 
 export type SortDirection = "asc" | "desc";
 /** `tree` is only for issues: by dependency, all on one page. */
@@ -8,6 +8,8 @@ export interface ListQuery {
   state: string;
   q: string;
   verdict: string;
+  /** An issue type or "none"; empty for all. */
+  type: string;
   sort: string;
   dir: SortDirection;
   page: number;
@@ -18,6 +20,7 @@ interface ListConfig {
   path: string;
   states: readonly string[];
   verdicts: readonly string[];
+  types: readonly string[];
   /** The direction a column sorts in when it is first chosen. */
   sorts: Readonly<Record<string, SortDirection>>;
 }
@@ -27,6 +30,7 @@ export const LISTS: Readonly<Record<ItemKind, ListConfig>> = {
     path: "/issues",
     states: ["open", "blocked", "closed", "all"],
     verdicts: [],
+    types: [...ISSUE_TYPES, "none"],
     sorts: {
       id: "desc",
       title: "asc",
@@ -41,6 +45,7 @@ export const LISTS: Readonly<Record<ItemKind, ListConfig>> = {
     path: "/proposals",
     states: ["open", "draft", "merged", "closed", "all"],
     verdicts: ["approved", "changes_requested", "none"],
+    types: [],
     sorts: {
       id: "desc",
       title: "asc",
@@ -56,6 +61,7 @@ const DEFAULT_QUERY: ListQuery = {
   state: "open",
   q: "",
   verdict: "",
+  type: "",
   sort: "id",
   dir: "desc",
   page: 1,
@@ -64,12 +70,13 @@ const DEFAULT_QUERY: ListQuery = {
 
 export function parseListQuery(kind: ItemKind, search: string): ListQuery {
   const params = new URLSearchParams(search);
-  const { states, verdicts, sorts } = LISTS[kind];
+  const { states, verdicts, types, sorts } = LISTS[kind];
   const sort = oneOf(params.get("sort"), Object.keys(sorts), DEFAULT_QUERY.sort);
   return {
     state: oneOf(params.get("state"), states, DEFAULT_QUERY.state),
     q: params.get("q") ?? "",
     verdict: oneOf(params.get("verdict"), verdicts, ""),
+    type: oneOf(params.get("type"), types, ""),
     sort,
     dir: parseDirection(params.get("dir")) ?? sorts[sort] ?? DEFAULT_QUERY.dir,
     page: parsePage(params.get("page")),
@@ -84,6 +91,7 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
   if (full.state !== DEFAULT_QUERY.state) params.set("state", full.state);
   if (full.q) params.set("q", full.q);
   if (full.verdict) params.set("verdict", full.verdict);
+  if (full.type) params.set("type", full.type);
   if (full.sort !== DEFAULT_QUERY.sort || full.dir !== DEFAULT_QUERY.dir) {
     params.set("sort", full.sort);
     params.set("dir", full.dir);
@@ -94,8 +102,8 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
 }
 
 export function listApiPath(kind: ItemKind, query: Partial<ListQuery>): string {
-  const { state, q, verdict, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
-  const params = new URLSearchParams({ kind, state, q, verdict, sort, dir });
+  const { state, q, verdict, type, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
+  const params = new URLSearchParams({ kind, state, q, verdict, type, sort, dir });
   if (view === "tree") params.set("perPage", "all");
   else params.set("page", String(page));
   return `/api/items?${params}`;

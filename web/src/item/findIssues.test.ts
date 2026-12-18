@@ -8,6 +8,7 @@ function issue(id: number, title: string): IssueSummary {
     kind: "issue",
     title,
     state: "open",
+    issueType: null,
     branches: [],
     dependsOn: [],
     waitsFor: [],

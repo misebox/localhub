@@ -8,6 +8,7 @@ test("a URL without a query is the default list", () => {
     state: "open",
     q: "",
     verdict: "",
+    type: "",
     sort: "id",
     dir: "desc",
     page: 1,
@@ -29,6 +30,7 @@ test("a query survives the URL", () => {
     state: "all",
     q: "log in & out",
     verdict: "none",
+    type: "",
     sort: "title",
     dir: "asc",
     page: 3,
@@ -38,8 +40,16 @@ test("a query survives the URL", () => {
   expect(parseListQuery("proposal", new URL(href, "http://x").search)).toEqual(query);
 });
 
+test("only issues have a type filter, which goes to the API", () => {
+  const href = listHref("issue", { type: "none" });
+  expect(href).toBe("/issues?type=none");
+  expect(parseListQuery("issue", "?type=bug").type).toBe("bug");
+  expect(parseListQuery("proposal", "?type=bug").type).toBe("");
+  expect(listApiPath("issue", { type: "bug" })).toContain("type=bug");
+});
+
 test("unknown values fall back to the defaults", () => {
-  const search = "?state=merged&verdict=approved&sort=verdict&dir=up&page=-2";
+  const search = "?state=merged&verdict=approved&type=task&sort=verdict&dir=up&page=-2";
   expect(parseListQuery("issue", search)).toEqual(defaults);
 });
 

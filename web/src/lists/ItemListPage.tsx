@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router";
 import { createMemo, createProjection, createSignal, isPending, Loading, Show } from "solid-js";
-import type { IssueSummary, ProposalSummary } from "../api/types.ts";
+import { ISSUE_TYPES, type IssueSummary, type ProposalSummary } from "../api/types.ts";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { formatCount } from "../format.ts";
 import {
@@ -30,6 +30,12 @@ const VERDICT_OPTIONS = [
   { value: "approved", label: "Approved" },
   { value: "changes_requested", label: "Changes requested" },
   { value: "none", label: "No verdict" },
+];
+
+const TYPE_OPTIONS = [
+  { value: "", label: "Any type" },
+  ...ISSUE_TYPES.map((type) => ({ value: type, label: type })),
+  { value: "none", label: "No type" },
 ];
 
 interface ItemListPageProps<T extends IssueSummary | ProposalSummary> {
@@ -93,6 +99,14 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
                 value={query().verdict}
                 options={VERDICT_OPTIONS}
                 onChange={(verdict) => show({ verdict })}
+              />
+            </Show>
+            <Show when={LISTS[props.kind].types.length > 0}>
+              <Select
+                aria-label="Type"
+                value={query().type}
+                options={TYPE_OPTIONS}
+                onChange={(type) => show({ type })}
               />
             </Show>
             <SearchField

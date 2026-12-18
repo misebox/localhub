@@ -5,6 +5,7 @@ import type {
   Comment,
   Commit,
   IssueState,
+  IssueType,
   ItemEvent,
   ItemKind,
   Mergeability,
@@ -49,6 +50,7 @@ export interface ItemRecord {
   createdAt: string;
   updatedAt: string;
   blockedReason: string | null;
+  issueType: IssueType | null;
   branches: string[];
   dependsOn: number[];
   /** Either side may have the link. */
@@ -95,6 +97,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   createdAt: minutesAfterStart(id * 600),
   updatedAt: minutesAfterStart(id * 600 + 90),
   blockedReason: null,
+  issueType: null,
   branches: [],
   dependsOn: [],
   related: [],
@@ -231,6 +234,7 @@ export function createItems(): ItemRecord[] {
   return [
     ...finishedItems(),
     issue(111, "Add a login page", {
+      issueType: "feature",
       reactions: [
         { comment: null, kind: "ok", author: AGENT },
         { comment: 1, kind: "explain", author: AGENT },
@@ -279,6 +283,7 @@ export function createItems(): ItemRecord[] {
       ],
     }),
     issue(112, "ログイン画面の入力チェックを直す", {
+      issueType: "bug",
       body: "空のメールアドレスで送信できてしまう。",
       dependsOn: [111],
       events: [
@@ -331,6 +336,7 @@ export function createItems(): ItemRecord[] {
       ],
     }),
     issue(115, "Wait for the new certificate", {
+      issueType: "chore",
       state: "blocked",
       blockedReason: "The certificate arrives on Monday",
       branches: ["feature/issue-115-certificate"],

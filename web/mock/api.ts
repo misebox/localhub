@@ -9,6 +9,7 @@ import type {
   EnvVar,
   FileContent,
   IssueState,
+  IssueType,
   ItemEvent,
   ItemRef,
   Policy,
@@ -17,6 +18,7 @@ import type {
   Tree,
   Trigger,
 } from "../src/api/types.ts";
+import { ISSUE_TYPES } from "../src/api/types.ts";
 import { Commands, MAX_COMMANDS } from "./commands.ts";
 import { RequestError } from "./errors.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
@@ -136,6 +138,7 @@ export function createMockApi(
   function createIssue(body: Body): Response {
     const draft = {
       ...readNew(body),
+      issueType: readIssueType(body.issueType),
       dependsOn: readIssueIds(body.dependsOn),
       related: readIssueIds(body.related),
     };
@@ -406,6 +409,18 @@ export function createMockApi(
     } else {
       throw invalidState(item, body.state);
     }
+    return saved(item);
+  }
+
+  function setType(item: ItemRecord, body: Body): Response {
+    checkNotDeleted(item);
+    if (item.kind !== "issue") {
+      throw new RequestError(400, "invalid_request", `#${item.id} is not an issue`);
+    }
+    const type = readIssueType(body.issueType);
+    if (type === item.issueType) return changed(item);
+    item.issueType = type;
+    item.events.push(newEvent("typed", now(), { detail: type }));
     return saved(item);
   }
 
@@ -845,6 +860,8 @@ export function createMockApi(
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
+      case "PUT type":
+        return setType(item, await readBody());
       case "PUT dependencies :number":
       case "DELETE dependencies :number":
         return setLink(item, "dependsOn", Number(number), request.method === "PUT");
@@ -915,6 +932,15 @@ function readFields(body: Body): CommandFields {
 }
 
 /** What new issues and proposals have in common. */
+/** Null or "" for none, as the real API. */
+function readIssueType(value: unknown): IssueType | null {
+  if (value === undefined || value === null || value === "") return null;
+  const type = ISSUE_TYPES.find((name) => name === value);
+  if (type) return type;
+  const message = `there is no issue type ${String(value)} (types: ${ISSUE_TYPES.join(", ")})`;
+  throw new RequestError(400, "invalid_request", message);
+}
+
 function readNew(body: Body) {
   const at = { createdAt: now(), updatedAt: now() };
   return { ...at, author: USER, body: typeof body.body === "string" ? body.body : "" };

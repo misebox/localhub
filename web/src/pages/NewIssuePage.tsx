@@ -1,16 +1,19 @@
 import { useNavigate } from "@solidjs/router";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
-import type { Issue, ItemRef } from "../api/types.ts";
+import type { Issue, IssueType, ItemRef } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
+import { ISSUE_TYPE_HINTS, ISSUE_TYPE_OPTIONS, parseIssueType } from "../item/issueTypes.ts";
 import { IssueLinks } from "../item/LinkedIssues.tsx";
-import { TextArea, TextField } from "../ui";
+import { Section } from "../item/SideParts.tsx";
+import { SelectInput, TextArea, TextField } from "../ui";
 
 export function NewIssuePage() {
   const navigate = useNavigate();
   const [title, setTitle] = createSignal("");
   const [body, setBody] = createSignal("");
+  const [issueType, setIssueType] = createSignal<IssueType | null>(null);
   const [dependsOn, setDependsOn] = createSignal<readonly ItemRef[]>([]);
   const [related, setRelated] = createSignal<readonly ItemRef[]>([]);
 
@@ -18,6 +21,7 @@ export function NewIssuePage() {
     const { id } = await sendJson<Issue>("POST", "/api/issues", {
       title: title(),
       body: body(),
+      issueType: issueType(),
       dependsOn: dependsOn().map((issue) => issue.id),
       related: related().map((issue) => issue.id),
     });
@@ -33,6 +37,18 @@ export function NewIssuePage() {
         onSubmit={create}
         side={
           <>
+            <Section title="Type" isShown>
+              <SelectInput
+                aria-label="Type"
+                size="sm"
+                value={issueType() ?? ""}
+                options={ISSUE_TYPE_OPTIONS}
+                onChange={(value) => setIssueType(parseIssueType(value))}
+              />
+              <Show when={issueType()}>
+                {(type) => <p class="muted">{ISSUE_TYPE_HINTS[type()]}</p>}
+              </Show>
+            </Section>
             <IssueLinks
               title="Depends on"
               issues={dependsOn()}

@@ -18,9 +18,23 @@ interface SummaryBase {
   updatedAt: string;
 }
 
+export const ISSUE_TYPES = [
+  "bug",
+  "feature",
+  "refactor",
+  "docs",
+  "design",
+  "test",
+  "chore",
+  "research",
+] as const;
+export type IssueType = (typeof ISSUE_TYPES)[number];
+
 export interface IssueSummary extends SummaryBase {
   kind: "issue";
   state: IssueState;
+  /** Null until it is classified. */
+  issueType: IssueType | null;
   branches: string[];
   dependsOn: number[];
   /** Those of `dependsOn` that are not closed. */
@@ -108,7 +122,8 @@ export type ItemEventKind =
   | "deleted"
   | "asked"
   | "ask_cancelled"
-  | "seen";
+  | "seen"
+  | "typed";
 
 export interface ItemEvent {
   id: number;
@@ -118,7 +133,8 @@ export interface ItemEvent {
   /** The newest commit of the proposal at that time. */
   commit: string | null;
   /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`,
-   * the state before for `closed`, the note for `asked`. */
+   * the state before for `closed`, the note for `asked`, the type for `typed`
+   * (null when it was cleared). */
   detail: string | null;
   author: Author;
   createdAt: string;
@@ -154,6 +170,7 @@ interface ItemBase {
 export interface Issue extends ItemBase {
   kind: "issue";
   state: IssueState;
+  issueType: IssueType | null;
   blockedReason: string | null;
   branches: { name: string; baseBranch: string }[];
   proposals: ItemRef[];

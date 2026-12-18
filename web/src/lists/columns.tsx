@@ -112,6 +112,13 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
   },
   { key: "state", header: "State", render: (_, issue) => <StateLabel state={issue.state} /> },
   {
+    key: "issueType",
+    header: "Type",
+    render: (_, issue) => (
+      <Show when={issue.issueType}>{(type) => <span class="tag">{type()}</span>}</Show>
+    ),
+  },
+  {
     key: "branches",
     header: "Branches",
     render: (_, issue) => (

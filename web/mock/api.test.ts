@@ -4,6 +4,7 @@ import type {
   BranchCommits,
   Conflicts,
   Issue,
+  IssueSummary,
   Item,
   ItemList,
   Policy,
@@ -41,6 +42,29 @@ test("proposals without a verdict go last in both directions", async () => {
     const { items } = await listProposals(`state=active&sort=verdict&dir=${dir}`);
     expect(items.slice(1).map((item) => item.id)).toEqual([118, 116, 113]);
   }
+});
+
+test("an issue type is set, filtered by and cleared", async () => {
+  const handle = createMockApi();
+  const list = async (type: string) =>
+    (
+      (await send(handle, "GET", `items?kind=issue&state=all&type=${type}`))
+        .body as ItemList<IssueSummary>
+    ).items;
+  expect((await list("bug")).map((item) => item.id)).toEqual([112]);
+  expect((await list("none")).every((item) => item.issueType === null)).toBe(true);
+
+  expect((await send(handle, "PUT", "items/117/type", { issueType: "task" })).status).toBe(400);
+  const typed = await send(handle, "PUT", "items/117/type", { issueType: "bug" });
+  expect((typed.body as Issue).issueType).toBe("bug");
+  expect((await list("bug")).map((item) => item.id)).toEqual([117, 112]);
+  const cleared = (await send(handle, "PUT", "items/117/type", { issueType: null })).body as Issue;
+  expect(cleared.issueType).toBe(null);
+  expect(cleared.events.filter((event) => event.kind === "typed").map((e) => e.detail)).toEqual([
+    "bug",
+    null,
+  ]);
+  expect((await send(handle, "PUT", "items/118/type", { issueType: "bug" })).status).toBe(400);
 });
 
 test("the second page starts after the first", async () => {

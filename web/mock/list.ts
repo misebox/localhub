@@ -15,7 +15,8 @@ export function listItems(items: readonly Summary[], params: URLSearchParams) {
     (item) =>
       item.kind === params.get("kind") &&
       item.title.toLowerCase().includes((params.get("q") ?? "").toLowerCase()) &&
-      hasVerdict(item, params.get("verdict") ?? ""),
+      hasVerdict(item, params.get("verdict") ?? "") &&
+      hasType(item, params.get("type") ?? ""),
   );
   const inState = matching.filter((item) => isInState(item, state));
   const sorted = sortItems(inState, params.get("sort") ?? "id", params.get("dir") === "asc");
@@ -31,6 +32,11 @@ export function listItems(items: readonly Summary[], params: URLSearchParams) {
 function hasVerdict(item: Summary, verdict: string): boolean {
   if (verdict === "" || item.kind === "issue") return true;
   return (item.verdict ?? "none") === verdict;
+}
+
+function hasType(item: Summary, type: string): boolean {
+  if (type === "" || item.kind === "proposal") return true;
+  return (item.issueType ?? "none") === type;
 }
 
 function isInState(item: Summary, state: string): boolean {
