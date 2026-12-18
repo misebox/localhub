@@ -54,11 +54,26 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 
 ## plan: write down the work as issues
 
-    lh issue create "Add login page" --body "Email and password form"
-    lh issue create "Add logout" --depends 1
+    lh issue create "Add login page" --body "Email and password form" --type feature
+    lh issue create "Add logout" --depends 1 --type feature
 
 - Creating an issue does not touch your branches.
 - Issues and proposals share their numbers: #1, #2, ...
+
+`--type` says what kind of work it is. Without it the issue has none.
+
+- bug: something does not work as it should. Finding its cause is a bug too.
+- feature: new or changed behavior, including making it faster.
+- refactor: a change of the code that keeps the behavior.
+- design: deciding how to do something.
+- docs: writing down what was decided.
+- test: adding or fixing tests.
+- chore: dependencies, CI, build scripts, the environment.
+- research: gathering information.
+
+`lh edit 2 --type bug` changes it later, and `--type ""` removes it. Anyone
+may change it. `lh issue list --type bug` lists one type; `--type ""`
+lists the issues without one.
 
 `--depends 1` means the issue waits for #1:
 
@@ -80,13 +95,14 @@ The branch name is made from the ASCII letters and digits of the title.
 To write issues in an editor, put each in a Markdown file:
 
     # Limit email topics
+    type: feature
     depends: 3, 5
     slug: email-topic-limit
 
     The body, as long as you like.
 
 - The first line `# Title` is the title.
-- `depends:` and `slug:` lines right after it are optional.
+- `type:`, `depends:` and `slug:` lines right after it are optional.
 - The rest is the body.
 
 Then create them:

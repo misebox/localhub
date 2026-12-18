@@ -55,7 +55,9 @@ A proposal asks to merge a branch, like a pull request on GitHub. Issues and pro
 
 `lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.lh-worktrees/` (excluded from git) instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
 
-Issues can be written as Markdown files: the first line `# Title` is the title, optional `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
+An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`""` for issues without one).
+
+Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
 
 ## Files lh writes
 
@@ -89,14 +91,14 @@ It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/
 lh init [name] [--dry-run]         Set up localhub in this repository
 lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
 lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
-lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>]   Create issue (no branch)
-lh issue create --file <path> [--depends <ids>] [--slug <slug>]           Create issue from "# Title" + body
+lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>]   Create issue (no branch)
+lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>]           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
 lh issue depends <id> <ids>        Replace its dependencies ("" for none)
 lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the links
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
-lh issue list [--all|--blocked] [--json|--web]   List issues ("waits for #N" while a dependency is open)
+lh issue list [--all|--blocked] [--type <type>] [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Set an issue aside, or open it again
 lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]
                                    Propose to merge the current branch (pr is short for proposal)
@@ -114,7 +116,7 @@ lh run <name>                      Run a command here; lh run list / show <run> 
 lh trigger check <name>... [--required]   Commands that run on new commits of proposals
 lh trigger after-merge <name>...   Commands that run after each merge
 lh show <id> [--json|--web]        Show an issue or a proposal with its comments, commits and events
-lh edit <id>[.<n>] [--title <t>] [--body <text>]   Change a text you wrote
+lh edit <id>[.<n>] [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type of an issue
 lh history <id>[.<n>]              Show the texts before each edit
 lh delete <id>[.<n>]               Delete an issue, a proposal or a comment you wrote
 lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]   Add a comment

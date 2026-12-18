@@ -9,6 +9,7 @@
 | issue | やること。0 個以上のブランチと proposal がつながる |
 | proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、判定、添付を持つ。`pr` とも書ける |
 | item | issue と proposal の総称 |
+| 種類 | issue の `issue_type`。下の 8 つのどれか、または未分類 |
 | コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
 | 判定 | proposal への `approve` または `request-changes` |
 | コマンド | 名前を付けて登録した 1 行のシェルコマンド |
@@ -22,6 +23,21 @@
 - コメントは item ごとに番号を持ち、`#13.2` と書く。返信も同じ並びの番号を使う。
 - 削除した番号は再利用しない。
 - 本文とコメントの中の `#13`、`#13.2`、`#13@src/a.zig:10` は画面でリンクになる。`issue#13` と `proposal#13` も同じ意味で使える。
+
+## issue の種類
+
+issue は作るときに種類を 1 つ選べる。選ばなければ未分類。あとから誰でも変えられ、変えるたびに `typed` のイベントを残す。
+
+| 種類 | 意味 |
+|---|---|
+| `bug` | 期待どおりに動かないものを直す。原因を探すことも含む |
+| `feature` | 動作を足す、変える。速くすることも含む |
+| `refactor` | 動作を変えずにコードを変える |
+| `docs` | 決まったことを文章にする |
+| `design` | どう作るかを決める |
+| `test` | テストを足す、直す |
+| `chore` | 依存関係、CI、ビルドスクリプト、環境 |
+| `research` | 情報を集める。bug の原因を探すのは `bug` |
 
 ## proposal
 
@@ -373,7 +389,7 @@ item の種類を問わない操作は、番号だけを受け取る。
 
 ```
 lh show 13 [--json] [--web]
-lh edit 13 [--title <t>] [--body <text>]
+lh edit 13 [--title <t>] [--body <text>] [--type <type>]
 lh comment 13 <text> [--at <path>[:<line>]] [--category <name>]
 lh reply 13.2 <text>
 lh edit 13.2 --body <text>
@@ -396,9 +412,9 @@ lh reopen 13
 種類が決まっている操作は、`lh issue` と `lh proposal`（短縮形 `lh pr`）に置く。
 
 ```
-lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>]
+lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>] [--type <type>]
 lh issue import [--dry-run] <file>...
-lh issue list [--all | --blocked] [--json] [--web]
+lh issue list [--all | --blocked] [--type <type>] [--json] [--web]
 lh issue start 3 [--branch <name>] [--from <branch>] [--worktree]
 lh issue link 3 <branch> [--base <branch>]
 lh issue depends 3 <ids>
@@ -558,14 +574,15 @@ erDiagram
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
 | `GET /api/revision` | DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
-| `POST /api/issues` | `{ "title": "…", "body": "…", "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
+| `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
-| `GET /api/items?kind=&state=&q=&verdict=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
+| `GET /api/items?kind=&state=&q=&verdict=&type=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `{ "state": "closed" }`。`blocked` には `reason` が要る |
+| `PUT /api/items/3/type` | `{ "issueType": "bug" }`。`null` で未分類に戻す。issue だけ |
 | `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す。`"commit": "d4e5f6…", "position": { "path": "login.ts", "line": 12 }` |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
@@ -626,13 +643,14 @@ erDiagram
 issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`dependsOn` は依存先、`waitsFor` はそのうち閉じていない issue。
 
 ```json
-{ "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
+{ "issueType": "bug", "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
 ```
 
 - `state` は状態の名前か、`active`（closed と merged 以外）か、`all`。
 - `perPage` は件数か `all`。省くと 50。
 - `q` はタイトルの一部。大文字と小文字を区別しない。
 - `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
+- `type` は issue の種類か、未分類の `none`。issue だけに使う。`issueType` は未分類なら `null`。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
 - `counts` は、`state` 以外の条件に合う item の状態ごとの件数。0 件の状態は省く。
 
@@ -706,12 +724,13 @@ proposal の応答:
 - `check` は最後の Proposal Check、`afterMerge` は最後の After Merge で、なければ `null`。この形をジョブと呼ぶ。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。`isCheckRequired` は、Proposal Check が必須でコマンドがあるとき `true`。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
-イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言。
+イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
 
 issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`check`、`isCheckRequired`、`afterMerge`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
 ```json
 {
+  "issueType": "bug",
   "blockedReason": null,
   "branches": [{ "name": "feature/issue-3-login", "baseBranch": "main" }],
   "proposals": [{ "id": 13, "title": "Add login page", "state": "open" }],

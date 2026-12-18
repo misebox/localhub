@@ -8,7 +8,15 @@
 - `git push` はユーザーの明示的な指示がある場合のみ
 
 ### 作業の流れ
-1. `lh issue create "タイトル" --body "説明"` で issue を作る（ブランチはまだ作らない）
+1. `lh issue create "タイトル" --body "説明" --type <種類>` で issue を作る（ブランチはまだ作らない）。種類は必ず付ける。
+   - `bug`: 期待どおりに動かないものを直す。原因を探すことも含む
+   - `feature`: 動作を足す、変える。速くすることも含む
+   - `refactor`: 動作を変えずにコードを変える
+   - `design`: どう作るかを決める
+   - `docs`: 決まったことを文章にする
+   - `test`: テストを足す、直す
+   - `chore`: 依存関係、CI、ビルドスクリプト、環境
+   - `research`: 情報を集める（bug の原因を探すのは `bug`）
 2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
 3. `lh pr create --body "説明"` で proposal を作る（issue とタイトルは、ブランチから決まる）
 4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
