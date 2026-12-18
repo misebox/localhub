@@ -273,7 +273,7 @@ pub fn main(init: std.process.Init) !void {
     paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
 
     switch (cmd) {
-        .init, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
+        .init, .serve, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
         // Hooks run in every project; outside a localhub project they do nothing.
         .track, .flush, .@"log-permission", .@"ask-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
         else => {

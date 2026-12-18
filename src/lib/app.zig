@@ -34,6 +34,8 @@ pub const App = struct {
     lock: ?lock_mod.Lock = null,
     /// The environment lh was started with, which commands run with.
     environ: ?*const std.process.Environ.Map = null,
+    /// Where the project's pages are in `lh serve`: "/projects/x". Links in its text go there.
+    base: []const u8 = "",
 
     /// `by` is who uses it, and when.
     pub fn open(gpa: Allocator, arena: Allocator, io: Io, by: db_mod.By) !App {

@@ -16,6 +16,8 @@ pub const Context = struct {
     at: ?[]const u8 = null,
     /// Null: references to the branch of an item, and to reviews, stay text.
     db: ?*db_mod.Db = null,
+    /// Put before paths on this site, which are from the project's pages: "/projects/x".
+    base: []const u8 = "",
 };
 
 pub fn render(arena: Allocator, text: []const u8, context: Context) ![]const u8 {
@@ -237,7 +239,7 @@ const Renderer = struct {
                 if (!std.mem.startsWith(u8, image.url, "/files/")) return 0;
                 try escape(r.w, plain);
                 try r.w.writeAll("<img src=\"");
-                try escape(r.w, image.url);
+                try r.writeUrl(image.url);
                 try r.w.writeAll("\" alt=\"");
                 try escape(r.w, image.text);
                 try r.w.writeAll("\">");
@@ -247,7 +249,7 @@ const Renderer = struct {
                 const link = parseLink(rest) orelse return 0;
                 try escape(r.w, plain);
                 try r.w.writeAll("<a href=\"");
-                try escape(r.w, link.url);
+                try r.writeUrl(link.url);
                 try r.w.writeAll("\">");
                 try escape(r.w, link.text);
                 try r.w.writeAll("</a>");
@@ -259,7 +261,7 @@ const Renderer = struct {
                 const href = try r.hrefOf(ref) orelse return 0;
                 try escape(r.w, plain);
                 try r.w.writeAll("<a href=\"");
-                try escape(r.w, href);
+                try r.writeUrl(href);
                 try r.w.writeAll("\">");
                 try escape(r.w, rest[0..ref.len]);
                 try r.w.writeAll("</a>");
@@ -267,6 +269,12 @@ const Renderer = struct {
             },
             else => return 0,
         }
+    }
+
+    /// A path on this site goes under the project's pages.
+    fn writeUrl(r: *Renderer, url: []const u8) Error!void {
+        if (url.len > 0 and url[0] == '/') try escape(r.w, r.context.base);
+        try escape(r.w, url);
     }
 
     fn hrefOf(r: *Renderer, ref: refs.Ref) Error!?[]const u8 {
@@ -379,4 +387,9 @@ test "text in a block" {
         .{ "@src/a b.ts:3 #3@main:x.ts:2-4", "<p><a href=\"/blob/feature/x/src/a\">@src/a</a> b.ts:3 <a href=\"/blob/main/x.ts#L2\">#3@main:x.ts:2-4</a></p>" },
     };
     for (cases) |case| try expectHtml(case[1], case[0], .{ .at = "feature/x" });
+    try expectHtml(
+        "<p><a href=\"/projects/x/3\">#3</a> <a href=\"/projects/x/4\">b</a> <img src=\"/projects/x/files/5/a.webp\" alt=\"c\"> <a href=\"https://example.com/\">d</a></p>",
+        "#3 [b](/4) ![c](/files/5/a.webp) [d](https://example.com/)",
+        .{ .base = "/projects/x" },
+    );
 }

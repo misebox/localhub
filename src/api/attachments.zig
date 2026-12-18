@@ -37,6 +37,6 @@ pub fn preview(context: Context, id: u32) ![]const u8 {
     const is_markdown = std.mem.eql(u8, attachment.media_type, "text/markdown");
     return json.text(app.arena, .{
         .source_html = try std.mem.join(app.arena, "\n", lines),
-        .body_html = if (is_markdown) try markdown.render(app.arena, text, .{ .at = null, .db = &app.db }) else null,
+        .body_html = if (is_markdown) try markdown.render(app.arena, text, .{ .db = &app.db, .base = app.base }) else null,
     });
 }

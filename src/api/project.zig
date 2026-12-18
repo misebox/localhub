@@ -164,7 +164,7 @@ pub fn viewPolicy(app: *App) ![]const u8 {
     const text = try policy.read(app.arena, app.io);
     return json.text(app.arena, .{
         .body = text,
-        .body_html = try markdown.render(app.arena, text, .{ .at = null, .db = &app.db }),
+        .body_html = try markdown.render(app.arena, text, .{ .db = &app.db, .base = app.base }),
         .revision = @as([]const u8, &policy.revisionOf(text)),
     });
 }

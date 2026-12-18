@@ -15,6 +15,20 @@ pub fn fromInvocation(allocator: std.mem.Allocator, path: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ invocation_dir, path });
 }
 
+/// Makes `root`, an absolute path, the current directory and the invocation_dir:
+/// `lh serve` works on one project at a time.
+pub fn enter(io: Io, root: []const u8) !void {
+    if (root.len > entered.len) return error.NameTooLong;
+    var dir = try Io.Dir.openDirAbsolute(io, root, .{});
+    defer dir.close(io);
+    try std.process.setCurrentDir(io, dir);
+    // Copied: `root` may be freed before the next call.
+    @memcpy(entered[0..root.len], root);
+    invocation_dir = entered[0..root.len];
+}
+
+var entered: [std.fs.max_path_bytes]u8 = undefined;
+
 /// Find the nearest ancestor of cwd (cwd included) that contains .localhub/.
 /// Caller owns the returned path.
 pub fn findProjectRoot(allocator: std.mem.Allocator, io: Io) !?[]u8 {

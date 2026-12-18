@@ -1,4 +1,4 @@
-//! `lh serve`: the web pages and their API.
+//! `lh serve`: the web pages and their API, for every registered project.
 //!
 //! Listens on 127.0.0.1 only, and answers only requests whose Host is 127.0.0.1 or
 //! localhost with its port, which keeps out web pages that point their own host
@@ -6,6 +6,9 @@
 //! $XDG_STATE_HOME/localhub/serve, so other users of the machine cannot read the data;
 //! "/auth/<token>" sets it. `--no-auth` drops the token. What changes data must
 //! come from a page of this server.
+//!
+//! A request about a project goes into the project's folder: requests are
+//! answered one at a time.
 
 const std = @import("std");
 const Io = std.Io;
@@ -15,7 +18,9 @@ const config_mod = @import("../lib/config.zig");
 const Context = @import("../api/context.zig").Context;
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
+const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const global_api = @import("../api/global.zig");
 const global_config = @import("../lib/global_config.zig");
 const GitCache = @import("../lib/git_cache.zig").GitCache;
 const migrate = @import("../lib/migrate.zig");
@@ -41,15 +46,19 @@ const watch_seconds = 2;
 pub const usage =
     \\Usage: lh serve [--port <n>] [--no-open] [--no-auth]
     \\
-    \\Show the issues and proposals in the browser, and change them there. The pages
-    \\follow changes made elsewhere. While it runs, Proposal Check runs on new
-    \\commits of proposals. Stop with Ctrl-C.
+    \\Show the issues and proposals of every registered project in the browser,
+    \\and change them there. `lh init` and `lh update` register a project. The
+    \\pages follow changes made elsewhere. While it runs, Proposal Check runs on
+    \\new commits of proposals. Stop with Ctrl-C. If it runs already, its URL is
+    \\shown.
     \\
     \\Only this machine can connect (127.0.0.1). The URL it prints sets a cookie
     \\with a random token; pages need it, so other users of the machine cannot
     \\read them.
     \\
-    \\  --port <n>  Port to listen on (default: the last one used, else a free one)
+    \\  --port <n>  Port to listen on this time (default: `port` of the global
+    \\              config, 10641; another free one if that is taken, unless
+    \\              `strict_port` is true)
     \\  --no-open   Do not open the browser
     \\  --no-auth   Ask for no token: any user of this machine can read the pages
     \\              and change the data
@@ -73,36 +82,38 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
             auth = false;
         } else cli.fail(io, "unknown argument: {s} (usage: " ++ syntax ++ ")", .{args[i]});
     }
-    if (migrate.isNeeded(io)) {
-        cli.fail(io, "the issues of this project are still in files: run `lh update` first", .{});
-    }
 
     var arena_state: std.heap.ArenaAllocator = .init(init.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    // Paths in requests are from the root of the project.
-    paths.invocation_dir = try std.process.currentPathAlloc(io, arena);
-
     const dirs = try global_config.Dirs.fromEnviron(arena, init.environ_map);
+    const config = global_config.read(arena, io, dirs) catch |err| switch (err) {
+        error.InvalidConfig => cli.fail(io, "{s} is not valid: fix or delete it", .{try dirs.configPath(arena)}),
+        else => return err,
+    };
+
     const previous = try web.readState(arena, io, dirs);
-    if (previous) |last| {
-        if (web.isServing(io, last)) cli.fail(io, "lh serve is already running: {s}", .{try last.url(arena, "/")});
-    }
-    var listener = try listen(io, port_arg, if (previous) |last| last.port else null);
+    if (previous) |last| if (web.isServing(io, last)) {
+        const url = try last.url(arena, "/");
+        try cli.print(io, "lh serve is already running: {s}\n", .{url});
+        if (opens_browser and !web.openInBrowser(arena, io, url)) cli.warn(io, "could not open a browser; open the URL above", .{});
+        return;
+    };
+    var listener = try listen(io, port_arg orelse config.port, port_arg != null or config.strict_port);
     defer listener.deinit(io);
     var server: Server = .{
         .gpa = init.gpa,
         .io = io,
+        .dirs = dirs,
         .state = .{
             .port = listener.socket.address.getPort(),
             .token = if (previous) |last| last.token else try newToken(arena, io),
             .auth = auth,
         },
         .user_name = try app_mod.findUserName(arena, io, init.environ_map.get("HOME")),
-        .cache = .init(init.gpa),
         .environ = init.environ_map,
     };
-    defer server.cache.deinit();
+    defer server.deinit();
     try web.writeState(arena, io, dirs, server.state);
 
     const url = try server.state.url(arena, "/");
@@ -123,19 +134,16 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
     }
 }
 
-/// Listens on `port`, else on the last port, else on any free port.
-fn listen(io: Io, port: ?u16, last: ?u16) !Io.net.Server {
-    if (port) |number| {
-        const address: Io.net.IpAddress = .{ .ip4 = .loopback(number) };
-        return address.listen(io, .{ .reuse_address = true }) catch |err|
-            cli.fail(io, "cannot listen on 127.0.0.1:{d}: {t}", .{ number, err });
-    }
-    if (last) |number| {
-        const address: Io.net.IpAddress = .{ .ip4 = .loopback(number) };
-        if (address.listen(io, .{ .reuse_address = true })) |listener| return listener else |_| {}
+/// Listens on `port`; if it is taken, on a free port unless `is_strict`.
+fn listen(io: Io, port: u16, is_strict: bool) !Io.net.Server {
+    const address: Io.net.IpAddress = .{ .ip4 = .loopback(port) };
+    if (address.listen(io, .{ .reuse_address = true })) |listener| return listener else |err| {
+        if (is_strict) cli.fail(io, "cannot listen on 127.0.0.1:{d}: {t}", .{ port, err });
     }
     const any: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
-    return any.listen(io, .{ .reuse_address = true });
+    const listener = try any.listen(io, .{ .reuse_address = true });
+    cli.warn(io, "port {d} is taken; using {d}", .{ port, listener.socket.address.getPort() });
+    return listener;
 }
 
 fn newToken(arena: Allocator, io: Io) ![]const u8 {
@@ -148,7 +156,7 @@ fn newToken(arena: Allocator, io: Io) ![]const u8 {
 
 const Request = struct {
     method: std.http.Method,
-    /// "/api/items?kind=issue"
+    /// "/api/projects/x/items?kind=issue"
     target: []const u8,
     host: []const u8 = "",
     cookie: []const u8 = "",
@@ -176,40 +184,95 @@ const Reply = struct {
     content_type: []const u8 = "application/json",
     body: []const u8 = "",
     /// Sent instead of `body`.
-    file: ?struct { attachment: db_mod.attachments.Attachment, range: Range } = null,
+    file: ?struct { attachment: db_mod.attachments.Attachment, range: Range, db_path: []const u8 } = null,
     headers: []const Header = &.{},
 };
+
+/// "/projects/x/3" is "x" and "/3".
+const ProjectPath = struct {
+    url_name: []const u8,
+    /// "" or "/..."
+    rest: []const u8,
+
+    fn of(path: []const u8, prefix: []const u8) ?ProjectPath {
+        if (!std.mem.startsWith(u8, path, prefix)) return null;
+        const tail = path[prefix.len..];
+        const slash = std.mem.findScalar(u8, tail, '/') orelse tail.len;
+        if (slash == 0) return null;
+        return .{ .url_name = tail[0..slash], .rest = tail[slash..] };
+    }
+};
+
+/// Why a project cannot be opened, as the dashboard says it.
+fn problemOf(err: anyerror) []const u8 {
+    return switch (err) {
+        error.FileNotFound => "its folder is not found",
+        error.NotProject => "its folder has no .localhub/",
+        error.DataInFiles => "its issues are still in files: run `lh update` in it",
+        error.NewerDatabase => "a newer lh wrote its data: update lh",
+        else => @errorName(err),
+    };
+}
 
 const Server = struct {
     gpa: Allocator,
     io: Io,
+    dirs: global_config.Dirs,
     state: web.State,
     user_name: []const u8,
-    cache: GitCache,
+    /// Results of git, one cache per project: a commit is only found in its repository.
+    caches: std.StringHashMapUnmanaged(GitCache) = .empty,
     /// Held while a request is answered, but not while it is read or the reply is sent.
     mutex: Io.Mutex = .init,
     /// What commands run with.
     environ: *const std.process.Environ.Map,
 
+    fn deinit(server: *Server) void {
+        var caches = server.caches.iterator();
+        while (caches.next()) |entry| {
+            entry.value_ptr.deinit();
+            server.gpa.free(entry.key_ptr.*);
+        }
+        server.caches.deinit(server.gpa);
+    }
+
+    fn cacheOf(server: *Server, root: []const u8) !*GitCache {
+        const found = try server.caches.getOrPut(server.gpa, root);
+        if (!found.found_existing) {
+            found.key_ptr.* = server.gpa.dupe(u8, root) catch |err| {
+                server.caches.removeByPtr(found.key_ptr);
+                return err;
+            };
+            found.value_ptr.* = .init(server.gpa);
+        }
+        return found.value_ptr;
+    }
+
     /// Starts Proposal Check on new commits of proposals, until it is cancelled.
     fn watch(server: *Server) Io.Cancelable!void {
         while (true) {
             try server.io.sleep(.fromSeconds(watch_seconds), .awake);
-            server.checkNewCommits() catch |err| switch (err) {
-                error.Canceled => return error.Canceled,
-                else => std.log.warn("Proposal Check of new commits: {t}", .{err}),
-            };
+            try server.checkNewCommits();
         }
     }
 
-    fn checkNewCommits(server: *Server) !void {
+    /// In each project that can be opened.
+    fn checkNewCommits(server: *Server) Io.Cancelable!void {
         var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
         defer arena_state.deinit();
+        const arena = arena_state.allocator();
         try server.mutex.lock(server.io);
         defer server.mutex.unlock(server.io);
-        var app = try server.openApp(arena_state.allocator(), &date.utcNow(server.io));
-        defer app.close();
-        try running.checkNewCommits(&app);
+        const config = global_config.read(arena, server.io, server.dirs) catch return;
+        const at = date.utcNow(server.io);
+        for (config.projects) |project| {
+            var app = server.openProject(arena, &at, project) catch continue;
+            defer app.close();
+            running.checkNewCommits(&app) catch |err| switch (err) {
+                error.Canceled => return error.Canceled,
+                else => std.log.warn("Proposal Check of new commits in {s}: {t}", .{ project.name, err }),
+            };
+        }
     }
 
     fn openApp(server: *Server, arena: Allocator, at: *const [20]u8) !App {
@@ -217,6 +280,20 @@ const Server = struct {
         var app = try App.open(server.gpa, arena, server.io, by);
         app.environ = server.environ;
         return app;
+    }
+
+    /// Goes into the project's folder and opens its data.
+    fn openProject(server: *Server, arena: Allocator, at: *const [20]u8, project: global_config.Project) !App {
+        try paths.enter(server.io, project.path);
+        if (!files.exists(server.io, paths.localhub_dir)) return error.NotProject;
+        if (migrate.isNeeded(server.io)) return error.DataInFiles;
+        var app = try server.openApp(arena, at);
+        app.base = try std.fmt.allocPrint(arena, "/projects/{s}", .{try global_config.urlName(arena, project.name)});
+        return app;
+    }
+
+    fn readConfig(server: *Server, arena: Allocator) !global_config.Config {
+        return global_config.read(arena, server.io, server.dirs);
     }
 
     /// Answers one request and closes the connection.
@@ -266,7 +343,8 @@ const Server = struct {
         };
         const file = reply.file orelse return incoming.respond(reply.body, options);
 
-        var db: db_mod.Db = try .open(server.gpa, db_mod.db_path);
+        // By its whole path: another request may be in another project by now.
+        var db: db_mod.Db = try .open(server.gpa, file.db_path);
         defer db.close();
         var body = try incoming.respondStreaming(&.{}, .{
             .content_length = file.range.end - file.range.start,
@@ -279,29 +357,114 @@ const Server = struct {
     fn replyTo(server: *Server, arena: Allocator, request: Request) !Reply {
         const path = request.path();
         if (assetOf(path)) |asset| return asset;
-        const is_api = std.mem.startsWith(u8, path, "/api/");
-        if (std.mem.eql(u8, path, "/api/revision")) return .{ .body = try readRevision(arena, server.io) };
+        if (std.mem.eql(u8, path, "/api/revision")) return .{ .body = try server.readRevision(arena) };
+        if (std.mem.startsWith(u8, path, "/api/")) return server.replyToApi(arena, request);
+        if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "this page can only be read");
+        if (std.mem.eql(u8, path, "/") or std.mem.eql(u8, path, "/settings")) return page;
+        const at = ProjectPath.of(path, "/projects/") orelse return redirect(arena, "/", null);
+        if (!std.mem.startsWith(u8, at.rest, "/files/") and !isOldPage(at.rest)) return page;
 
-        const at = date.utcNow(server.io);
-        var app = server.openApp(arena, &at) catch |err|
-            return apiRefusal(arena, .internal_server_error, "internal_error", @errorName(err));
+        const config = server.readConfig(arena) catch return page;
+        const index = config.findByUrlName(at.url_name) orelse return page;
+        const time = date.utcNow(server.io);
+        var app = server.openProject(arena, &time, config.projects[index]) catch return page;
         defer app.close();
-        if (is_api) {
-            const context: Context = .{ .app = &app, .cache = &server.cache };
-            const result = try router.answer(context, .{
-                .method = request.method,
-                .path = path,
-                .query = request.query(),
-                .body = request.body,
-            });
+        if (std.mem.startsWith(u8, at.rest, "/files/")) return sendFile(&app, request, at.rest, config.projects[index].path);
+        const new = try oldPage(&app, at.rest) orelse return page;
+        return redirect(arena, try std.mem.concat(arena, u8, &.{ app.base, new }), null);
+    }
+
+    fn replyToApi(server: *Server, arena: Allocator, request: Request) !Reply {
+        const path = request.path();
+        if (std.mem.eql(u8, path, "/api/projects")) {
+            if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "projects can only be read");
+            return server.listProjects(arena);
+        }
+        if (std.mem.eql(u8, path, "/api/global-settings")) {
+            const result = switch (request.method) {
+                .GET, .HEAD => try global_api.viewSettings(arena, server.readConfig(arena) catch |err| return configRefusal(arena, err), server.dirs),
+                .PATCH => try global_api.changeSettings(arena, server.io, server.dirs, request.body),
+                else => return apiRefusal(arena, .method_not_allowed, "invalid_request", "use GET or PATCH"),
+            };
             return .{ .status = result.status, .body = result.body };
         }
-        if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "this page can only be read");
-        if (std.mem.startsWith(u8, path, "/files/")) return sendFile(&app, request);
-        if (try oldPage(&app, path)) |new| return redirect(arena, new, null);
-        return page;
+        const at = ProjectPath.of(path, "/api/projects/") orelse
+            return apiRefusal(arena, .not_found, "not_found", "there is no such API");
+        if (std.mem.eql(u8, at.rest, "/registration")) {
+            if (request.method != .PATCH) return apiRefusal(arena, .method_not_allowed, "invalid_request", "use PATCH");
+            const result = try global_api.changeRegistration(arena, server.io, server.dirs, at.url_name, request.body);
+            return .{ .status = result.status, .body = result.body };
+        }
+
+        const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+        const index = config.findByUrlName(at.url_name) orelse
+            return apiRefusal(arena, .not_found, "not_found", try std.fmt.allocPrint(arena, "there is no project {s}", .{at.url_name}));
+        const project = config.projects[index];
+        const time = date.utcNow(server.io);
+        var app = server.openProject(arena, &time, project) catch |err|
+            return apiRefusal(arena, .conflict, "project_unavailable", problemOf(err));
+        defer app.close();
+        const context: Context = .{ .app = &app, .cache = try server.cacheOf(project.path) };
+        const result = try router.answer(context, .{
+            .method = request.method,
+            .path = try std.mem.concat(arena, u8, &.{ "/api", at.rest }),
+            .query = request.query(),
+            .body = request.body,
+        });
+        return .{ .status = result.status, .body = result.body };
+    }
+
+    /// GET /api/projects
+    fn listProjects(server: *Server, arena: Allocator) !Reply {
+        const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+        const time = date.utcNow(server.io);
+        const list = try arena.alloc(global_api.Project, config.projects.len);
+        for (config.projects, list) |project, *entry| {
+            entry.* = try .of(arena, project);
+            var app = server.openProject(arena, &time, project) catch |err| {
+                entry.problem = problemOf(err);
+                continue;
+            };
+            defer app.close();
+            const summary = db_mod.items.summary(&app.db, arena) catch |err| {
+                entry.problem = problemOf(err);
+                continue;
+            };
+            entry.* = entry.withSummary(app.config.repository_name, summary);
+        }
+        return .{ .body = try global_api.listProjects(arena, list) };
+    }
+
+    /// A value that changes when the pages may show something else: in any project, or in the global config.
+    fn readRevision(server: *Server, arena: Allocator) ![]const u8 {
+        var hash: std.hash.Wyhash = .init(0);
+        hashStat(&hash, server.io, try server.dirs.configPath(arena));
+        const config = server.readConfig(arena) catch global_config.Config{};
+        for (config.projects) |project| {
+            hash.update(project.path);
+            for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
+                hashStat(&hash, server.io, try std.fs.path.join(arena, &.{ project.path, path }));
+            }
+            const heads = git.run(arena, server.io, &.{ "-C", project.path, "for-each-ref", "refs/heads" }) catch continue;
+            hash.update(heads.stdout);
+        }
+        return std.fmt.allocPrint(arena, "{{\"revision\":\"{x}\"}}", .{hash.final()});
     }
 };
+
+fn hashStat(hash: *std.hash.Wyhash, io: Io, path: []const u8) void {
+    const stat = Io.Dir.cwd().statFile(io, path, .{}) catch return;
+    hash.update(std.mem.asBytes(&stat.mtime.nanoseconds));
+    hash.update(std.mem.asBytes(&stat.size));
+}
+
+fn configRefusal(arena: Allocator, err: anyerror) !Reply {
+    return switch (err) {
+        error.InvalidConfig => apiRefusal(arena, .internal_server_error, "invalid_config", "the global config is not valid: fix or delete it"),
+        error.OutOfMemory => error.OutOfMemory,
+        else => apiRefusal(arena, .internal_server_error, "internal_error", @errorName(err)),
+    };
+}
 
 fn readHead(arena: Allocator, incoming: *std.http.Server.Request) !Request {
     // Copied: reading the body makes the strings of the head invalid.
@@ -444,7 +607,11 @@ fn assetOf(path: []const u8) ?Reply {
     return null;
 }
 
-/// Where a page of an older lh is now: "/issues/3" and "/reviews/2".
+fn isOldPage(path: []const u8) bool {
+    return std.mem.startsWith(u8, path, "/issues/") or std.mem.startsWith(u8, path, "/reviews/");
+}
+
+/// Where a page of an older lh is now, in the project: "/issues/3" and "/reviews/2".
 fn oldPage(app: *App, path: []const u8) !?[]const u8 {
     const slash = std.mem.findScalarLast(u8, path, '/') orelse return null;
     const number = std.fmt.parseInt(u32, path[slash + 1 ..], 10) catch return null;
@@ -457,26 +624,14 @@ fn oldPage(app: *App, path: []const u8) !?[]const u8 {
     return try std.fmt.allocPrint(app.arena, "/{d}", .{id});
 }
 
-/// A value that changes when the pages may show something else.
-fn readRevision(arena: Allocator, io: Io) ![]const u8 {
-    var hash: std.hash.Wyhash = .init(0);
-    for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
-        const stat = Io.Dir.cwd().statFile(io, path, .{}) catch continue;
-        hash.update(std.mem.asBytes(&stat.mtime.nanoseconds));
-        hash.update(std.mem.asBytes(&stat.size));
-    }
-    hash.update((try git.run(arena, io, &.{ "for-each-ref", "refs/heads" })).stdout);
-    return std.fmt.allocPrint(arena, "{{\"revision\":\"{x}\"}}", .{hash.final()});
-}
-
 // ---- Attached files ----
 
 /// The most that a range without an end gets; a player asks for the rest later.
 const max_open_range = 4 << 20;
 
-/// "/files/<id>/<name>"
-fn sendFile(app: *App, request: Request) !Reply {
-    var parts = std.mem.splitScalar(u8, request.path()["/files/".len..], '/');
+/// "/files/<id>/<name>" of the project at `root`.
+fn sendFile(app: *App, request: Request, path: []const u8, root: []const u8) !Reply {
+    var parts = std.mem.splitScalar(u8, path["/files/".len..], '/');
     const id = std.fmt.parseInt(u32, parts.first(), 10) catch 0;
     const attachment = db_mod.attachments.get(&app.db, app.arena, id) catch |err| switch (err) {
         error.NotFound => return apiRefusal(app.arena, .not_found, "not_found", app.db.refusal),
@@ -506,7 +661,11 @@ fn sendFile(app: *App, request: Request) !Reply {
     return .{
         .status = status,
         .content_type = if (is_text) try std.fmt.allocPrint(app.arena, "{s}; charset=utf-8", .{attachment.media_type}) else attachment.media_type,
-        .file = .{ .attachment = attachment, .range = range },
+        .file = .{
+            .attachment = attachment,
+            .range = range,
+            .db_path = try std.fs.path.join(app.arena, &.{ root, db_mod.db_path }),
+        },
         .headers = headers.items,
     };
 }
@@ -565,6 +724,15 @@ test checkAccess {
 
     const open: web.State = .{ .port = 4000, .token = "abc", .auth = false };
     try testing.expectEqual(null, try checkAccess(arena, .{ .method = .GET, .target = "/3", .host = "LocalHost:4000" }, open));
+}
+
+test ProjectPath {
+    const at = ProjectPath.of("/projects/my-app/3", "/projects/") orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("my-app", at.url_name);
+    try testing.expectEqualStrings("/3", at.rest);
+    try testing.expectEqualStrings("", (ProjectPath.of("/projects/x", "/projects/") orelse return error.TestUnexpectedResult).rest);
+    try testing.expectEqual(null, ProjectPath.of("/projects/", "/projects/"));
+    try testing.expectEqual(null, ProjectPath.of("/issues", "/projects/"));
 }
 
 test parseRange {

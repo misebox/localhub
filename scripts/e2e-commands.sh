@@ -24,6 +24,7 @@ settle() {
 }
 
 new_repo commands
+api=/api/projects/commands
 unset CLAUDECODE LH_AGENT
 ok "$lh" init
 
@@ -127,60 +128,60 @@ settle
 
 # ── the API ───────────────────────────────────────────────────────────
 start_serve
-http 200 GET /api/commands
+http 200 GET $api/commands
 has '"name":"greet"'
 has '"maxCount":16'
-http 200 POST /api/commands '{"name":"web","line":"echo from web"}'
-http 200 GET /api/commands/web
+http 200 POST $api/commands '{"name":"web","line":"echo from web"}'
+http 200 GET $api/commands/web
 has '"line":"echo from web"'
-http 400 POST /api/commands '{"name":"WEB","line":"true"}'
+http 400 POST $api/commands '{"name":"WEB","line":"true"}'
 has "there is a command web already"
-http 200 PATCH /api/commands/web '{"isShortcut":true}'
+http 200 PATCH $api/commands/web '{"isShortcut":true}'
 has '"isShortcut":true'
-http 200 POST /api/commands/web/runs '{}'
+http 200 POST $api/commands/web/runs '{}'
 has '"origin":"shortcut"'
 has '"branch":"main"'
 run=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
 for _ in $(seq 100); do
-    send GET "/api/runs/$run" ""
+    send GET "$api/runs/$run" ""
     grep -qF '"state":"succeeded"' "$out" && break
     sleep 0.05
 done
 has '"log":"from web\n"'
 # On a branch that is checked out, it runs there, with what is not committed.
 echo "not committed" >note.txt
-http 200 PATCH /api/commands/web '{"line":"cat note.txt"}'
-http 200 POST /api/commands/web/runs '{"branch":"main"}'
+http 200 PATCH $api/commands/web '{"line":"cat note.txt"}'
+http 200 POST $api/commands/web/runs '{"branch":"main"}'
 has '"origin":"branch"'
 has '"commit":null'
 run=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
 for _ in $(seq 100); do
-    send GET "/api/runs/$run" ""
+    send GET "$api/runs/$run" ""
     grep -qF '"state":"succeeded"' "$out" && break
     sleep 0.05
 done
 has '"log":"not committed\n"'
 mv note.txt "$work/note.txt"
-http 200 PUT /api/triggers/proposal-check '{"commands":["greet"],"isRequired":false}'
+http 200 PUT $api/triggers/proposal-check '{"commands":["greet"],"isRequired":false}'
 has '"proposalCheck":{"commands":["greet"],"isRequired":false}'
-http 404 PUT /api/triggers/after-merge '{"commands":["none"]}'
-http 409 DELETE /api/commands/greet
+http 404 PUT $api/triggers/after-merge '{"commands":["none"]}'
+http 409 DELETE $api/commands/greet
 has "command_in_use"
-http 200 DELETE /api/commands/web
+http 200 DELETE $api/commands/web
 
 # ── branches ──────────────────────────────────────────────────────────
 git switch -q main
 git branch done-work
 git switch -qc open-work && echo d >d.txt && git add d.txt && git commit -qm "Add d"
 git switch -q main
-http 200 GET /api/branches
+http 200 GET $api/branches
 has '"name":"main"'
 has '"deleteBlocker":"it is the base branch"'
 has '"name":"open-work"'
 has '"deleteBlocker":"it has commits that are not merged"'
-http 409 DELETE "/api/branches?name=main"
-http 409 DELETE "/api/branches?name=open-work"
-http 200 DELETE "/api/branches?name=done-work"
+http 409 DELETE "$api/branches?name=main"
+http 409 DELETE "$api/branches?name=open-work"
+http 200 DELETE "$api/branches?name=done-work"
 lacks '"name":"done-work"'
 ok git branch --list open-work
 has "open-work"

@@ -89,6 +89,23 @@ test "a deleted issue is closed and cannot be changed" {
     try testing.expectEqual(3, try f.addIssue("Third", &.{}));
 }
 
+test "the summary counts open items and finds the last change" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const arena = f.arena_state.allocator();
+    try testing.expectEqualDeep(items.Summary{ .open_issues = 0, .open_proposals = 0, .last_activity_at = null }, try items.summary(&f.db, arena));
+
+    const first = try f.addIssue("First", &.{});
+    _ = try f.addIssue("Second", &.{});
+    _ = try f.addProposal(null, &.{});
+    try items.delete(&f.db, arena, first, null, user);
+    _ = try comments.add(&f.db, arena, 2, .{ .body = "Later" }, agent);
+    try testing.expectEqualDeep(
+        items.Summary{ .open_issues = 1, .open_proposals = 1, .last_activity_at = agent.at },
+        try items.summary(&f.db, arena),
+    );
+}
+
 test "dependencies cannot form a cycle" {
     var f: Fixture = try .init();
     defer f.deinit();

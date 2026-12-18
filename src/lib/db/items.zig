@@ -350,3 +350,25 @@ pub fn listReactions(db: *Db, arena: Allocator, id: u32) ![]Reaction {
         \\WHERE r.item_id = ? ORDER BY r.id
     , .{id});
 }
+
+/// What the dashboard shows of a project.
+pub const Summary = struct {
+    open_issues: u32,
+    open_proposals: u32,
+    /// When an item, a comment or a run last changed. Null in a new project.
+    last_activity_at: ?[]const u8,
+};
+
+pub fn summary(db: *Db, arena: Allocator) !Summary {
+    const found = try db.first(arena, Summary,
+        \\SELECT
+        \\  (SELECT count(*) FROM issues s JOIN items i ON i.id = s.item_id WHERE s.status <> 'closed' AND i.is_deleted = 0),
+        \\  (SELECT count(*) FROM proposals p JOIN items i ON i.id = p.item_id WHERE p.state IN ('draft', 'open') AND i.is_deleted = 0),
+        \\  (SELECT max(t) FROM (
+        \\    SELECT max(updated_at) AS t FROM items
+        \\    UNION ALL SELECT max(created_at) FROM comments
+        \\    UNION ALL SELECT max(started_at) FROM runs
+        \\    UNION ALL SELECT max(finished_at) FROM runs))
+    , .{});
+    return found orelse error.UnexpectedValue;
+}

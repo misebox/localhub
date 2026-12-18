@@ -32,7 +32,7 @@ pub fn view(context: Context, id: u32, more: anytype) ![]const u8 {
     const item = try items.get(db, arena, id);
     const commits = if (item.kind == .proposal) try app.commitsOf(id) else null;
     const reactions = try items.listReactions(db, arena, id);
-    const text: markdown.Context = .{ .at = try items.findGitRef(db, arena, id), .db = db };
+    const text: markdown.Context = .{ .at = try items.findGitRef(db, arena, id), .db = db, .base = app.base };
     const comments = try viewComments(context, id, .{
         .head = if (commits) |found| found.head else null,
         .reactions = reactions,
@@ -308,7 +308,7 @@ fn viewAttachments(context: Context, id: u32) ![]const Attachment {
         .name = file.name,
         .media_type = file.media_type,
         .size = file.size,
-        .url = try refs.fileUrl(arena, file.id, file.name),
+        .url = try std.mem.concat(arena, u8, &.{ context.app.base, try refs.fileUrl(arena, file.id, file.name) }),
         .author = file.author,
     };
     return views;
