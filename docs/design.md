@@ -427,6 +427,18 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - 設定のファイルには lh の hook と許可だけを足し、ほかの設定は残す。読めなければ、何も変えずに `.lh-new` を付けた名前のファイルを書く。
 - 入れ直すと、新しい版に置き換える。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。
 - lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` ならグローバル設定のフォルダの `claude-files` に記録する。
+- プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。
+
+  ```
+  echo '.claude/settings.local.json' >> .gitignore
+  echo '*' > .claude/skills/lh-work/.gitignore
+  echo '*' > .claude/skills/lh-review/.gitignore
+  echo '*' > .claude/skills/lh-issue/.gitignore
+  echo '*' > .claude/skills/lh-status/.gitignore
+  ```
+
+  `.gitignore` に書くのは `.claude/` でもよいと書き添える。スキルの行は、そのとき入れたスキルの分だけ出す。
+
 - `lh uninstall-claude [--global]` は、同じ場所から lh が足したものだけを取り外す。
 - `lh init` と `lh update` は、どちらにも入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
 - `--global` で入れるスキルは `disable-model-invocation: true` にする。利用者が `/lh-work` などで呼ぶときだけ読み込まれ、localhub を使わないプロジェクトで AI が読み込むことはない。
