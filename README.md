@@ -63,7 +63,7 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 
 ## Files lh writes
 
-`lh init` and `lh update` write only these files. Proposals also keep their commits in git under `refs/lh/`. All of the files are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed. `lh init --help` lists every file and check; `lh init --dry-run` and `lh update --dry-run` show what would change without writing anything.
+`lh init` and `lh update` write only these files. Proposals also keep their commits in git under `refs/lh/`. All of the files in the repository are added to `.git/info/exclude`, so none are committed and `.gitignore` is not changed. `lh init --help` lists every file and check; `lh init --dry-run` and `lh update --dry-run` show what would change without writing anything.
 
 | Path | What happens |
 |---|---|
@@ -72,6 +72,7 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 | `.claude/commands/lh-*.md` | slash commands |
 | `CLAUDE.local.md` | a `## localhub` section is appended if missing, and replaced when lh has a new version; the rest of the file is not touched |
 | `.git/info/exclude` | the paths above are appended if missing |
+| `~/.config/localhub/config.json` | the project's path and name are added to the global config (`$XDG_CONFIG_HOME/localhub/` if set), which `lh serve` reads. The name is `repository_name` unless `--name <name>` gives another; a name that is the same in URLs as another project's is refused |
 
 `lh update` replaces a slash command, hook script or the `## localhub` section only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix (for the section: `CLAUDE.local.md.lh-new`).
 
@@ -85,13 +86,15 @@ It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/
 - only lh's hooks and `Bash(lh:*)` are taken out of `settings.local.json`; the file is removed if nothing else is left
 - the `## localhub` section is taken out of `CLAUDE.local.md` if it is unchanged; the file is removed if nothing else is left
 - `.git/info/exclude` entries are removed once no file they cover is left
+- the project is taken out of the global config
 - `.localhub/` (issues, proposals, memory) is kept. `lh uninstall --purge` deletes it too
 
 ## Usage
 
 ```
-lh init [name] [--dry-run]         Set up localhub in this repository
-lh update [--dry-run]              Refresh hooks, commands, and CLAUDE.local.md
+lh --root <path> <command> ...     Run the command on the project in that folder
+lh init [name] [--name <name>] [--dry-run]   Set up localhub in this repository and register it
+lh update [--name <name>] [--dry-run]        Refresh hooks, commands, and CLAUDE.local.md, and register the project
 lh uninstall [--dry-run] [--purge] Remove what init/update set up (--purge: .localhub/ too)
 lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
 lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
@@ -137,7 +140,7 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
-lh serve [--port <n>] [--no-open] [--no-auth]   Show and change issues and proposals in the browser (127.0.0.1 only; a token cookie unless --no-auth)
+lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh track <file>                    Record an edited file path

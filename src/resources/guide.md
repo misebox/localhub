@@ -33,6 +33,10 @@ It creates:
   `/lh-status` and `/lh-work`
 - a `## localhub` section in `CLAUDE.local.md` that tells Claude to use lh
 
+It also registers the project in `~/.config/localhub/config.json`, so that
+`lh serve` shows it. The project's name there is `repository_name`; if
+another project has the same name, give one with `lh init --name <name>`.
+
 It does not commit, create branches, or change `.gitignore` or `CLAUDE.md`.
 Start a new Claude Code session to pick up the hooks and commands.
 
@@ -150,8 +154,9 @@ JPEG is stored as WebP if `cwebp` is installed and makes it smaller.
 `--original` keeps it as it is.
 
 To read and write in a browser, run `lh serve` in a terminal of its own. Only
-this machine can connect, and nothing is sent anywhere. While it runs,
-`lh show 1 --web` opens the page of #1.
+this machine can connect, and nothing is sent anywhere. One `lh serve` shows
+every registered project: it opens this project's overview, and `/` lists all
+of them. While it runs, `lh show 1 --web` opens the page of #1.
 
 For scripts, `--json` on `lh show`, `lh issue list` and `lh pr list` prints
 JSON.
@@ -415,6 +420,13 @@ Everything is in `.localhub/` at the repository root:
 Worktrees made by `lh issue start --worktree`, and those where commands run,
 are in `.lh-worktrees/` at the repository root, also excluded from git.
 
+Outside the repository, lh keeps:
+
+    ~/.config/localhub/config.json   the port of lh serve and the registered
+                                     projects ($XDG_CONFIG_HOME if set)
+    ~/.local/state/localhub/serve    the port and token of the running
+                                     lh serve ($XDG_STATE_HOME if set)
+
 ## remove: stop using lh
 
     lh uninstall --dry-run
@@ -422,6 +434,7 @@ are in `.lh-worktrees/` at the repository root, also excluded from git.
     lh uninstall --purge      # deletes .localhub/ too
 
 - Hooks, slash commands and the `CLAUDE.local.md` section are removed.
+- The project is taken out of `~/.config/localhub/config.json`.
 - Ones you edited are kept.
 - Your other Claude Code settings are kept.
 - Worktrees in `.lh-worktrees/` are kept; remove them with

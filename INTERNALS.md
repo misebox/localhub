@@ -57,6 +57,7 @@ src/
 │   ├── diffs.zig       diffs with highlighted lines
 │   ├── repository.zig  commits, directories, files
 │   ├── project.zig     settings, branches, policy, patterns
+│   ├── global.zig      the registered projects and the global settings, outside any project
 │   ├── conflicts.zig   showing and resolving conflicts
 │   ├── commands.zig    commands, runs and triggers
 │   ├── labels.zig      the labels of the project
@@ -89,6 +90,7 @@ src/
 │   ├── visit.zig       what lh show tells first: the request, changes since the last look
 │   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
+│   ├── global_config.zig  the global config: port and registered projects
 │   ├── exclude.zig     .git/info/exclude entries
 │   ├── files.zig       append, atomic write, optional read
 │   ├── git.zig         git subprocess wrapper
@@ -120,7 +122,8 @@ web/
 - Claude Code configs (hooks, slash commands, CLAUDE.local.md section) are embedded in the binary via `@embedFile`
 - `zig build` builds the pages with Bun (`scripts/build-web.sh`) and embeds `index.html`, `app.js` and `app.css`. It runs again only when a file it read has changed
 - Nothing `lh` writes is committed: every path goes into `.git/info/exclude`, and `.gitignore` is left alone
-- Project-scoped: one `.localhub/` per project, no global state. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `lh serve` runs git in the project root
+- One `.localhub/` per project. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `--root <path>` makes that folder both the project root and the directory git runs in
+- The only state outside projects is the global config `$XDG_CONFIG_HOME/localhub/config.json` (else `~/.config/localhub/`): the port and the registered projects (`src/lib/global_config.zig`). `lh init`, `lh update` and `lh uninstall` change it, and so do the dashboard and Global Settings. A change holds a nonblocking flock on `config.lock` beside it, reads, changes, and writes a temporary file that is renamed over the config; a held lock is an error, not a wait
 - config, policy.md and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` plans every change before writing, so `--dry-run` prints the same plan
@@ -128,8 +131,9 @@ web/
 - Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
 - `lh wait` reads the database every second
 - `lh serve` has a task for each connection and closes it after the response. Requests are answered one at a time, as the user and never as an agent, each with its own database connection
-- `.localhub/tmp/serve` holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart
+- One `lh serve` serves every registered project: `/api/projects/<name>/…` and `/projects/<name>/…` find the project's folder in the global config, change to it, and answer as a command run there would. Markdown and attachment URLs get the `/projects/<name>` prefix (`App.base`). git results are cached per project root
+- `$XDG_STATE_HOME/localhub/serve` (else `~/.local/state/localhub/serve`) holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart. A port that is taken falls back to a free one unless `--port` or `strict_port` asks for that port
 - Requests whose Host is not `127.0.0.1:<port>` or `localhost:<port>` get 403, against DNS rebinding. Unless `--no-auth`, they need the cookie `lh_<port>=<token>` (HttpOnly, SameSite=Strict; the port is in the name because browsers share cookies between ports). `/auth/<token>?next=<path>` sets it and redirects, and the URLs lh prints go through it. Requests that change something also need an Origin of this server and, if it is sent, `Sec-Fetch-Site: same-origin`
 - The pages have a Content-Security-Policy that allows scripts only from this server. Attached files are sent with `sandbox`, except PDFs, whose viewer does not work in it
-- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the size and time of the database, the config, the policy and the patterns, and of the branches
+- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the global config and, for each project, of the size and time of the database, the config, the policy and the patterns, and of the branches
 - `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (config set, the settings page, update)

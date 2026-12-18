@@ -637,12 +637,13 @@ erDiagram
 | メソッドとパス | 内容 |
 |---|---|
 | `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null }] }`。最後に動きがあった順。`problem` は開けない理由 |
-| `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `GET /api/projects` と同じ |
+| `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
 | `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "path": "…/config.json" }` |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true }`。変えるものだけを送る。応答は `GET` と同じ |
-| `GET /api/revision` | すべての登録プロジェクトのデータと、グローバル設定が変わると変わる値 |
+| `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
 
-- グローバル設定のロックが取れないときは 409 `config_locked`。
+- グローバル設定のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
+- 開けないプロジェクトの API は 409 `project_unavailable`、登録にない管理名は 404 `not_found`。
 
 ### 共通
 
@@ -664,9 +665,9 @@ erDiagram
 | 401 | `unauthorized` |
 | 403 | `forbidden_origin`、`not_author` |
 | 404 | `not_found` |
-| 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes`、`command_in_use`、`check_not_passed` |
+| 409 | `edit_conflict`、`stale_commit`、`branch_has_proposal`、`has_dependents`、`invalid_state`、`not_approved`、`unresolved_comments`、`merge_conflict`、`uncommitted_changes`、`command_in_use`、`check_not_passed`、`name_taken`、`config_locked`、`project_unavailable` |
 | 413 | `file_too_large` |
-| 500 | `internal_error` |
+| 500 | `internal_error`、`invalid_config` |
 
 ### エンドポイント
 
@@ -691,7 +692,6 @@ erDiagram
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
-| `GET /api/revision` | DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
 | `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "labels": ["UI"], "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
