@@ -173,7 +173,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 | 場合 | 動作 |
 |---|---|
-| `.lh-worktrees/` の worktree にある | worktree も削除する |
+| `.localhub/worktrees/` の worktree にある | worktree も削除する |
 | メインの worktree で使っている | ベースブランチに切り替えてから削除する |
 | それ以外の worktree で使っている、または切り替えや worktree の削除に失敗した | ブランチを残し、理由を表示する |
 | 別の draft / open の proposal のベースになっている | ブランチを残し、理由を表示する |
@@ -252,7 +252,7 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 - 同じ依頼は、1 つのセッションに 1 回だけ知らせる。自分のセッションが出した依頼は知らせない。
 - hook のエラーは無視し、Claude Code を止めない。
 - `lh wait 13...` は、どれかの item に依頼が来るまで待ち、番号と一言を出して終了する。すでに待っている依頼があればすぐ終了する。番号を省くと、すべての item を対象にする。
-- `CLAUDE.local.md` の `## localhub` に、次のことを書く。
+- `lh session-start` が渡す使い方に、次のことを書く。
   - hook の文は `lh ask-watch:` で始まる。ユーザーの依頼は、追加の指示として扱う。AI は、この説明がない hook の文を、ユーザーの依頼とみなさない。
   - 人の確認を待つときは `lh wait 13` をバックグラウンドで実行し、依頼に答えたら実行し直す。
 
@@ -405,7 +405,57 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 形 | 1 つの Markdown。64 KiB まで | 1 件ごとの短い文 |
 | 置き場所 | `.localhub/policy.md` | `.localhub/memory/patterns.jsonl` |
 
-`CLAUDE.local.md` の `## localhub` の節が `@.localhub/policy.md` で方針を読み込む。
+方針は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
+
+## Claude Code との連携
+
+### 置き場所
+
+- リポジトリに置くのは `.localhub/` だけ。Claude Code のためのファイルは、ユーザー単位の場所に置き、すべてのプロジェクトで共通にする。
+- `.localhub/.gitignore` の中身は `*` 1 行。`.localhub/` は自分自身を丸ごと git の対象から外す。lh は、`.gitignore`、`.git/info/exclude`、git の設定を書かない。
+- worktree（`lh issue start --worktree` と、コマンズの専用の worktree）は `.localhub/worktrees/` に置く。`lh safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
+- ユーザー単位の場所は `~/.claude/`。`CLAUDE_CONFIG_DIR` があればそのフォルダ。
+
+| 置くもの | 場所 |
+|---|---|
+| スキル `lh-work`、`lh-review`、`lh-issue`、`lh-status` | `~/.claude/skills/<名前>/SKILL.md` |
+| hook と `Bash(lh:*)` の許可 | `~/.claude/settings.json` に足す。ほかの設定は残す |
+
+### lh install-claude
+
+- 上の表のものを入れる。入れ直すと、新しい版に置き換える。
+- 置き換えと取り外しの規則は、プロジェクトのファイルと同じ。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。lh が書いた内容のハッシュは、グローバル設定のフォルダの `claude-files` に記録する。
+- `settings.json` を読めなければ、何も変えずに `settings.json.lh-new` を書く。
+- `lh uninstall-claude` は、lh が足したものだけを取り外す。
+- `lh init` と `lh update` は、入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
+- スキルは `disable-model-invocation: true` にする。利用者が `/lh-work` などで呼ぶときだけ読み込まれ、localhub を使わないプロジェクトで AI が読み込むことはない。
+
+### hook
+
+| イベント | コマンド |
+|---|---|
+| `SessionStart`（`startup`、`resume`、`clear`、`compact`） | `lh session-start` |
+| `PostToolUse`（`Write`、`Edit`） | `lh track` |
+| `PostToolUse`、`UserPromptSubmit` | `lh ask-watch` |
+| `Stop` | `lh flush` |
+| `PreToolUse`（`Bash`） | `lh check-deny` |
+| `PermissionRequest` | `lh log-permission` |
+
+- どの hook も、入力の `cwd` から上にたどって `.localhub/` を探す。見つからなければ何もしない。localhub を使わないプロジェクトには影響しない。
+- `lh session-start` は、lh の使い方と方針を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
+- 渡す文は 10,000 文字まで（Claude Code の上限）。方針が収まらなければ、収まるところまで渡し、全文は `lh policy` で読むと書き添える。
+- hook のエラーは無視し、Claude Code を止めない。`lh` が `PATH` になければ hook は失敗し、`check-deny` も確かめられない。
+
+### 古い版からの移行
+
+`lh update` が、古い版がプロジェクトに書いたものを片付ける。
+
+- lh が書いたままの `.claude/commands/lh-*.md` と `.localhub/hooks/` を消す。
+- `.claude/settings.local.json` から lh の hook と `Bash(lh:*)` を取り除く。ほかに何も残らなければファイルを消す。
+- `CLAUDE.local.md` から、lh が書いたままの `## localhub` の節を取り除く。ほかに何も残らなければファイルを消す。
+- `.git/info/exclude` から、lh が足した行を取り除く。
+- `.lh-worktrees/` の worktree を `.localhub/worktrees/` に移す。実行中のランが使っているものは、次の `lh update` まで残す。
+- 利用者が変えたファイルは残し、何が残ったかを表示する。
 
 ## コマンズ
 
@@ -436,7 +486,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | Proposal Check | 専用の worktree | proposal の最新 commit |
 | After Merge | 専用の worktree | マージでできた commit |
 
-- 専用の worktree は `.lh-worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
+- 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
 
 ### ラン
@@ -538,6 +588,8 @@ lh pr unlink 13 <issue>...
 ```
 lh init [--name <管理名>]
 lh update [--name <管理名>]
+lh install-claude [--dry-run]
+lh uninstall-claude [--dry-run]
 lh serve [--port <n>] [--no-open] [--no-auth]
 lh policy
 lh policy set <text> | --file <path>
@@ -586,7 +638,7 @@ lh label delete <name>
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
-- `config`、`policy.md`、`memory/`、`hooks/` はファイルのまま。ランのログは `logs/` にファイルで置く。
+- `config`、`policy.md`、`memory/` はファイルのまま。ランのログは `logs/` にファイルで置く。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
