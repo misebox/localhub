@@ -285,6 +285,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
+    paths.git_dir = paths.invocation_dir;
     if (root) |path| {
         const absolute = try paths.fromInvocation(init.arena.allocator(), path);
         paths.enter(io, absolute) catch |err| cli.fail(io, "--root {s}: {t}", .{ path, err });

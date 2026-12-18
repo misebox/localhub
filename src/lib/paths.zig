@@ -6,7 +6,12 @@ pub const localhub_dir = ".localhub";
 pub const worktrees_dir = ".lh-worktrees";
 
 /// The directory lh was started in, before enterProjectRoot changed it. Set by main.
+/// Relative paths that the user gives are taken from here.
 pub var invocation_dir: []const u8 = ".";
+
+/// Where git runs: the directory lh was started in, so that a worktree is the
+/// worktree's; the project's root with `--root` and in `lh serve`. Set by main.
+pub var git_dir: []const u8 = ".";
 
 /// `path` as the user meant it: relative paths are taken from invocation_dir.
 /// Caller owns the result.
@@ -15,8 +20,8 @@ pub fn fromInvocation(allocator: std.mem.Allocator, path: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ invocation_dir, path });
 }
 
-/// Makes `root`, an absolute path, the current directory and the invocation_dir:
-/// `lh serve` works on one project at a time.
+/// Makes `root`, an absolute path, the current directory and the git_dir: for
+/// `--root`, and for `lh serve`, which works on one project at a time.
 pub fn enter(io: Io, root: []const u8) !void {
     if (root.len > entered.len) return error.NameTooLong;
     var dir = try Io.Dir.openDirAbsolute(io, root, .{});
@@ -24,7 +29,7 @@ pub fn enter(io: Io, root: []const u8) !void {
     try std.process.setCurrentDir(io, dir);
     // Copied: `root` may be freed before the next call.
     @memcpy(entered[0..root.len], root);
-    invocation_dir = entered[0..root.len];
+    git_dir = entered[0..root.len];
 }
 
 var entered: [std.fs.max_path_bytes]u8 = undefined;

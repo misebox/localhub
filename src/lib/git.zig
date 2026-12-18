@@ -17,13 +17,13 @@ pub const GitResult = struct {
     }
 };
 
-/// Run a git command and capture output. git runs in the directory lh was
-/// started in, not the project root lh changes to: in a git worktree (for
-/// example one agent of several), branches and diffs are that worktree's,
-/// while .localhub/ is shared with the main checkout. Paths with non-ASCII
-/// letters are printed as they are.
+/// Run a git command and capture output. git runs in paths.git_dir: the
+/// directory lh was started in, not the project root lh changes to, so in a
+/// git worktree (for example one agent of several) branches and diffs are
+/// that worktree's, while .localhub/ is shared with the main checkout. Paths
+/// with non-ASCII letters are printed as they are.
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const []const u8) !GitResult {
-    return runIn(allocator, io, paths.invocation_dir, args);
+    return runIn(allocator, io, paths.git_dir, args);
 }
 
 /// Like `run`, in the directory `dir`.
@@ -35,7 +35,7 @@ pub fn runIn(allocator: std.mem.Allocator, io: Io, dir: []const u8, args: []cons
 pub fn runWithIndex(allocator: std.mem.Allocator, io: Io, index_path: []const u8, args: []const []const u8) !GitResult {
     const variable = try std.fmt.allocPrint(allocator, "GIT_INDEX_FILE={s}", .{index_path});
     defer allocator.free(variable);
-    return spawn(allocator, io, paths.invocation_dir, &.{ "env", variable, "git" }, args);
+    return spawn(allocator, io, paths.git_dir, &.{ "env", variable, "git" }, args);
 }
 
 fn spawn(allocator: std.mem.Allocator, io: Io, dir: []const u8, program: []const []const u8, args: []const []const u8) !GitResult {

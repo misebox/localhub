@@ -37,6 +37,11 @@ ok "$lh" --root "$work/my.app" issue list
 has "Via root"
 ok "$lh" --root my.app status
 has "main"
+# A file named on the command line is taken from where lh was started.
+echo "Rules from here" >rules-here.md
+ok "$lh" --root my.app policy set --file rules-here.md
+ok "$lh" --root my.app policy
+has "Rules from here"
 mkdir -p my.app/sub
 ng "$lh" --root my.app/sub status
 has "not a localhub project"
