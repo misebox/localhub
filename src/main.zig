@@ -23,6 +23,7 @@ const config_cmd = @import("cmd/config.zig");
 const guide_cmd = @import("cmd/guide.zig");
 const ask_watch_cmd = @import("cmd/ask_watch.zig");
 const session_start_cmd = @import("cmd/session_start.zig");
+const install_claude_cmd = @import("cmd/install_claude.zig");
 const hook = @import("lib/hook.zig");
 const wait_cmd = @import("cmd/wait.zig");
 const serve_cmd = @import("cmd/serve.zig");
@@ -37,6 +38,8 @@ const Command = enum {
     init,
     update,
     uninstall,
+    @"install-claude",
+    @"uninstall-claude",
     issue,
     proposal,
     pr,
@@ -126,8 +129,11 @@ const usage =
     \\Setup:
     \\  init       Set up lh in this repository (`lh init --help` lists every file)
     \\  config     Show or change settings such as base_branch (get, set)
-    \\  update     Refresh hooks, slash commands and CLAUDE.local.md after upgrading lh
+    \\  update     Bring .localhub/ up to date after upgrading lh
     \\  uninstall  Remove what init and update set up (--purge: .localhub/ too)
+    \\  install-claude    Add lh's skills and hooks to Claude Code (--global: for
+    \\                    all projects)
+    \\  uninstall-claude  Remove them
     \\
     \\Run by Claude Code hooks, not by hand. Outside a localhub project they do nothing:
     \\  session-start   Tell a session how to use lh, and the policy
@@ -142,7 +148,7 @@ const usage =
     \\
     \\Other:
     \\  safe-rm    Delete files inside the current directory or /tmp
-    \\  generate   Print the hook, slash command and prompt templates
+    \\  generate   Print the hook settings and the skills
     \\  guide      How to use lh, task by task (`lh guide <topic>` for one)
     \\  help       This help (`lh help <command>` for one command)
     \\  version    Show the version (also --version)
@@ -157,12 +163,17 @@ fn commandUsage(cmd: Command) []const u8 {
         .update =>
         \\Usage: lh update [--name <name>] [--dry-run]
         \\
-        \\Refresh hooks, slash commands and CLAUDE.local.md. Files you edited are
-        \\kept; the new version is written next to them as .lh-new.
-        \\Issues and reviews that an older lh kept in files are moved to the
-        \\database; the files go to .localhub/backup/.
-        \\Registers the project in the global config (~/.config/localhub/config.json),
-        \\which `lh serve` shows all registered projects from.
+        \\Bring .localhub/ up to date, and register the project in the global config
+        \\(~/.config/localhub/config.json), which `lh serve` shows all registered
+        \\projects from. Writes nothing outside .localhub/ but what it cleans up:
+        \\  - issues and reviews that an older lh kept in files go to the database;
+        \\    the files go to .localhub/backup/
+        \\  - what an older lh wrote is removed unless you edited it: the slash
+        \\    commands in .claude/commands/, .localhub/hooks/ and the hooks that ran
+        \\    it, the "## localhub" section of CLAUDE.local.md, and its lines in
+        \\    .git/info/exclude (each kept while a file it covers is left)
+        \\  - worktrees in .lh-worktrees/ move to .localhub/worktrees/, except those
+        \\    a run uses, which the next update moves
         \\  --name <name>  Name of the project in lh serve and its URLs (default: the
         \\                 registered name, else the repository name)
         \\  --dry-run      Show what would change without writing anything
@@ -171,8 +182,9 @@ fn commandUsage(cmd: Command) []const u8 {
         .uninstall =>
         \\Usage: lh uninstall [--dry-run] [--purge]
         \\
-        \\Remove what init and update set up, and the project's registration in the
-        \\global config. Files you edited are kept.
+        \\Remove the project's registration in the global config, and what an
+        \\older lh wrote outside .localhub/, as `lh update` does. Files you edited
+        \\are kept. `lh uninstall-claude` removes the skills and hooks.
         \\  --dry-run  Show what would change without changing anything
         \\  --purge    Also delete .localhub/ (issues, proposals, memory)
         \\
@@ -220,6 +232,8 @@ fn commandUsage(cmd: Command) []const u8 {
         .guide => guide_cmd.usage,
         .@"ask-watch" => ask_watch_cmd.usage,
         .@"session-start" => session_start_cmd.usage,
+        .@"install-claude" => install_claude_cmd.usage,
+        .@"uninstall-claude" => install_claude_cmd.uninstall_usage,
         .wait => wait_cmd.usage,
         .serve => serve_cmd.usage,
         .proposal, .pr => proposal_cmd.usage,
@@ -302,6 +316,8 @@ pub fn main(init: std.process.Init) !void {
 
     switch (cmd) {
         .init, .serve, .generate, .@"safe-rm", .guide, .help, .version => {},
+        // In a project for it, anywhere with --global.
+        .@"install-claude", .@"uninstall-claude" => _ = try paths.enterProjectRoot(gpa, io),
         .track, .flush, .@"check-deny", .@"log-permission", .@"ask-watch", .@"session-start" => return runHook(init, cmd, args[2..], true),
         else => {
             if (!try paths.enterProjectRoot(gpa, io)) {
@@ -348,6 +364,8 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .init => try init_cmd.run(gpa, io, init.environ_map, sub_args),
         .update => try update_cmd.run(gpa, io, init.environ_map, sub_args),
         .uninstall => try uninstall_cmd.run(gpa, io, init.environ_map, sub_args),
+        .@"install-claude" => try install_claude_cmd.install(init.arena.allocator(), io, init.environ_map, sub_args, files.exists(io, paths.localhub_dir)),
+        .@"uninstall-claude" => try install_claude_cmd.uninstall(init.arena.allocator(), io, init.environ_map, sub_args, files.exists(io, paths.localhub_dir)),
         .issue => try app.run(init, sub_args, issue_cmd.run),
         .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
         .attach => try app.run(init, sub_args, attach_cmd.run),
@@ -417,6 +435,9 @@ test {
     _ = @import("cmd/guide.zig");
     _ = @import("cmd/session_start.zig");
     _ = @import("lib/hook.zig");
+    _ = @import("lib/claude.zig");
+    _ = @import("cmd/legacy.zig");
+    _ = @import("cmd/install_claude.zig");
     _ = @import("lib/running.zig");
     _ = @import("lib/db/commands.zig");
 }

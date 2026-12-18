@@ -18,26 +18,15 @@ pub const usage =
     \\  - HEAD is on a branch, not detached
     \\
     \\Then writes:
-    \\  .localhub/config                   repository name and base_branch (the current
-    \\                                     branch)
-    \\  .localhub/memory/ tmp/ cache/ .gitignore
-    \\                                     data; memory/patterns.jsonl starts empty
-    \\  .localhub/hooks/check-deny.sh      PreToolUse hook: deny destructive Bash commands
-    \\  .localhub/hooks/log-permission.sh  PermissionRequest hook: log permission prompts
-    \\  .localhub/installed-files          hashes that let update/uninstall spot your edits
-    \\  .claude/settings.local.json        registers the two hooks above, `lh track`
-    \\                                     (PostToolUse on Write|Edit), `lh ask-watch`
-    \\                                     (PostToolUse, UserPromptSubmit) and `lh flush`
-    \\                                     (Stop), and allows Bash(lh:*). Other settings are kept
-    \\  .claude/commands/lh-issue.md, lh-review.md, lh-status.md, lh-work.md
-    \\                                     slash commands /lh-issue, /lh-review, ...
-    \\  CLAUDE.local.md                    appends a "## localhub" section with the workflow
-    \\  .git/info/exclude                  adds all of the above, so none of it is committed
-    \\  ~/.config/localhub/config.json     registers the project, which `lh serve` shows
-    \\                                     ($XDG_CONFIG_HOME/localhub/ if that is set)
+    \\  .localhub/config                repository name and base_branch (the current branch)
+    \\  .localhub/memory/ tmp/ cache/   data; memory/patterns.jsonl starts empty
+    \\  .localhub/.gitignore            "*", so .localhub/ keeps itself out of git
+    \\  ~/.config/localhub/config.json  registers the project, which `lh serve` shows
+    \\                                  ($XDG_CONFIG_HOME/localhub/ if that is set)
     \\
-    \\It does not commit, create or switch branches, change .gitignore or
-    \\CLAUDE.md, or touch remotes.
+    \\It writes nothing else in the repository: not .gitignore, .git/info/exclude,
+    \\the git config or .claude/. It does not commit, create or switch branches, or
+    \\touch remotes. `lh install-claude` adds the skills and hooks for Claude Code.
     \\
     \\Options:
     \\  [name]         repository name shown by lh status (default: the directory name)
@@ -108,9 +97,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         try cli.print(io,
             \\Checks passed. Dry run: nothing is written.
             \\  create     {s}/config (repository_name = {s}, base_branch = {s})
-            \\  create     {s}/.gitignore, {s}/memory/patterns.jsonl
+            \\  create     {s}/memory/patterns.jsonl
             \\
-        , .{ paths.localhub_dir, repo_name, base_branch, paths.localhub_dir, paths.localhub_dir });
+        , .{ paths.localhub_dir, repo_name, base_branch, paths.localhub_dir });
         try update_cmd.apply(allocator, io, true);
         return registering.finish(arena, io, true);
     }
@@ -127,11 +116,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         .base_branch = base_branch,
     });
 
-    // Write .localhub/.gitignore
-    try cwd.writeFile(io, .{
-        .sub_path = paths.localhub_dir ++ "/.gitignore",
-        .data = "cache/\ntmp/\n*.lock\n",
-    });
+    try cwd.writeFile(io, .{ .sub_path = update_cmd.gitignore_path, .data = update_cmd.gitignore });
 
     // Write empty patterns.jsonl
     try cwd.writeFile(io, .{
@@ -148,9 +133,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         \\
     , .{ repo_name, base_branch });
 
-    // Install hooks, commands, CLAUDE.local.md, and exclude them from git
     try update_cmd.apply(allocator, io, false);
     try registering.finish(arena, io, false);
 
     try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh issue start 1\n  lh status\n");
+    try update_cmd.hintClaude(arena, io, environ);
 }

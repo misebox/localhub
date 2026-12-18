@@ -57,6 +57,8 @@ export PATH="$work/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID
 # The global config and the state of lh serve, away from the user's own.
 export XDG_CONFIG_HOME="$work/xdg-config" XDG_STATE_HOME="$work/xdg-state"
+# Where `lh install-claude --global` writes, instead of ~/.claude.
+export CLAUDE_CONFIG_DIR="$work/claude-config"
 
 passed=0
 fail() {
@@ -141,20 +143,20 @@ has "unknown option"
 ok "$lh" init --dry-run
 has "Dry run"
 has "base_branch = main"
-has "create     .claude/settings.local.json"
+has "create     .localhub/.gitignore"
 absent .localhub
-absent CLAUDE.local.md
-absent .claude
 ng "$lh" init a b
 absent .localhub
 
+# init writes only .localhub/, which keeps itself out of git.
 ok "$lh" init
 has "Base branch: main"
+has "lh install-claude --global"
 exists .localhub/config
-exists CLAUDE.local.md
-exists .claude/settings.local.json
-exists .claude/commands/lh-work.md
-[ -x .localhub/hooks/check-deny.sh ] || fail "check-deny.sh is not executable"
+[ "$(cat .localhub/.gitignore)" = "*" ] || fail ".localhub/.gitignore is not *"
+absent .claude
+absent CLAUDE.local.md
+if grep -qF localhub .git/info/exclude 2>/dev/null; then fail "init wrote .git/info/exclude"; fi
 clean
 ng "$lh" init
 has "already a localhub project"
@@ -163,8 +165,13 @@ ok "$lh" update --dry-run
 has "Dry run"
 lacks "create"
 ok "$lh" update
-has "unchanged  .claude/commands/lh-work.md"
+has "lh install-claude --global"
 lacks ".localhub/config"
+printf 'cache/\n' >.localhub/.gitignore
+ok "$lh" update
+has "update     .localhub/.gitignore"
+[ "$(cat .localhub/.gitignore)" = "*" ] || fail "update did not write .localhub/.gitignore"
+clean
 
 # update records the version of lh that ran it.
 cp .localhub/config "$work/config"
@@ -193,70 +200,7 @@ ok "$lh" config get repository_name
 has "別の名前"
 cp "$work/config" .localhub/config
 
-# With no record, a command as an older lh wrote it is replaced, and the
-# .lh-new file left next to it is removed.
-echo "left" >.claude/commands/lh-work.md.lh-new
-cat >.claude/commands/lh-work.md <<'EOF'
-自律的に issue を処理する:
-
-1. `lh issue list` で open の issue を確認する
-2. 最も優先度の高い issue を選び `lh issue show <id>` で内容を把握する
-3. issue のブランチに切り替えて実装を行う
-4. 実装完了後 `lh review start --issue <id>` でセルフレビューを実行する
-5. レビュー OK なら `lh issue close <id>`
-6. 行き詰まったら `lh issue block <id> "理由"` で記録し、次の issue へ移る
-7. 進捗は `lh issue comment <id> "状況"` で記録する
-
-ルール:
-- 3回試行して解決しない問題は block する
-- block 時は理由を具体的に記録する
-- 各 issue 完了時にコミットする
-
-$ARGUMENTS
-EOF
-grep -v 'lh-work.md' .localhub/installed-files >"$work/record"
-cp "$work/record" .localhub/installed-files
-ok "$lh" update
-has "update     .claude/commands/lh-work.md"
-contains .claude/commands/lh-work.md "lh pr create"
-absent .claude/commands/lh-work.md.lh-new
-
-# An edited command is kept; the new version goes next to it.
-echo "my note" >>.claude/commands/lh-work.md
-ok "$lh" update
-has "keep       .claude/commands/lh-work.md"
-exists .claude/commands/lh-work.md.lh-new
-contains .claude/commands/lh-work.md "my note"
-clean
-
-# The localhub section of CLAUDE.local.md: an old version lh wrote is replaced,
-# your notes around it stay, and an edited section is kept.
-cp CLAUDE.local.md "$work/section.md"
-old_section=$'## localhub\n\nold text'
-printf '# My notes\n\n%s\n\n## Mine\nkeep me\n' "$old_section" >CLAUDE.local.md
-if command -v sha256sum >/dev/null 2>&1; then sha256=(sha256sum); else sha256=(shasum -a 256); fi
-old_hash=$(printf '%s' "$old_section" | "${sha256[@]}" | cut -d' ' -f1)
-grep -v 'CLAUDE.local.md#localhub' .localhub/installed-files >"$work/record"
-echo "$old_hash CLAUDE.local.md#localhub" >>"$work/record"
-cp "$work/record" .localhub/installed-files
-ok "$lh" update
-has "update     CLAUDE.local.md"
-lacks "old text"
-contains CLAUDE.local.md "# My notes"
-contains CLAUDE.local.md "keep me"
-contains CLAUDE.local.md "lh issue create"
-if grep -qF "old text" CLAUDE.local.md; then fail "old section left in CLAUDE.local.md"; fi
-ok "$lh" update
-has "unchanged  CLAUDE.local.md"
-
-printf '## localhub\n\nmy own words\n' >CLAUDE.local.md
-ok "$lh" update
-has "keep       CLAUDE.local.md"
-contains CLAUDE.local.md "my own words"
-contains CLAUDE.local.md.lh-new "lh issue create"
-clean
-cp "$work/section.md" CLAUDE.local.md
-
+. "$scripts/e2e-claude.sh"
 . "$scripts/e2e-projects.sh"
 . "$scripts/e2e-items.sh"
 . "$scripts/e2e-migrate.sh"
@@ -344,30 +288,21 @@ has "Second"
 
 # ── uninstall ─────────────────────────────────────────────────────────
 ok "$lh" uninstall --dry-run
-has "keep       .claude/commands/lh-work.md"
-exists .claude/commands/lh-review.md
+has "Dry run"
 ok "$lh" uninstall
-absent .claude/commands/lh-review.md
-absent .claude/commands/lh-work.md.lh-new
-absent .claude/settings.local.json
-absent CLAUDE.local.md
-exists .claude/commands/lh-work.md
+has "Kept .localhub/"
 exists .localhub/lh.db
 clean
+# --purge does not delete worktrees.
+git worktree add -q .localhub/worktrees/w -b purge-test
+ng "$lh" uninstall --purge
+has "git worktree remove"
+exists .localhub/lh.db
+git worktree remove .localhub/worktrees/w
+git branch -q -d purge-test
 ok "$lh" uninstall --purge
 absent .localhub
 clean
-
-# Settings and notes the user had before lh are kept.
-new_repo p2
-mkdir -p .claude
-printf '{"model":"x"}\n' >.claude/settings.local.json
-printf '# Mine\n' >CLAUDE.local.md
-ok "$lh" init
-ok "$lh" uninstall --purge
-contains .claude/settings.local.json '"model": "x"'
-if grep -qF 'lh' .claude/settings.local.json; then fail "lh settings left in settings.local.json"; fi
-[ "$(cat CLAUDE.local.md)" = "# Mine" ] || fail "CLAUDE.local.md changed: $(cat CLAUDE.local.md)"
 
 # ── safe-rm ───────────────────────────────────────────────────────────
 # Every refusal must leave all files unchanged, and every deletion must remove

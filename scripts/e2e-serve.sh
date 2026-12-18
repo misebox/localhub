@@ -386,7 +386,8 @@ http 200 GET $api/policy
 has '"body":"# Rules\n"'
 ng "$lh" policy set --file
 ng "$lh" policy nope
-contains CLAUDE.local.md "@.localhub/policy.md"
+printf '{"cwd":"%s"}' "$PWD" | "$lh" session-start >"$out" || fail "session-start failed"
+has "# Rules"
 
 http 200 GET $api/patterns
 has '{"patterns":[]}'

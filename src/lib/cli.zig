@@ -20,6 +20,12 @@ pub fn print(io: Io, comptime fmt: []const u8, args: anytype) !void {
     try w.interface.flush();
 }
 
+/// One line of what a setup command does to a file: "  create     path (note)".
+pub fn report(io: Io, action: []const u8, path: []const u8, note: []const u8) !void {
+    if (note.len == 0) return print(io, "  {s: <10} {s}\n", .{ action, path });
+    try print(io, "  {s: <10} {s} ({s})\n", .{ action, path, note });
+}
+
 /// Print formatted text to stderr, ignoring write errors.
 pub fn printErr(io: Io, comptime fmt: []const u8, args: anytype) void {
     var buf: [1024]u8 = undefined;

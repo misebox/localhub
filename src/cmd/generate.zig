@@ -1,43 +1,25 @@
 const std = @import("std");
+const claude = @import("../lib/claude.zig");
 const cli = @import("../lib/cli.zig");
-
-// Embedded resources
-const hooks_template = @embedFile("../resources/hooks.json");
-const review_cmd_template = @embedFile("../resources/lh-review.md");
-const issue_cmd_template = @embedFile("../resources/lh-issue.md");
-const status_cmd_template = @embedFile("../resources/lh-status.md");
-const work_cmd_template = @embedFile("../resources/lh-work.md");
-const prompts_template = @embedFile("../resources/claude-md-section.md");
-const check_deny_script = @embedFile("../resources/check-deny.sh");
-const log_permission_script = @embedFile("../resources/log-permission.sh");
 
 pub const usage =
     \\Usage: lh generate <target>
     \\
+    \\Print what `lh install-claude` writes.
+    \\
     \\Targets:
-    \\  hooks      Output settings.local.json hooks configuration
-    \\  commands   Output slash command files
-    \\  prompts    Output CLAUDE.local.md section
+    \\  hooks    the hooks and the permission merged into the settings
+    \\  skills   SKILL.md of each skill, as installed in a project
     \\
 ;
 
 pub fn run(io: std.Io, args: []const [:0]const u8) !void {
     if (args.len == 0) return cli.write(io, usage);
-
     const target: []const u8 = args[0];
-
-    if (std.mem.eql(u8, target, "hooks")) {
-        try cli.write(io, hooks_template ++
-            "\n=== .localhub/hooks/check-deny.sh ===\n" ++ check_deny_script ++
-            "\n=== .localhub/hooks/log-permission.sh ===\n" ++ log_permission_script);
-    } else if (std.mem.eql(u8, target, "commands")) {
-        try cli.write(io, "=== .claude/commands/lh-review.md ===\n" ++ review_cmd_template ++
-            "\n=== .claude/commands/lh-issue.md ===\n" ++ issue_cmd_template ++
-            "\n=== .claude/commands/lh-status.md ===\n" ++ status_cmd_template ++
-            "\n=== .claude/commands/lh-work.md ===\n" ++ work_cmd_template);
-    } else if (std.mem.eql(u8, target, "prompts")) {
-        try cli.write(io, prompts_template);
-    } else {
-        cli.fail(io, "unknown generate target (run `lh generate --help`)", .{});
+    if (std.mem.eql(u8, target, "hooks")) return cli.write(io, claude.hooks_template);
+    if (!std.mem.eql(u8, target, "skills")) cli.fail(io, "unknown generate target (run `lh generate --help`)", .{});
+    inline for (claude.skills, 0..) |skill, i| {
+        const separator = if (i == 0) "" else "\n";
+        try cli.write(io, separator ++ "=== skills/" ++ skill.name ++ "/SKILL.md ===\n" ++ comptime claude.skillContent(skill, false));
     }
 }

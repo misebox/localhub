@@ -98,10 +98,13 @@ silent
 hook ../../x UserPromptSubmit
 silent
 
-# update takes out the hooks of older versions.
+# install-claude takes out the hooks of older versions.
+mkdir -p .claude
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"lh review-watch check"}]}]}}' >.claude/settings.local.json
-ok "$lh" update
+ok "$lh" install-claude
 contains .claude/settings.local.json "lh ask-watch"
 if grep -qF "review-watch" .claude/settings.local.json; then fail "an old hook is left"; fi
+ok "$lh" uninstall-claude
+absent .claude
 clean
 cd "$p1" || exit 1
