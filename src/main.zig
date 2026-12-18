@@ -145,19 +145,24 @@ fn commandUsage(cmd: Command) []const u8 {
     return switch (cmd) {
         .init => init_cmd.usage,
         .update =>
-        \\Usage: lh update [--dry-run]
+        \\Usage: lh update [--name <name>] [--dry-run]
         \\
         \\Refresh hooks, slash commands and CLAUDE.local.md. Files you edited are
         \\kept; the new version is written next to them as .lh-new.
         \\Issues and reviews that an older lh kept in files are moved to the
         \\database; the files go to .localhub/backup/.
-        \\  --dry-run  Show what would change without writing anything
+        \\Registers the project in the global config (~/.config/localhub/config.json),
+        \\which `lh serve` shows all registered projects from.
+        \\  --name <name>  Name of the project in lh serve and its URLs (default: the
+        \\                 registered name, else the repository name)
+        \\  --dry-run      Show what would change without writing anything
         \\
         ,
         .uninstall =>
         \\Usage: lh uninstall [--dry-run] [--purge]
         \\
-        \\Remove what init and update set up. Files you edited are kept.
+        \\Remove what init and update set up, and the project's registration in the
+        \\global config. Files you edited are kept.
         \\  --dry-run  Show what would change without changing anything
         \\  --purge    Also delete .localhub/ (issues, proposals, memory)
         \\
@@ -289,9 +294,9 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
     const gpa = init.gpa;
     const io = init.io;
     switch (cmd) {
-        .init => try init_cmd.run(gpa, io, sub_args),
-        .update => try update_cmd.run(gpa, io, init.environ_map.get("HOME"), sub_args),
-        .uninstall => try uninstall_cmd.run(gpa, io, sub_args),
+        .init => try init_cmd.run(gpa, io, init.environ_map, sub_args),
+        .update => try update_cmd.run(gpa, io, init.environ_map, sub_args),
+        .uninstall => try uninstall_cmd.run(gpa, io, init.environ_map, sub_args),
         .issue => try app.run(init, sub_args, issue_cmd.run),
         .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
         .attach => try app.run(init, sub_args, attach_cmd.run),
@@ -349,6 +354,7 @@ test {
     _ = @import("lib/json.zig");
     _ = @import("lib/markdown.zig");
     _ = @import("lib/web.zig");
+    _ = @import("lib/global_config.zig");
     _ = @import("lib/app.zig");
     _ = @import("lib/sessions.zig");
     _ = @import("cmd/serve.zig");

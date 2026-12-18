@@ -3,7 +3,7 @@
 //! Listens on 127.0.0.1 only, and answers only requests whose Host is 127.0.0.1 or
 //! localhost with its port, which keeps out web pages that point their own host
 //! name at 127.0.0.1. Requests need a cookie holding a random token, kept in
-//! .localhub/tmp/serve, so other users of the machine cannot read the data;
+//! $XDG_STATE_HOME/localhub/serve, so other users of the machine cannot read the data;
 //! "/auth/<token>" sets it. `--no-auth` drops the token. What changes data must
 //! come from a page of this server.
 
@@ -16,6 +16,7 @@ const Context = @import("../api/context.zig").Context;
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
+const global_config = @import("../lib/global_config.zig");
 const GitCache = @import("../lib/git_cache.zig").GitCache;
 const migrate = @import("../lib/migrate.zig");
 const paths = @import("../lib/paths.zig");
@@ -82,7 +83,8 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
     // Paths in requests are from the root of the project.
     paths.invocation_dir = try std.process.currentPathAlloc(io, arena);
 
-    const previous = try web.readState(arena, io);
+    const dirs = try global_config.Dirs.fromEnviron(arena, init.environ_map);
+    const previous = try web.readState(arena, io, dirs);
     if (previous) |last| {
         if (web.isServing(io, last)) cli.fail(io, "lh serve is already running: {s}", .{try last.url(arena, "/")});
     }
@@ -101,7 +103,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         .environ = init.environ_map,
     };
     defer server.cache.deinit();
-    try web.writeState(arena, io, server.state);
+    try web.writeState(arena, io, dirs, server.state);
 
     const url = try server.state.url(arena, "/");
     try cli.print(io, "Serving {s}  (Ctrl-C to stop)\n", .{url});

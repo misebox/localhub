@@ -55,6 +55,8 @@ mkdir -p "$work/bin"
 ln -s "$lh" "$work/bin/lh"
 export PATH="$work/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID
+# The global config and the state of lh serve, away from the user's own.
+export XDG_CONFIG_HOME="$work/xdg-config" XDG_STATE_HOME="$work/xdg-state"
 
 passed=0
 fail() {
@@ -255,6 +257,7 @@ contains CLAUDE.local.md.lh-new "lh issue create"
 clean
 cp "$work/section.md" CLAUDE.local.md
 
+. "$scripts/e2e-projects.sh"
 . "$scripts/e2e-items.sh"
 . "$scripts/e2e-migrate.sh"
 . "$scripts/e2e-serve.sh"

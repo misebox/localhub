@@ -14,7 +14,7 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
     var page: web.Options = .{};
     for (args) |arg| if (!page.take(arg)) app.fail("unknown argument: {s} (usage: lh status [--web])", .{arg});
     page.check(app.io);
-    if (page.web) return web.open(app.arena, app.io, "/", page);
+    if (page.web) return web.open(app, "/", page);
 
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);

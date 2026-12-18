@@ -518,7 +518,7 @@ fn list(app: *App, args: *Args) !void {
             try path.writer.writeAll("&label=");
             try refs.writeEncoded(&path.writer, name);
         }
-        return web.open(app.arena, app.io, path.written(), page);
+        return web.open(app, path.written(), page);
     }
     if (is_json) return print_json.all(app, lists.listIssues, .{
         .state = @tagName(shown),

@@ -3,12 +3,15 @@ const Io = std.Io;
 const cli = @import("../lib/cli.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
+const global_config = @import("../lib/global_config.zig");
 const paths = @import("../lib/paths.zig");
 const config_mod = @import("../lib/config.zig");
 const db_path = @import("../lib/db.zig").db_path;
 const lock_mod = @import("../lib/lock.zig");
 const migrate = @import("../lib/migrate.zig");
 const version = @import("build_options").version;
+
+const Allocator = std.mem.Allocator;
 
 // Embedded resources
 pub const hooks_template = @embedFile("../resources/hooks.json");
@@ -93,19 +96,32 @@ const Action = enum {
     append,
 };
 
-/// `home`: where the user's name may be set.
-pub fn run(allocator: std.mem.Allocator, io: Io, home: ?[]const u8, args: []const [:0]const u8) !void {
+pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Environ.Map, args: []const [:0]const u8) !void {
+    const usage = "usage: lh update [--name <name>] [--dry-run]";
     var dry_run = false;
-    for (args) |a| {
-        if (std.mem.eql(u8, a, "--dry-run")) {
+    var name: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        if (std.mem.eql(u8, args[i], "--dry-run")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, args[i], "--name")) {
+            i += 1;
+            if (i == args.len) cli.fail(io, "--name needs a name ({s})", .{usage});
+            name = args[i];
         } else {
-            cli.fail(io, "unknown argument: {s} (usage: lh update [--dry-run])", .{a});
+            cli.fail(io, "unknown argument: {s} ({s})", .{ args[i], usage });
         }
     }
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const repository = try config_mod.read(arena, io, config_mod.path);
+    const registering: Registering = try .prepare(arena, io, environ, name, repository.repository_name);
+
     if (dry_run) try cli.write(io, "Dry run: nothing is written.\n");
-    try moveToDatabase(allocator, io, home, dry_run);
+    try moveToDatabase(allocator, io, environ.get("HOME"), dry_run);
     try apply(allocator, io, dry_run);
+    try registering.finish(arena, io, dry_run);
 }
 
 fn moveToDatabase(allocator: std.mem.Allocator, io: Io, home: ?[]const u8, dry_run: bool) !void {
@@ -242,6 +258,72 @@ fn updateConfig(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
 
 fn needsName(repository_name: []const u8, directory_name: []const u8) bool {
     return !std.unicode.utf8ValidateSlice(repository_name) and std.unicode.utf8ValidateSlice(directory_name);
+}
+
+// ── Registration ───────────────────────────────────────────────────
+
+/// The registration of this project in the global config, checked but not written.
+pub const Registering = struct {
+    dirs: global_config.Dirs,
+    registration: global_config.Registration,
+    /// Null if the config has it already, by the same name.
+    action: ?Action,
+
+    /// Fails if the name cannot be used. `name`: from --name, else the
+    /// registered name, else from the repository name. Run in the project's root.
+    pub fn prepare(arena: Allocator, io: Io, environ: *const std.process.Environ.Map, name: ?[]const u8, repository_name: []const u8) !Registering {
+        const dirs = try global_config.Dirs.fromEnviron(arena, environ);
+        const config = try readGlobal(arena, io, dirs);
+        const root = try global_config.currentRoot(arena, io);
+        const registered = config.findByPath(root);
+        const chosen = name orelse if (registered) |i| config.projects[i].name else try global_config.defaultName(arena, repository_name);
+        if (global_config.checkName(chosen)) |reason| cli.fail(io, "cannot name the project {s}: {s}", .{ chosen, reason });
+        const clash = try arena.create([]const u8);
+        const registering: Registering = .{
+            .dirs = dirs,
+            .registration = .{ .root = root, .name = chosen, .clash = clash },
+            .action = if (registered == null) .create else .update,
+        };
+        registering.registration.check(config) catch |err| return registering.fail(io, err);
+        if (registering.registration.isDone(config)) return .{ .dirs = dirs, .registration = registering.registration, .action = null };
+        return registering;
+    }
+
+    pub fn finish(registering: Registering, arena: Allocator, io: Io, dry_run: bool) !void {
+        const action = registering.action orelse return;
+        const note = try std.fmt.allocPrint(arena, "project {s}", .{registering.registration.name});
+        try report(io, action, try registering.dirs.configPath(arena), note);
+        if (dry_run) return;
+        global_config.update(arena, io, registering.dirs, registering.registration) catch |err| switch (err) {
+            error.InvalidConfig => failInvalid(arena, io, registering.dirs),
+            else => return registering.fail(io, err),
+        };
+    }
+
+    fn fail(registering: Registering, io: Io, err: anyerror) anyerror {
+        switch (err) {
+            error.NameTaken => cli.fail(
+                io,
+                "the project {s} has the same name in URLs as {s}: choose another name with --name",
+                .{ registering.registration.clash.*, registering.registration.name },
+            ),
+            error.ConfigLocked => cli.fail(io, "another lh is changing the global config: try again", .{}),
+            else => return err,
+        }
+    }
+};
+
+/// The global config. Fails if it cannot be read.
+pub fn readGlobal(arena: Allocator, io: Io, dirs: global_config.Dirs) !global_config.Config {
+    return global_config.read(arena, io, dirs) catch |err| switch (err) {
+        error.InvalidConfig => failInvalid(arena, io, dirs),
+        else => return err,
+    };
+}
+
+fn failInvalid(arena: Allocator, io: Io, dirs: global_config.Dirs) noreturn {
+    const path = dirs.configPath(arena) catch "the global config";
+    cli.fail(io, "{s} is not valid: fix or delete it", .{path});
 }
 
 fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {

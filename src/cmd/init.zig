@@ -7,7 +7,7 @@ const paths = @import("../lib/paths.zig");
 const update_cmd = @import("update.zig");
 
 pub const usage =
-    \\Usage: lh init [name] [--dry-run]
+    \\Usage: lh init [name] [--name <name>] [--dry-run]
     \\
     \\Set up localhub in this git repository. Run it at the repository root,
     \\on the branch that new issue branches should start from.
@@ -33,24 +33,35 @@ pub const usage =
     \\                                     slash commands /lh-issue, /lh-review, ...
     \\  CLAUDE.local.md                    appends a "## localhub" section with the workflow
     \\  .git/info/exclude                  adds all of the above, so none of it is committed
+    \\  ~/.config/localhub/config.json     registers the project, which `lh serve` shows
+    \\                                     ($XDG_CONFIG_HOME/localhub/ if that is set)
     \\
     \\It does not commit, create or switch branches, change .gitignore or
     \\CLAUDE.md, or touch remotes.
     \\
     \\Options:
-    \\  [name]     repository name shown by lh status (default: the directory name)
-    \\  --dry-run  run the checks and list what would be written, without writing
+    \\  [name]         repository name shown by lh status (default: the directory name)
+    \\  --name <name>  name of the project in lh serve and its URLs (default: the
+    \\                 repository name); it must differ from the other projects'
+    \\  --dry-run      run the checks and list what would be written, without writing
     \\
     \\Undo with `lh uninstall` (`lh uninstall --purge` also deletes .localhub/).
     \\
 ;
 
-pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Environ.Map, args: []const [:0]const u8) !void {
     var dry_run = false;
     var name: ?[]const u8 = null;
-    for (args) |arg| {
+    var project_name: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
         if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--name")) {
+            i += 1;
+            if (i == args.len) cli.fail(io, "--name needs a name (run `lh init --help`)", .{});
+            project_name = args[i];
         } else if (std.mem.startsWith(u8, arg, "-")) {
             cli.fail(io, "unknown option: {s} (run `lh init --help`)", .{arg});
         } else if (name == null) {
@@ -88,6 +99,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
         cli.fail(io, "HEAD is detached: switch to the branch issues should start from, then run `lh init`", .{});
     defer allocator.free(base_branch);
 
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const registering: update_cmd.Registering = try .prepare(arena, io, environ, project_name, repo_name);
+
     if (dry_run) {
         try cli.print(io,
             \\Checks passed. Dry run: nothing is written.
@@ -95,7 +111,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
             \\  create     {s}/.gitignore, {s}/memory/patterns.jsonl
             \\
         , .{ paths.localhub_dir, repo_name, base_branch, paths.localhub_dir, paths.localhub_dir });
-        return update_cmd.apply(allocator, io, true);
+        try update_cmd.apply(allocator, io, true);
+        return registering.finish(arena, io, true);
     }
 
     // Create directory structure (update also ensures dirs, but init needs them for config write)
@@ -133,6 +150,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 
     // Install hooks, commands, CLAUDE.local.md, and exclude them from git
     try update_cmd.apply(allocator, io, false);
+    try registering.finish(arena, io, false);
 
     try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh issue start 1\n  lh status\n");
 }

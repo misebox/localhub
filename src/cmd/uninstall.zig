@@ -5,6 +5,7 @@ const cli = @import("../lib/cli.zig");
 const Exclude = @import("../lib/exclude.zig").Exclude;
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const global_config = @import("../lib/global_config.zig");
 const paths = @import("../lib/paths.zig");
 const update = @import("update.zig");
 
@@ -21,7 +22,7 @@ const Action = enum {
 };
 
 /// Undo what `lh init` and `lh update` set up. Data in .localhub/ is kept unless --purge.
-pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
+pub fn run(gpa: Allocator, io: Io, environ: *const std.process.Environ.Map, args: []const [:0]const u8) !void {
     var dry_run = false;
     var purge = false;
     for (args) |a| {
@@ -73,6 +74,8 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
     // CLAUDE.local.md
     const claude_md_gone = try uninstallPrompts(arena, io, dry_run, installed);
 
+    try unregister(arena, io, environ, dry_run);
+
     // .localhub/
     if (purge) {
         try report(io, .purge, lh ++ "/", "issues, proposals, memory and all other lh data");
@@ -111,6 +114,21 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
             \\
         );
     }
+}
+
+/// Takes the project out of the global config.
+fn unregister(arena: Allocator, io: Io, environ: *const std.process.Environ.Map, dry_run: bool) !void {
+    const dirs = try global_config.Dirs.fromEnviron(arena, environ);
+    const root = try global_config.currentRoot(arena, io);
+    const config = try update.readGlobal(arena, io, dirs);
+    const i = config.findByPath(root) orelse return;
+    const note = try std.fmt.allocPrint(arena, "project {s}", .{config.projects[i].name});
+    try report(io, .edit, try dirs.configPath(arena), note);
+    if (dry_run) return;
+    global_config.update(arena, io, dirs, global_config.Removal{ .root = root }) catch |err| switch (err) {
+        error.ConfigLocked => cli.fail(io, "another lh is changing the global config: try again", .{}),
+        else => return err,
+    };
 }
 
 fn report(io: Io, action: Action, path: []const u8, note: []const u8) !void {

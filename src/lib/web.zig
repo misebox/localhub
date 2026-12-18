@@ -3,16 +3,20 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
+const App = @import("app.zig").App;
 const cli = @import("cli.zig");
 const files = @import("files.zig");
-const paths = @import("paths.zig");
+const global_config = @import("global_config.zig");
 const refs = @import("refs.zig");
 
 const Allocator = std.mem.Allocator;
+const Dirs = global_config.Dirs;
 
-/// "<port> <token> <auth|open>" of the last `lh serve`. The token is kept, so the
-/// browser's cookie stays good after a restart on the same port.
-pub const state_path = paths.localhub_dir ++ "/tmp/serve";
+/// "<port> <token> <auth|open>" of the last `lh serve`, in the state folder. The
+/// token is kept, so the browser's cookie stays good after a restart on the same port.
+fn statePath(arena: Allocator, dirs: Dirs) ![]const u8 {
+    return std.fs.path.join(arena, &.{ dirs.state, "serve" });
+}
 
 pub const Options = struct {
     web: bool = false,
@@ -57,26 +61,42 @@ pub const State = struct {
     }
 };
 
-pub fn readState(arena: Allocator, io: Io) !?State {
-    const text = try files.readOptional(io, arena, state_path, 256) orelse return null;
+pub fn readState(arena: Allocator, io: Io, dirs: Dirs) !?State {
+    const text = try files.readOptional(io, arena, try statePath(arena, dirs), 256) orelse return null;
     var fields = std.mem.tokenizeAny(u8, text, " \n");
     const port = std.fmt.parseInt(u16, fields.next() orelse return null, 10) catch return null;
     const token = fields.next() orelse return null;
     return .{ .port = port, .token = token, .auth = !std.mem.eql(u8, fields.next() orelse "auth", "open") };
 }
 
-pub fn writeState(arena: Allocator, io: Io, state: State) !void {
-    try Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(state_path) orelse ".");
+pub fn writeState(arena: Allocator, io: Io, dirs: Dirs, state: State) !void {
+    try Io.Dir.cwd().createDirPath(io, dirs.state);
     const mode = if (state.auth) "auth" else "open";
-    try files.writeAtomic(io, state_path, try std.fmt.allocPrint(arena, "{d} {s} {s}\n", .{ state.port, state.token, mode }));
+    try files.writeAtomic(io, try statePath(arena, dirs), try std.fmt.allocPrint(arena, "{d} {s} {s}\n", .{ state.port, state.token, mode }));
 }
 
-/// Opens a page of the running `lh serve`, or only prints its URL.
-pub fn open(arena: Allocator, io: Io, path: []const u8, options: Options) !void {
+/// Opens a page of this project in the running `lh serve`, or only prints its
+/// URL. `path` is from the project's pages: "/3".
+pub fn open(app: *App, path: []const u8, options: Options) !void {
+    const arena = app.arena;
+    const io = app.io;
+    const environ = app.environ orelse return error.NoEnviron;
+    const dirs = try Dirs.fromEnviron(arena, environ);
     const not_running = "lh serve is not running; start it in another terminal with `lh serve`";
-    const state = try readState(arena, io) orelse cli.fail(io, not_running, .{});
+    const state = try readState(arena, io, dirs) orelse cli.fail(io, not_running, .{});
     if (!isServing(io, state)) cli.fail(io, not_running, .{});
-    const url = try state.url(arena, path);
+
+    const config = global_config.read(arena, io, dirs) catch |err| switch (err) {
+        error.InvalidConfig => cli.fail(io, "{s} is not valid", .{try dirs.configPath(arena)}),
+        else => return err,
+    };
+    const root = try global_config.currentRoot(arena, io);
+    const index = config.findByPath(root) orelse cli.fail(io, "this project is not registered: run `lh update`", .{});
+    const project_path = try std.fmt.allocPrint(arena, "/projects/{s}{s}", .{
+        try global_config.urlName(arena, config.projects[index].name),
+        if (std.mem.eql(u8, path, "/")) "" else path,
+    });
+    const url = try state.url(arena, project_path);
     try cli.print(io, "{s}\n", .{url});
     if (!options.no_open and !openInBrowser(arena, io, url)) {
         cli.warn(io, "could not open a browser; open the URL above", .{});

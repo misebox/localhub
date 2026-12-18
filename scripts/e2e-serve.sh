@@ -19,7 +19,7 @@ start_serve() {
         sleep 0.1
     done
     kill -0 "$serve_pid" 2>/dev/null || fail "lh serve did not start: $(cat "$work/serve.log")"
-    read -r port token _ <.localhub/tmp/serve
+    read -r port token _ <"$XDG_STATE_HOME/localhub/serve"
     cookie="lh_$port=$token"
     host="127.0.0.1:$port"
     origin="http://$host"
@@ -108,9 +108,9 @@ has '"total":2,"counts":{"all":2,"open":2}'
 ok "$lh" pr list --all --json
 has '"items":[]'
 ok "$lh" show 1 --web --no-open
-has "/auth/$token?next=/1"
+has "/auth/$token?next=/projects/serve/1"
 ok "$lh" issue list --web --no-open
-has "next=/issues%3Fstate%3Dopen"
+has "next=/projects/serve/issues%3Fstate%3Dopen"
 ng "$lh" show 99 --web --no-open
 http 409 PATCH /api/items/1 '{"title":"Again","body":"New","revision":0}'
 has '"code":"edit_conflict"'
