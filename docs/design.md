@@ -323,6 +323,70 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
 | `version` | | ファイルを書いた lh のバージョン（読み取り専用） |
 
+## 複数のプロジェクト
+
+1 つの `lh serve` が、登録したすべてのプロジェクトを扱う。データは各プロジェクトの `.localhub/` に置いたままにする。
+
+### グローバル設定
+
+`$XDG_CONFIG_HOME/localhub/config.yaml` に 1 つだけ置く。`XDG_CONFIG_HOME` がなければ `~/.config/localhub/config.yaml`。ポートなどの設定と、登録したプロジェクトの一覧を入れる。
+
+```yaml
+port: 10641
+strict_port: false
+projects:
+  - name: sqbyte
+    path: /Users/me/work/sqbyte
+    visible: true
+```
+
+| キー | 初期値 | 意味 |
+|---|---|---|
+| `port` | `10641` | `lh serve` のポート |
+| `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
+| `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
+
+- lh が読み書きするのは、上の形の YAML だけ。コメントは書き直すときに消える。知らないキーは残す。
+- 書き換えは、同じフォルダの空のファイル `config.lock` を `flock` でノンブロッキングでロックしてから行う。ロックが取れなければエラーで終わる。ロック、読み込み、変更、一時ファイルに書いてリネーム、ロックの解除の順。
+- ファイルは、何かを保存するときに初めて書く。
+- `lh serve` のポートとトークンは、`$XDG_STATE_HOME/localhub/serve`（なければ `~/.local/state/localhub/serve`）に置く。設定ファイルには書かない。
+
+### 登録
+
+- `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外す。
+- パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
+- 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
+- 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
+- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。
+
+### lh serve
+
+- どのフォルダで起動しても、登録したすべてのプロジェクトを扱う。すでに動いていれば、その URL を表示して終わる。
+- ポートは `port`。使われていれば、空いているポートで開いて表示する。`strict_port` が `true` ならエラーで止まる。`--port` はこの回だけ `port` の代わりになる。
+- リクエストごとに、管理名から登録フォルダを引き、そのプロジェクトの `.localhub/` と git を使う。そのプロジェクトで lh のほかのプロセスが動いていなくてもよい。
+- コマンドの実行と worktree も、管理名から引いた登録フォルダと、その `.localhub/` の下で行う。
+- プロジェクトの DB のスキーマが新しすぎるなど、開けないプロジェクトは、ダッシュボードに理由を出し、ほかのプロジェクトは使える。
+
+### URL
+
+- どの起動方法でも、同じ形の URL を使う。
+- プロジェクトのページは `/projects/<管理名>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
+- `/` はダッシュボード、`/settings` はグローバル設定。どちらもプロジェクトの外。
+- `lh show 13 --web` などが開く URL も、`/projects/<管理名>/13` の形。
+- プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
+
+### ダッシュボード
+
+- プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、ランのどれかが最後に変わった時刻。
+- カードには、管理名、`repository_name`、開いている issue と proposal の件数を出す。押すとそのプロジェクトの Overview を開く。
+- `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
+
+### グローバル設定の画面
+
+- 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
+- `port` と `strict_port` を変えられる。ポートの変更は、次に `lh serve` を起動したときに使う。
+- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
+
 ## 方針とメモリ
 
 特定の issue に属さない文章は 2 種類ある。
@@ -460,6 +524,9 @@ lh pr unlink 13 <issue>...
 プロジェクト全体の操作。
 
 ```
+lh init [--name <管理名>]
+lh update [--name <管理名>]
+lh serve [--port <n>] [--no-open] [--no-auth]
 lh policy
 lh policy set <text> | --file <path>
 lh memory add <pattern> [--context <ctx>]
@@ -553,6 +620,19 @@ erDiagram
 ## API
 
 `lh serve` が `/api/` で返す。画面は `lh` と同じバイナリに入っているので、API にバージョンは付けない。
+
+- プロジェクトの API は `/api/projects/<管理名>/` の下。下の表のパスは、この下からのもの（`/api/projects/sqbyte/items`）。
+- プロジェクトの外の API:
+
+| メソッドとパス | 内容 |
+|---|---|
+| `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null }] }`。最後に動きがあった順。`problem` は開けない理由 |
+| `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `GET /api/projects` と同じ |
+| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "path": "…/config.yaml" }` |
+| `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true }`。変えるものだけを送る。応答は `GET` と同じ |
+| `GET /api/revision` | すべての登録プロジェクトのデータと、グローバル設定が変わると変わる値 |
+
+- グローバル設定のロックが取れないときは 409 `config_locked`。
 
 ### 共通
 
@@ -837,6 +917,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 ## Web 画面
 
 `web/` に置く。Bun、TypeScript、Solid 2.0.5、soluid 0.3.0、Vite を使う。
+
+下の表は、1 つのプロジェクトのページ。パスは `/projects/<管理名>` の下からのもの。`/` のダッシュボードと `/settings` のグローバル設定は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
 
 | パス | 画面 |
 |---|---|
