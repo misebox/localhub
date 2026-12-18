@@ -411,24 +411,25 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 ### 置き場所
 
-- リポジトリに置くのは `.localhub/` だけ。Claude Code のためのファイルは、ユーザー単位の場所に置き、すべてのプロジェクトで共通にする。
+- `lh init` と `lh update` が書くのは `.localhub/` だけ。Claude Code のためのファイルは `lh install-claude` が書く。
 - `.localhub/.gitignore` の中身は `*` 1 行。`.localhub/` は自分自身を丸ごと git の対象から外す。lh は、`.gitignore`、`.git/info/exclude`、git の設定を書かない。
 - worktree（`lh issue start --worktree` と、コマンズの専用の worktree）は `.localhub/worktrees/` に置く。`lh safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
-- ユーザー単位の場所は `~/.claude/`。`CLAUDE_CONFIG_DIR` があればそのフォルダ。
-
-| 置くもの | 場所 |
-|---|---|
-| スキル `lh-work`、`lh-review`、`lh-issue`、`lh-status` | `~/.claude/skills/<名前>/SKILL.md` |
-| hook と `Bash(lh:*)` の許可 | `~/.claude/settings.json` に足す。ほかの設定は残す |
 
 ### lh install-claude
 
-- 上の表のものを入れる。入れ直すと、新しい版に置き換える。
-- 置き換えと取り外しの規則は、プロジェクトのファイルと同じ。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。lh が書いた内容のハッシュは、グローバル設定のフォルダの `claude-files` に記録する。
-- `settings.json` を読めなければ、何も変えずに `settings.json.lh-new` を書く。
-- `lh uninstall-claude` は、lh が足したものだけを取り外す。
-- `lh init` と `lh update` は、入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
-- スキルは `disable-model-invocation: true` にする。利用者が `/lh-work` などで呼ぶときだけ読み込まれ、localhub を使わないプロジェクトで AI が読み込むことはない。
+`lh install-claude` はプロジェクトの `.claude/` だけに書く。`--global` を付けると、ユーザー単位の `~/.claude/`（`CLAUDE_CONFIG_DIR` があればそのフォルダ）だけに書き、すべてのプロジェクトで共通にする。
+
+| 置くもの | `lh install-claude` | `lh install-claude --global` |
+|---|---|---|
+| スキル `lh-work`、`lh-review`、`lh-issue`、`lh-status` | `.claude/skills/<名前>/SKILL.md` | `~/.claude/skills/<名前>/SKILL.md` |
+| hook と `Bash(lh:*)` の許可 | `.claude/settings.local.json` に足す | `~/.claude/settings.json` に足す |
+
+- 設定のファイルには lh の hook と許可だけを足し、ほかの設定は残す。読めなければ、何も変えずに `.lh-new` を付けた名前のファイルを書く。
+- 入れ直すと、新しい版に置き換える。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。
+- lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` ならグローバル設定のフォルダの `claude-files` に記録する。
+- `lh uninstall-claude [--global]` は、同じ場所から lh が足したものだけを取り外す。
+- `lh init` と `lh update` は、どちらにも入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
+- `--global` で入れるスキルは `disable-model-invocation: true` にする。利用者が `/lh-work` などで呼ぶときだけ読み込まれ、localhub を使わないプロジェクトで AI が読み込むことはない。
 
 ### hook
 
@@ -451,7 +452,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 `lh update` が、古い版がプロジェクトに書いたものを片付ける。
 
 - lh が書いたままの `.claude/commands/lh-*.md` と `.localhub/hooks/` を消す。
-- `.claude/settings.local.json` から lh の hook と `Bash(lh:*)` を取り除く。ほかに何も残らなければファイルを消す。
+- `.claude/settings.local.json` から、`.localhub/hooks/` のスクリプトを動かす hook を取り除く。ほかに何も残らなければファイルを消す。
 - `CLAUDE.local.md` から、lh が書いたままの `## localhub` の節を取り除く。ほかに何も残らなければファイルを消す。
 - `.git/info/exclude` から、lh が足した行を取り除く。
 - `.lh-worktrees/` の worktree を `.localhub/worktrees/` に移す。実行中のランが使っているものは、次の `lh update` まで残す。
@@ -588,8 +589,8 @@ lh pr unlink 13 <issue>...
 ```
 lh init [--name <管理名>]
 lh update [--name <管理名>]
-lh install-claude [--dry-run]
-lh uninstall-claude [--dry-run]
+lh install-claude [--global] [--dry-run]
+lh uninstall-claude [--global] [--dry-run]
 lh serve [--port <n>] [--no-open] [--no-auth]
 lh policy
 lh policy set <text> | --file <path>
