@@ -15,14 +15,9 @@ const Allocator = std.mem.Allocator;
 
 const max_depth = 5;
 
-pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
-    _ = args;
-    var arena_state = std.heap.ArenaAllocator.init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
+pub fn run(arena: Allocator, io: Io, input: []const u8) !void {
     // Any failure denies: a hook that errors would let the command through.
-    const reason = decide(arena, io) catch |err|
+    const reason = decide(arena, input) catch |err|
         try std.fmt.allocPrint(arena, "check-deny could not check this command ({s})", .{@errorName(err)});
     if (reason) |text| {
         const output = try std.json.Stringify.valueAlloc(arena, .{
@@ -38,11 +33,7 @@ pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
     }
 }
 
-fn decide(arena: Allocator, io: Io) !?[]const u8 {
-    var buf: [4096]u8 = undefined;
-    var reader = Io.File.stdin().readerStreaming(io, &buf);
-    const input = try reader.interface.allocRemaining(arena, .limited(4 << 20));
-
+fn decide(arena: Allocator, input: []const u8) !?[]const u8 {
     const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, input, .{});
     if (value != .object) return error.InvalidHookInput;
     const tool_name = value.object.get("tool_name") orelse return error.InvalidHookInput;

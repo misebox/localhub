@@ -14,8 +14,6 @@ const Session = @import("../lib/sessions.zig").Session;
 const Allocator = std.mem.Allocator;
 const Request = db_mod.items.Request;
 
-const max_input = 64 << 20;
-
 pub const usage =
     \\Usage: lh ask-watch
     \\
@@ -29,16 +27,11 @@ pub const usage =
 const Event = enum { PostToolUse, UserPromptSubmit };
 const Input = struct { session_id: []const u8, hook_event_name: Event };
 
-pub fn run(gpa: Allocator, io: Io) !void {
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    tell(gpa, arena_state.allocator(), io) catch return;
+pub fn run(gpa: Allocator, arena: Allocator, io: Io, text: []const u8) void {
+    tell(gpa, arena, io, text) catch return;
 }
 
-fn tell(gpa: Allocator, arena: Allocator, io: Io) !void {
-    var buffer: [4096]u8 = undefined;
-    var reader = Io.File.stdin().readerStreaming(io, &buffer);
-    const text = try reader.interface.allocRemaining(arena, .limited(max_input));
+fn tell(gpa: Allocator, arena: Allocator, io: Io, text: []const u8) !void {
     const input = try std.json.parseFromSliceLeaky(Input, arena, text, .{ .ignore_unknown_fields = true });
     const session = Session.init(arena, io, input.session_id) orelse return;
     const only_own_items = input.hook_event_name == .PostToolUse;
@@ -55,7 +48,7 @@ fn tell(gpa: Allocator, arena: Allocator, io: Io) !void {
     var message: std.Io.Writer.Allocating = .init(arena);
     for (requests, try session.take(candidates, only_own_items)) |request, is_new| {
         if (!is_new) continue;
-        // CLAUDE.local.md tells agents that requests start with this.
+        // `lh session-start` tells agents that requests start with this.
         try message.writer.writeAll("lh ask-watch: ");
         try writeRequest(&message.writer, request);
     }

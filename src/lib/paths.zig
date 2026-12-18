@@ -39,10 +39,15 @@ var entered: [std.fs.max_path_bytes]u8 = undefined;
 pub fn findProjectRoot(allocator: std.mem.Allocator, io: Io) !?[]u8 {
     const cwd = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd);
+    return findProjectRootFrom(allocator, io, cwd);
+}
 
-    var dir: ?[]const u8 = cwd;
+/// Find the nearest ancestor of the absolute path `start` (itself included)
+/// that contains .localhub/. Caller owns the returned path.
+pub fn findProjectRootFrom(allocator: std.mem.Allocator, io: Io, start: []const u8) !?[]u8 {
+    var dir: ?[]const u8 = start;
     while (dir) |d| : (dir = std.fs.path.dirname(d)) {
-        var root = try Io.Dir.openDirAbsolute(io, d, .{});
+        var root = Io.Dir.openDirAbsolute(io, d, .{}) catch continue;
         defer root.close(io);
         const stat = root.statFile(io, localhub_dir, .{}) catch continue;
         if (stat.kind == .directory) return try allocator.dupe(u8, d);
@@ -54,8 +59,20 @@ pub fn findProjectRoot(allocator: std.mem.Allocator, io: Io) !?[]u8 {
 pub fn enterProjectRoot(allocator: std.mem.Allocator, io: Io) !bool {
     const root = try findProjectRoot(allocator, io) orelse return false;
     defer allocator.free(root);
+    try enterDir(io, root);
+    return true;
+}
+
+/// Change cwd to the root of the project that has `start`, an absolute path.
+pub fn enterProjectRootFrom(allocator: std.mem.Allocator, io: Io, start: []const u8) !bool {
+    const root = try findProjectRootFrom(allocator, io, start) orelse return false;
+    defer allocator.free(root);
+    try enterDir(io, root);
+    return true;
+}
+
+fn enterDir(io: Io, root: []const u8) !void {
     var dir = try Io.Dir.openDirAbsolute(io, root, .{});
     defer dir.close(io);
     try std.process.setCurrentDir(io, dir);
-    return true;
 }

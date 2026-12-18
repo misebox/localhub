@@ -9,8 +9,7 @@ const paths = @import("../lib/paths.zig");
 const edited_files_path = paths.localhub_dir ++ "/tmp/edited-files.txt";
 
 /// Runs as a Stop hook: errors are ignored so the hook never blocks Claude Code.
-pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    _ = args;
+pub fn run(gpa: std.mem.Allocator, io: Io) void {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     recordEdits(gpa, arena.allocator(), io) catch return;

@@ -1,6 +1,6 @@
 //! PermissionRequest hook: log each permission prompt, so you can see which
-//! allow rules to add. The log is .localhub/hooks/permission.log; commands are
-//! cut to one short line, and the file is trimmed when it grows too large.
+//! allow rules to add. The log is .localhub/permission.log; commands are cut to
+//! one short line, and the file is trimmed when it grows too large.
 
 const std = @import("std");
 const Io = std.Io;
@@ -9,25 +9,18 @@ const date = @import("../lib/date.zig");
 const files = @import("../lib/files.zig");
 const paths = @import("../lib/paths.zig");
 
-pub const log_path = paths.localhub_dir ++ "/hooks/permission.log";
+pub const log_path = paths.localhub_dir ++ "/permission.log";
 const max_log_bytes = 256 * 1024;
 const max_command_len = 200;
 /// The program name in Bash(<name>:*); a longer first word is cut.
 const max_prefix_len = 40;
 
 /// Errors are ignored so the hook never gets in Claude Code's way.
-pub fn run(gpa: Allocator, io: Io, args: []const [:0]const u8) !void {
-    _ = args;
-    var arena_state = std.heap.ArenaAllocator.init(gpa);
-    defer arena_state.deinit();
-    record(arena_state.allocator(), io) catch {};
+pub fn run(arena: Allocator, io: Io, input: []const u8) void {
+    record(arena, io, input) catch {};
 }
 
-fn record(arena: Allocator, io: Io) !void {
-    var buf: [4096]u8 = undefined;
-    var reader = Io.File.stdin().readerStreaming(io, &buf);
-    const input = try reader.interface.allocRemaining(arena, .limited(4 << 20));
-
+fn record(arena: Allocator, io: Io, input: []const u8) !void {
     const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, input, .{});
     if (value != .object) return;
     const tool_name = value.object.get("tool_name") orelse return;
@@ -47,7 +40,6 @@ fn record(arena: Allocator, io: Io) !void {
     try formatEntry(arena, &line, tool_name.string, command);
     try line.append(arena, '\n');
 
-    try Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(log_path) orelse ".");
     try files.appendOrCreate(io, log_path, line.items);
     try trim(arena, io);
 }

@@ -111,7 +111,7 @@ has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue proposal show edit comment reply delete history resolve unresolve react attach close reopen \
-    ask wait memory policy label status config guide generate safe-rm check-deny track flush ask-watch; do
+    ask wait memory policy label status config guide generate safe-rm check-deny track flush ask-watch session-start; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done
@@ -297,9 +297,43 @@ printf 'not json' | "$lh" check-deny >"$out" 2>&1
 has '"permissionDecision":"deny"'
 
 # ── log-permission ────────────────────────────────────────────────────
-printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | sh .localhub/hooks/log-permission.sh
-contains .localhub/hooks/permission.log "Bash(git:*) | git push origin main"
+printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | "$lh" log-permission
+contains .localhub/permission.log "Bash(git:*) | git push origin main"
 printf 'not json' | "$lh" log-permission >"$out" 2>&1 || fail "log-permission must not fail on bad input"
+
+# ── session-start ─────────────────────────────────────────────────────
+here=$(pwd -P)
+ok "$lh" policy set "Write tests first."
+mkdir -p "$work/elsewhere"
+cd "$work/elsewhere" || exit 1
+# The project is found from the cwd in the input, not from where lh runs.
+printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s/.localhub"}' "$here" >"$work/input"
+ok sh -c '"$0" session-start <"$1"' "$lh" "$work/input"
+has '"hookEventName":"SessionStart"'
+has 'lh ask-watch:'
+has 'lh wait'
+has 'Write tests first.'
+lacks 'lh policy` で読む'
+cd "$here" || exit 1
+# A policy too long for Claude Code is cut, with a note.
+yes ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ | head -n 400 >"$work/policy.md"
+ok "$lh" policy set --file "$work/policy.md"
+printf '{"cwd":"%s"}' "$here" | "$lh" session-start >"$out" 2>&1 || fail "session-start failed"
+has 'lh policy` で読む'
+zs=$(tr -cd Z <"$out" | wc -c | tr -d ' ')
+[ "$zs" -gt 5000 ] && [ "$zs" -lt 10000 ] || fail "the policy is cut to $zs characters"
+ok "$lh" policy set ""
+
+# Outside a localhub project every hook does nothing.
+cd "$work/elsewhere" || exit 1
+for hook in session-start track flush check-deny log-permission ask-watch; do
+    printf '{"session_id":"s","hook_event_name":"PostToolUse","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git reset --hard","file_path":"%s/a"}}' \
+        "$work/elsewhere" "$work/elsewhere" >"$work/input"
+    ok sh -c '"$0" "$1" <"$2"' "$lh" "$hook" "$work/input"
+    [ ! -s "$out" ] || fail "$hook printed something outside a project"
+done
+absent .localhub
+cd "$here" || exit 1
 
 # ── status ────────────────────────────────────────────────────────────
 ok "$lh" status

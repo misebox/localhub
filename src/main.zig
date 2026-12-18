@@ -22,6 +22,8 @@ const log_permission_cmd = @import("cmd/log_permission.zig");
 const config_cmd = @import("cmd/config.zig");
 const guide_cmd = @import("cmd/guide.zig");
 const ask_watch_cmd = @import("cmd/ask_watch.zig");
+const session_start_cmd = @import("cmd/session_start.zig");
+const hook = @import("lib/hook.zig");
 const wait_cmd = @import("cmd/wait.zig");
 const serve_cmd = @import("cmd/serve.zig");
 const command_cmd = @import("cmd/command.zig");
@@ -68,6 +70,7 @@ const Command = enum {
     @"check-deny",
     @"log-permission",
     @"ask-watch",
+    @"session-start",
     @"run-job",
     guide,
     help,
@@ -126,7 +129,8 @@ const usage =
     \\  update     Refresh hooks, slash commands and CLAUDE.local.md after upgrading lh
     \\  uninstall  Remove what init and update set up (--purge: .localhub/ too)
     \\
-    \\Run by Claude Code hooks, not by hand:
+    \\Run by Claude Code hooks, not by hand. Outside a localhub project they do nothing:
+    \\  session-start   Tell a session how to use lh, and the policy
     \\  track           Record an edited file path
     \\  flush           Record the edited files on the current branch's issue
     \\  check-deny      Deny destructive Bash commands
@@ -205,7 +209,7 @@ fn commandUsage(cmd: Command) []const u8 {
         \\Usage: lh log-permission
         \\
         \\PermissionRequest hook: read the hook JSON from stdin and append one line
-        \\to .localhub/hooks/permission.log, such as
+        \\to .localhub/permission.log, such as
         \\  2026-12-14T13:05:09 Bash(git:*) | git push origin main
         \\Commands are cut to 200 characters; the log keeps its newest part when it
         \\passes 256 KiB. Outside a localhub project it does nothing.
@@ -215,6 +219,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .config => config_cmd.usage,
         .guide => guide_cmd.usage,
         .@"ask-watch" => ask_watch_cmd.usage,
+        .@"session-start" => session_start_cmd.usage,
         .wait => wait_cmd.usage,
         .serve => serve_cmd.usage,
         .proposal, .pr => proposal_cmd.usage,
@@ -296,9 +301,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     switch (cmd) {
-        .init, .serve, .generate, .@"safe-rm", .@"check-deny", .guide, .help, .version => {},
-        // Hooks run in every project; outside a localhub project they do nothing.
-        .track, .flush, .@"log-permission", .@"ask-watch" => if (!try paths.enterProjectRoot(gpa, io)) return,
+        .init, .serve, .generate, .@"safe-rm", .guide, .help, .version => {},
+        .track, .flush, .@"check-deny", .@"log-permission", .@"ask-watch", .@"session-start" => return runHook(init, cmd, args[2..], true),
         else => {
             if (!try paths.enterProjectRoot(gpa, io)) {
                 cli.fail(io, "not a localhub project (run `lh init` first)", .{});
@@ -314,6 +318,27 @@ fn dispatchOrFail(init: std.process.Init, cmd: Command, args: []const [:0]const 
         if (err == error.WriteFailed and cli.isStdoutClosed()) std.process.exit(141);
         cli.fail(init.io, "{s} failed: {s}", .{ args[1], @errorName(err) });
     };
+}
+
+/// Runs a hook on the hook JSON from stdin. With `find_project`, in the project
+/// found from the input's cwd, and not at all outside one. Errors are ignored,
+/// so a hook never blocks Claude Code; check-deny denies on its own errors.
+fn runHook(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8, find_project: bool) void {
+    const gpa = init.gpa;
+    const io = init.io;
+    const arena = init.arena.allocator();
+    const has_file_arg = cmd == .track and sub_args.len > 0;
+    const input = if (has_file_arg) "" else hook.readInput(arena, io);
+    if (find_project and !(hook.enterProject(arena, io, input) catch false)) return;
+    switch (cmd) {
+        .track => track_cmd.run(arena, io, sub_args, input),
+        .flush => flush_cmd.run(gpa, io),
+        .@"check-deny" => check_deny_cmd.run(arena, io, input) catch {},
+        .@"log-permission" => log_permission_cmd.run(arena, io, input),
+        .@"ask-watch" => ask_watch_cmd.run(gpa, arena, io, input),
+        .@"session-start" => session_start_cmd.run(arena, io),
+        else => unreachable,
+    }
 }
 
 fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8) !void {
@@ -342,12 +367,8 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .config => try config_cmd.run(gpa, io, sub_args),
         .guide => try guide_cmd.run(io, sub_args),
         .generate => try generate_cmd.run(io, sub_args),
-        .track => try track_cmd.run(gpa, io, sub_args),
-        .flush => try flush_cmd.run(gpa, io, sub_args),
+        .track, .flush, .@"check-deny", .@"log-permission", .@"ask-watch", .@"session-start" => runHook(init, cmd, sub_args, false),
         .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
-        .@"check-deny" => try check_deny_cmd.run(gpa, io, sub_args),
-        .@"log-permission" => try log_permission_cmd.run(gpa, io, sub_args),
-        .@"ask-watch" => try ask_watch_cmd.run(gpa, io),
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }
@@ -394,6 +415,8 @@ test {
     _ = @import("cmd/update.zig");
     _ = @import("cmd/config.zig");
     _ = @import("cmd/guide.zig");
+    _ = @import("cmd/session_start.zig");
+    _ = @import("lib/hook.zig");
     _ = @import("lib/running.zig");
     _ = @import("lib/db/commands.zig");
 }

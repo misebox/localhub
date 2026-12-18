@@ -187,7 +187,7 @@ absent sub/dir/.localhub
 # flush records the files edited on the issue's branch.
 echo "$PWD/login.txt" >.localhub/tmp/edited-files.txt
 echo "$PWD/login.txt" >>.localhub/tmp/edited-files.txt
-ok "$lh" flush
+printf '{"hook_event_name":"Stop","cwd":"%s"}' "$PWD" | "$lh" flush || fail "flush failed"
 [ ! -s .localhub/tmp/edited-files.txt ] || fail "flush left the edited files"
 ok "$lh" show 1
 has "Edited files: 1"
