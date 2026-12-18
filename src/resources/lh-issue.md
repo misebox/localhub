@@ -14,7 +14,7 @@
   - `research`: 情報を集める（bug の原因を探すのは `bug`）
 - 種類の変更: `lh edit <id> --type <種類>`（`--type ""` で未分類に戻す。誰でも変えられる）
 - ファイルから作成: `lh issue create --file <path>` / まとめて `lh issue import <file>...`（1 行目の `# タイトル` がタイトル。直後の `type: bug`、`depends: 3,5`、`slug: ...` 行は任意。残りが本文。`--dry-run` で作成前に確認）
-- 一覧: `lh issue list` / `lh issue list --all` / `lh issue list --blocked` / 種類で絞る: `lh issue list --type bug`（未分類は `--type ""`）
+- 一覧: `lh issue list` / `lh issue list --all` / `lh issue list --blocked` / 種類で絞る: `lh issue list --type bug`（未分類は `--type none`）
 - 表示: `lh show <id>`
 - 編集: `lh edit <id> --title "..." --body "..."`（自分が書いたものだけ）/ 編集前の文章: `lh history <id>`
 - 依存の変更: `lh issue depends <id> 3,5`

@@ -48,7 +48,7 @@ has "helper set the type: research"
 ok "$lh" issue list --type research
 has "Second  [research]  (waits for #1)"
 lacks "Add login page"
-ok "$lh" issue list --type ""
+ok "$lh" issue list --type none
 has "Add login page"
 lacks "Second"
 ok "$lh" issue list --json --type research

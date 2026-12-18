@@ -55,7 +55,7 @@ A proposal asks to merge a branch, like a pull request on GitHub. Issues and pro
 
 `lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.lh-worktrees/` (excluded from git) instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
 
-An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`""` for issues without one).
+An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
 
 Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
 

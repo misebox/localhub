@@ -72,7 +72,7 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 - research: gathering information.
 
 `lh edit 2 --type bug` changes it later, and `--type ""` removes it. Anyone
-may change it. `lh issue list --type bug` lists one type; `--type ""`
+may change it. `lh issue list --type bug` lists one type; `--type none`
 lists the issues without one.
 
 `--depends 1` means the issue waits for #1:

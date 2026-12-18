@@ -55,9 +55,9 @@ pub const usage =
     \\  list [--all|--blocked] [--type <type>]
     \\                           Open issues ("waits for #N" while a dependency
     \\                           is open); --all adds blocked and closed ones.
-    \\                           --type: only that type ("" for none). --json:
-    \\                           as JSON. --web: in the browser, while
-    \\                           `lh serve` runs
+    \\                           --type: only that type, or `none` for issues
+    \\                           without one. --json: as JSON. --web: in the
+    \\                           browser, while `lh serve` runs
     \\
     \\show, edit, comment, close and delete work on issues and proposals alike:
     \\lh show 3, lh close 3, ... (`lh help` lists them). `lh edit 3 --type bug`
@@ -459,7 +459,7 @@ fn list(app: *App, args: *Args) !void {
     page.check(app.io);
     // "none" is how the pages and the JSON name issues without a type.
     const type_filter: ?[]const u8 = if (issue_type) |name|
-        if (try issues.IssueType.parse(&app.db, name)) |kind| @tagName(kind) else "none"
+        if (std.mem.eql(u8, name, "none")) "none" else if (try issues.IssueType.parse(&app.db, name)) |kind| @tagName(kind) else "none"
     else
         null;
     if (page.web) {
