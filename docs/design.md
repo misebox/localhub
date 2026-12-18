@@ -329,15 +329,16 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 ### グローバル設定
 
-`$XDG_CONFIG_HOME/localhub/config.yaml` に 1 つだけ置く。`XDG_CONFIG_HOME` がなければ `~/.config/localhub/config.yaml`。ポートなどの設定と、登録したプロジェクトの一覧を入れる。
+`$XDG_CONFIG_HOME/localhub/config.json` に 1 つだけ置く。`XDG_CONFIG_HOME` がなければ `~/.config/localhub/config.json`。ポートなどの設定と、登録したプロジェクトの一覧を入れる。
 
-```yaml
-port: 10641
-strict_port: false
-projects:
-  - name: sqbyte
-    path: /Users/me/work/sqbyte
-    visible: true
+```json
+{
+  "port": 10641,
+  "strict_port": false,
+  "projects": [
+    {"name":"sqbyte","path":"/Users/me/work/sqbyte","visible":true}
+  ]
+}
 ```
 
 | キー | 初期値 | 意味 |
@@ -346,7 +347,8 @@ projects:
 | `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
 | `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
 
-- lh が読み書きするのは、上の形の YAML だけ。コメントは書き直すときに消える。知らないキーは残す。
+- `std.json` で読み書きする。外側は 2 文字の字下げで整形し、`projects` の要素は 1 つを 1 行に詰めて書く（要素の型の `jsonStringify`）。
+- 知らないキーは読むときに無視し、書き直すと消える。
 - 書き換えは、同じフォルダの空のファイル `config.lock` を `flock` でノンブロッキングでロックしてから行う。ロックが取れなければエラーで終わる。ロック、読み込み、変更、一時ファイルに書いてリネーム、ロックの解除の順。
 - ファイルは、何かを保存するときに初めて書く。
 - `lh serve` のポートとトークンは、`$XDG_STATE_HOME/localhub/serve`（なければ `~/.local/state/localhub/serve`）に置く。設定ファイルには書かない。
@@ -628,7 +630,7 @@ erDiagram
 |---|---|
 | `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null }] }`。最後に動きがあった順。`problem` は開けない理由 |
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `GET /api/projects` と同じ |
-| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "path": "…/config.yaml" }` |
+| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "path": "…/config.json" }` |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true }`。変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | すべての登録プロジェクトのデータと、グローバル設定が変わると変わる値 |
 
