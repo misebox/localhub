@@ -4,9 +4,11 @@ import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { RunWithLog } from "../api/types.ts";
 import { AnsiText } from "../commands/AnsiText.tsx";
+import { plainText } from "../commands/ansi.ts";
 import { commandHref, describeOrigin } from "../commands/runs.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { CommitLink } from "../components/CommitLink.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
@@ -71,16 +73,21 @@ export function RunPage() {
           , by <AuthorName author={run().author} />, started <Time at={run().startedAt} />
           <Show when={run().exitCode !== null}>, exit code {run().exitCode}</Show>
         </p>
-        <Show when={run().state === "running"}>
-          <Button
-            variant="danger"
-            loading={cancel.isBusy()}
-            onClick={() => cancel.run(() => sendJson("POST", `/api/runs/${run().id}/cancel`))}
-          >
-            Cancel
-          </Button>
-          <ErrorText message={cancel.error()} />
-        </Show>
+        <div class="row-actions">
+          <Show when={run().state === "running"}>
+            <Button
+              variant="danger"
+              loading={cancel.isBusy()}
+              onClick={() => cancel.run(() => sendJson("POST", `/api/runs/${run().id}/cancel`))}
+            >
+              Cancel
+            </Button>
+          </Show>
+          <Show when={run().log !== ""}>
+            <CopyButton class="push-end" text={() => plainText(run().log)} label="the output" />
+          </Show>
+        </div>
+        <ErrorText message={cancel.error()} />
         <pre class="run-log" aria-label="Output">
           {run().log === "" ? "No output" : <AnsiText text={run().log} />}
         </pre>

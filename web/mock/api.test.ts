@@ -7,6 +7,7 @@ import type {
   IssueSummary,
   Item,
   ItemList,
+  Pattern,
   Policy,
   Proposal,
   ProposalDiff,
@@ -347,6 +348,25 @@ test("a new issue gets the next number and its links", async () => {
   expect(second.id).toBe(first.id + 1);
   expect(second.dependsOn.map(({ id }) => id)).toEqual([first.id]);
   expect((await send(handle, "POST", "issues", { title: " " })).status).toBe(400);
+});
+
+test("a pattern is added first, edited and forgotten", async () => {
+  const handle = createMockApi();
+  const added = await send(handle, "POST", "patterns", { pattern: "Use bun", context: " " });
+  expect(added.body.patterns[0]).toMatchObject({
+    id: "p003",
+    pattern: "Use bun",
+    context: "general",
+  });
+  expect((await send(handle, "POST", "patterns", { pattern: " " })).status).toBe(400);
+  const edited = await send(handle, "PATCH", "patterns/p003", { context: "web" });
+  expect(edited.body.patterns[0]).toMatchObject({ pattern: "Use bun", context: "web" });
+  await send(handle, "DELETE", "patterns/p003");
+  expect((await send(handle, "GET", "patterns")).body.patterns.map((p: Pattern) => p.id)).toEqual([
+    "p002",
+    "p001",
+  ]);
+  expect((await send(handle, "DELETE", "patterns/p003")).status).toBe(404);
 });
 
 test("a policy saved over a newer one is refused", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseAnsi } from "./ansi.ts";
+import { parseAnsi, plainText } from "./ansi.ts";
 
 const ESC = "\u001b";
 
@@ -49,4 +49,8 @@ describe("parseAnsi", () => {
   test("ignores a broken code at the end", () => {
     expect(parseAnsi(`a${ESC}[3`)).toEqual([{ text: "a", style: {} }]);
   });
+});
+
+test("plainText leaves out the codes", () => {
+  expect(plainText(`${ESC}[31mred${ESC}[0m and ${ESC}[1mbold${ESC}[m\n`)).toBe("red and bold\n");
 });

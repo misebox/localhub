@@ -198,7 +198,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 - スレッドは、基本的には最初のコメントについて話す場所である。
 - 返信は 1 段だけ。返信への返信は、同じスレッドの末尾に付く。
-- resolve はスレッドの先頭のコメントに付く。issue のコメントも resolve できる。
+- resolve はスレッドの先頭のコメントに付く。issue のコメントも CLI と API で resolve できる。画面の Resolve ボタンは proposal のコメントにだけ出す。
 - AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
 
 ### リアクション
@@ -433,6 +433,8 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 置き場所 | `.localhub/policy.md` | `.localhub/memory/patterns.jsonl` |
 
 方針は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
+
+メモリは、CLI（`lh memory add`、`edit`、`forget`）、API、Project > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
 
 ## Claude Code との連携
 
@@ -669,6 +671,7 @@ lh serve [--port <n>] [--no-open] [--no-auth]
 lh policy
 lh policy set <text> | --file <path>
 lh memory add <pattern> [--context <ctx>]
+lh memory edit <id> [--pattern <text>] [--context <ctx>]
 lh memory search <query>
 lh memory list [--limit <n>]
 lh memory forget <id>
@@ -835,6 +838,9 @@ erDiagram
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
+| `POST /api/patterns` | `{ "pattern": "…", "context": "zig" }`。`context` は省ける。空なら `general`。`pattern` が空なら 400。応答は `GET /api/patterns` と同じ |
+| `PATCH /api/patterns/p001` | `{ "pattern": "…", "context": "zig" }`。変えるものだけを送る。ない id なら 404。応答は `GET /api/patterns` と同じ |
+| `DELETE /api/patterns/p001` | 削除。ない id なら 404。応答は `GET /api/patterns` と同じ |
 | `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "labels": ["UI"], "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` を省けるのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
@@ -1092,16 +1098,18 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
 | `/branches` | ブランチの一覧。上部メニューの Branches |
 | `/project` | 方針。表示と編集 |
-| `/project/memory` | メモリの一覧と検索 |
+| `/project/memory` | メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
 | `/project/commands` | コマンドの一覧と登録 |
-| `/project/commands/<name>` | コマンドの編集とランの一覧 |
+| `/project/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
+| `/project/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
 | `/project/triggers` | トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
 | `/project/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |
-| `/project/triggers/<name>` | トリガーの編集と削除 |
+| `/project/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
+| `/project/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
-| `/13` | item。`/13#2` はコメント 2 |
+| `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
 | `/13/commits` | proposal の commit 履歴 |
@@ -1111,12 +1119,13 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
+- 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
 
 - 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と印を出す。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
+- 本文、コメント、返信、方針、メモリ、ランのログ、ファイルの中身、commit のメッセージには Copy ボタンを付ける。本文、コメント、方針は Markdown のまま、ログは色のコードを除いてコピーする。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
 - issue の Labels も見出しの Edit から変える。名前の一部でラベルを探すか、ない名前を入れて作る。ラベルはその色のチップで出し、押すとそのラベルの issue の一覧を開く。
 - `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、issue のタイトルか最初の commit の件名になる。

@@ -1,19 +1,15 @@
 const std = @import("std");
 const Io = std.Io;
 const cli = @import("../lib/cli.zig");
-const date = @import("../lib/date.zig");
-const files = @import("../lib/files.zig");
-const lock_mod = @import("../lib/lock.zig");
-const paths = @import("../lib/paths.zig");
 const patterns = @import("../lib/patterns.zig");
-
-const lock_path = paths.localhub_dir ++ "/tmp/memory.lock";
 
 pub const usage =
     \\Usage: lh memory <subcommand> [args]
     \\
     \\Subcommands:
     \\  add <pattern> [--context <ctx>]  Record a pattern
+    \\  edit <pattern-id> [--pattern <text>] [--context <ctx>]
+    \\                                   Change the text or the context of a pattern
     \\  search <query>                   Search patterns
     \\  list [--limit <n>]               List the oldest n patterns (default 20)
     \\  forget <pattern-id>              Delete a pattern
@@ -23,29 +19,33 @@ pub const usage =
 pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) return cli.write(io, usage);
 
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
     const sub: []const u8 = args[0];
     const rest = args[1..];
 
     if (std.mem.eql(u8, sub, "add")) {
-        try addPattern(allocator, io, rest);
+        try addPattern(arena, io, rest);
+    } else if (std.mem.eql(u8, sub, "edit")) {
+        try editPattern(arena, io, rest);
     } else if (std.mem.eql(u8, sub, "search")) {
-        try search(allocator, io, rest);
+        try search(arena, io, rest);
     } else if (std.mem.eql(u8, sub, "list")) {
-        try listPatterns(allocator, io, rest);
+        try listPatterns(arena, io, rest);
     } else if (std.mem.eql(u8, sub, "forget")) {
-        try forget(allocator, io, rest);
+        try forget(arena, io, rest);
     } else {
         cli.fail(io, "unknown memory subcommand: {s} (run `lh memory --help`)", .{sub});
     }
 }
 
-fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+fn addPattern(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) cli.fail(io, "usage: lh memory add <pattern> [--context <ctx>]", .{});
 
     const pattern: []const u8 = args[0];
-    if (std.mem.trim(u8, pattern, " \t\r\n").len == 0) cli.fail(io, "the pattern is empty", .{});
-
-    var context: []const u8 = "general";
+    var context: []const u8 = patterns.default_context;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--context") and i + 1 < args.len) {
@@ -56,48 +56,40 @@ fn addPattern(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) 
         }
     }
 
-    var lk = try lock_mod.Lock.acquire(io, lock_path);
-    defer lk.release();
-
-    const content = try patterns.read(allocator, io);
-    defer allocator.free(content);
-
-    var max_id: u32 = 0;
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        const id = recordId(allocator, line) orelse continue;
-        defer allocator.free(id);
-        if (!std.mem.startsWith(u8, id, "p")) continue;
-        const num = std.fmt.parseInt(u32, id[1..], 10) catch continue;
-        max_id = @max(max_id, num);
-    }
-
-    var id_buf: [16]u8 = undefined;
-    const new_id = try std.fmt.bufPrint(&id_buf, "p{d:0>3}", .{max_id + 1});
-
-    const record = try std.json.Stringify.valueAlloc(allocator, patterns.Pattern{
-        .id = new_id,
-        .context = context,
-        .pattern = pattern,
-        .ts = &date.today(allocator, io),
-    }, .{});
-    defer allocator.free(record);
-
-    const separator = if (content.len > 0 and content[content.len - 1] != '\n') "\n" else "";
-    const line = try std.mem.concat(allocator, u8, &.{ separator, record, "\n" });
-    defer allocator.free(line);
-    try files.appendOrCreate(io, patterns.path, line);
-
-    try cli.print(io, "Added pattern {s}: {s} [{s}]\n", .{ new_id, pattern, context });
+    const id = patterns.add(arena, io, pattern, context) catch |err| return refused(io, err, "");
+    try cli.print(io, "Added pattern {s}: {s} [{s}]\n", .{ id, pattern, context });
 }
 
-fn search(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+fn editPattern(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+    const usage_line = "usage: lh memory edit <pattern-id> [--pattern <text>] [--context <ctx>]";
+    if (args.len == 0) cli.fail(io, usage_line, .{});
+
+    const id: []const u8 = args[0];
+    var change: patterns.Change = .{};
+    var i: usize = 1;
+    while (i < args.len) : (i += 1) {
+        const has_value = i + 1 < args.len;
+        if (std.mem.eql(u8, args[i], "--pattern") and has_value) {
+            change.pattern = args[i + 1];
+            i += 1;
+        } else if (std.mem.eql(u8, args[i], "--context") and has_value) {
+            change.context = args[i + 1];
+            i += 1;
+        } else {
+            cli.fail(io, "unknown argument: {s}", .{args[i]});
+        }
+    }
+    if (change.pattern == null and change.context == null) cli.fail(io, usage_line, .{});
+
+    const pattern = patterns.edit(arena, io, id, change) catch |err| return refused(io, err, id);
+    try cli.print(io, "Edited pattern {s}: {s} [{s}]\n", .{ pattern.id, pattern.pattern, pattern.context });
+}
+
+fn search(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) cli.fail(io, "usage: lh memory search <query>", .{});
 
     const query: []const u8 = args[0];
-
-    const content = try patterns.read(allocator, io);
-    defer allocator.free(content);
+    const content = try patterns.read(arena, io);
 
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
@@ -117,7 +109,7 @@ fn search(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !voi
     try w.flush();
 }
 
-fn listPatterns(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+fn listPatterns(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     var limit: u32 = 20;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
@@ -129,8 +121,7 @@ fn listPatterns(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8
         }
     }
 
-    const content = try patterns.read(allocator, io);
-    defer allocator.free(content);
+    const content = try patterns.read(arena, io);
 
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
@@ -149,58 +140,19 @@ fn listPatterns(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8
     try w.flush();
 }
 
-fn forget(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
+fn forget(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) cli.fail(io, "usage: lh memory forget <pattern-id>", .{});
 
-    const target_id: []const u8 = args[0];
-
-    var lk = try lock_mod.Lock.acquire(io, lock_path);
-    defer lk.release();
-
-    const content = try patterns.read(allocator, io);
-    defer allocator.free(content);
-
-    // Rebuild the file without the target line; lines that cannot be parsed are kept.
-    var new_content: std.ArrayList(u8) = .empty;
-    defer new_content.deinit(allocator);
-
-    var removed = false;
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) continue;
-        if (recordId(allocator, line)) |id| {
-            defer allocator.free(id);
-            if (std.mem.eql(u8, id, target_id)) {
-                removed = true;
-                continue;
-            }
-        }
-        try new_content.appendSlice(allocator, line);
-        try new_content.append(allocator, '\n');
-    }
-
-    if (!removed) cli.fail(io, "pattern {s} not found", .{target_id});
-
-    try files.writeAtomic(io, patterns.path, new_content.items);
-    try cli.print(io, "Removed pattern {s}\n", .{target_id});
+    const id: []const u8 = args[0];
+    patterns.forget(arena, io, id) catch |err| return refused(io, err, id);
+    try cli.print(io, "Removed pattern {s}\n", .{id});
 }
 
-// --- helpers ---
-
-/// The "id" of a JSON line, or null if the line is not a record. Caller owns the result.
-fn recordId(allocator: std.mem.Allocator, line: []const u8) ?[]u8 {
-    if (std.mem.trim(u8, line, " \r").len == 0) return null;
-    const parsed = std.json.parseFromSlice(struct { id: []const u8 }, allocator, line, .{
-        .ignore_unknown_fields = true,
-    }) catch return null;
-    defer parsed.deinit();
-    return allocator.dupe(u8, parsed.value.id) catch null;
-}
-
-test recordId {
-    const a = std.testing.allocator;
-    const id = recordId(a, "{\"id\":\"p012\",\"pattern\":\"say \\\"id\\\":\\\"p999\\\"\"}") orelse return error.TestUnexpectedResult;
-    defer a.free(id);
-    try std.testing.expectEqualStrings("p012", id);
-    try std.testing.expect(recordId(a, "not json") == null);
+/// Ends the process on a refused change; gives back any other error.
+fn refused(io: Io, err: anyerror, id: []const u8) anyerror {
+    return switch (err) {
+        error.EmptyPattern => cli.fail(io, "the pattern is empty", .{}),
+        error.PatternNotFound => cli.fail(io, "pattern {s} not found", .{id}),
+        else => err,
+    };
 }

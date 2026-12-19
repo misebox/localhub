@@ -2,6 +2,7 @@ import { createSignal, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { Policy } from "../api/types.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { createTask } from "../item/createTask.ts";
@@ -37,10 +38,13 @@ export function PolicyPage() {
               <Show when={shown().body !== ""} fallback={<p>There are no rules yet.</p>}>
                 <div class="prose" innerHTML={shown().bodyHtml} />
               </Show>
-              <p>
+              <p class="row-actions">
                 <Button onClick={() => setDraft({ ...shown() })}>
                   {shown().body === "" ? "Write rules" : "Edit"}
                 </Button>
+                <Show when={shown().body !== ""}>
+                  <CopyButton text={() => shown().body} label="the policy" />
+                </Show>
               </p>
             </>
           }

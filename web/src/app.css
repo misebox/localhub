@@ -435,6 +435,23 @@ main > .so-alert {
 .form-actions .is-end {
   margin-left: auto;
 }
+.field-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 24px;
+  margin: 0;
+}
+.field-list dt {
+  color: var(--muted);
+}
+.field-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.field-list ol {
+  margin: 0;
+  padding-left: 1.5em;
+}
 .checkbox-group {
   display: grid;
   gap: 8px;
@@ -464,6 +481,22 @@ main > .so-alert {
 .pattern {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.pattern-rows {
+  padding: 0;
+  list-style: none;
+}
+.pattern-rows li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pattern-rows .pattern {
+  margin: 4px 0 0;
+}
+.pattern-form {
+  display: grid;
+  gap: 12px;
+  max-width: 76ch;
 }
 
 /* Lists */
@@ -628,6 +661,12 @@ tbody a:not(.row-link) {
 }
 .item-header .id {
   font-weight: 400;
+}
+.item-kind {
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-weight: 600;
 }
 .item-meta,
 .comment > header,
@@ -959,20 +998,22 @@ a.label-chip {
 }
 
 /* Reactions */
-.comment > footer {
+.comment > footer,
+.body-footer {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
+.body-footer {
+  margin-top: 12px;
+}
 .reaction-bar {
   flex: 1;
   min-width: 0;
 }
-.prose + .reaction-bar,
-.composer + .reaction-bar,
-.muted + .reaction-bar {
-  margin-top: 12px;
+.copy-button {
+  color: var(--muted);
 }
 .reactions {
   display: flex;

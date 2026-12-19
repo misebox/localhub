@@ -403,11 +403,12 @@ The Project page of `lh serve` shows and edits it.
     lh memory add "Run zig fmt before committing" --context zig
     lh memory search zig
     lh memory list
+    lh memory edit p001 --pattern "Run zig fmt --check before committing"
     lh memory forget p001
 
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh session-start`.
-- The Project page of `lh serve` lists them.
+- Project > Memory in `lh serve` lists them, and adds, edits and deletes them.
 
 ## safety: commands Claude may not run
 

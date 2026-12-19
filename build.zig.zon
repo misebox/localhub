@@ -1,6 +1,6 @@
 .{
     .name = .localhub,
-    .version = "0.6.0",
+    .version = "0.6.1",
     .fingerprint = 0x736a2a7c833af4d3,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{

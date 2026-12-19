@@ -3,6 +3,7 @@ import { For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { CommitDetail } from "../api/types.ts";
 import { CommitLink } from "../components/CommitLink.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { Time } from "../components/Time.tsx";
 import { DiffView } from "../diff/DiffView.tsx";
@@ -37,6 +38,10 @@ export function CommitPage() {
           <a class="push-end" href={treeHref(commit().hash)}>
             Browse files
           </a>
+          <CopyButton
+            text={() => [commit().subject, commit().body].filter(Boolean).join("\n\n")}
+            label="the commit message"
+          />
         </div>
       </header>
       <Show when={commit().body !== ""}>

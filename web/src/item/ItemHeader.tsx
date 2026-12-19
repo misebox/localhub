@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 import { AuthorName } from "../components/AuthorName.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { ItemStateLabel } from "../components/StateLabel.tsx";
 import { markOf } from "../marks.ts";
@@ -26,6 +27,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
+  const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
   const bodyPage = () => itemHref(item.id);
   // The text, with the button to save, is only on one of the tabs.
   const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
@@ -40,7 +42,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   return (
     <>
       <header class="item-header">
-        <PageTitle text={`#${item.id} ${item.title}`}>
+        <PageTitle text={`${kindName()} #${item.id} ${item.title}`}>
           <Show
             when={shownDraft()}
             fallback={
@@ -61,6 +63,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
           </Show>
         </PageTitle>
         <div class="item-meta">
+          <span class="item-kind">{kindName()}</span>
           <ItemStateLabel state={item.state} mark={markOf(item)} />
           <span>
             <AuthorName author={item.author} /> <Time at={item.createdAt} />
@@ -126,7 +129,12 @@ export function ItemBody() {
           />
         )}
       </Show>
-      <ReactionBar reactions={item.reactions} path="" />
+      <div class="body-footer">
+        <ReactionBar reactions={item.reactions} path="" />
+        <Show when={!item.isDeleted && !session.draft() && item.body}>
+          {(body) => <CopyButton text={body} label={`the text of #${item.id}`} />}
+        </Show>
+      </div>
     </>
   );
 }

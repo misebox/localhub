@@ -160,3 +160,10 @@ export function parseAnsi(text: string): AnsiSegment[] {
   flush();
   return segments;
 }
+
+/** The text as a terminal shows it, without colors. */
+export function plainText(text: string): string {
+  return parseAnsi(text)
+    .map((segment) => segment.text)
+    .join("");
+}
