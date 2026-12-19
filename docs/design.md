@@ -1048,7 +1048,9 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/commands` | コマンドの一覧と登録 |
 | `/project/commands/<name>` | コマンドの編集とランの一覧 |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
-| `/project/triggers` | トリガーの一覧と、追加、編集、削除。必須の欄は契機が `proposal` のときだけ出す |
+| `/project/triggers` | トリガーの一覧 |
+| `/project/triggers/new` | トリガーの追加。必須の欄は契機が `proposal` のときだけ出す |
+| `/project/triggers/<name>` | トリガーの編集と削除 |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更 |
 | `/13` | item。`/13#2` はコメント 2 |
