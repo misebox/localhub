@@ -196,3 +196,31 @@ pub fn listPatterns(app: *App) ![]const u8 {
     }
     return json.text(app.arena, .{ .patterns = views });
 }
+
+/// What POST and PATCH /api/patterns take; PATCH changes only what is sent.
+pub const PatternBody = struct { pattern: ?[]const u8 = null, context: ?[]const u8 = null };
+
+pub fn addPattern(app: *App, body: PatternBody) ![]const u8 {
+    const text = body.pattern orelse return app.db.refuse(error.InvalidRequest, "the pattern is missing", .{});
+    _ = patterns.add(app.arena, app.io, text, body.context orelse "") catch |err| return refusePattern(app, err, "");
+    return listPatterns(app);
+}
+
+pub fn editPattern(app: *App, id: []const u8, body: PatternBody) ![]const u8 {
+    const change: patterns.Change = .{ .pattern = body.pattern, .context = body.context };
+    _ = patterns.edit(app.arena, app.io, id, change) catch |err| return refusePattern(app, err, id);
+    return listPatterns(app);
+}
+
+pub fn forgetPattern(app: *App, id: []const u8) ![]const u8 {
+    patterns.forget(app.arena, app.io, id) catch |err| return refusePattern(app, err, id);
+    return listPatterns(app);
+}
+
+fn refusePattern(app: *App, err: anyerror, id: []const u8) anyerror {
+    return switch (err) {
+        error.EmptyPattern => app.db.refuse(error.InvalidRequest, "the pattern is empty", .{}),
+        error.PatternNotFound => app.db.refuse(error.NotFound, "pattern {s} not found", .{id}),
+        else => err,
+    };
+}

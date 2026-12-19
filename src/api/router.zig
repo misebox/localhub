@@ -246,6 +246,13 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .PUT and parts.match("policy")) {
         return try project.changePolicy(app, try parse(context, project.PolicyBody, request));
     }
+    if (request.method == .POST and parts.match("patterns")) {
+        return try project.addPattern(app, try parse(context, project.PatternBody, request));
+    }
+    if (request.method == .PATCH and parts.match("patterns/*")) {
+        return try project.editPattern(app, parts.all[1], try parse(context, project.PatternBody, request));
+    }
+    if (request.method == .DELETE and parts.match("patterns/*")) return try project.forgetPattern(app, parts.all[1]);
     if (request.method == .POST and parts.match("issues")) return try createIssue(context, request);
     if (request.method == .POST and parts.match("proposals")) return try createProposal(context, request);
     if (try changeCommands(context, parts, request)) |body| return body;

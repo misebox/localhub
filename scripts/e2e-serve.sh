@@ -411,6 +411,17 @@ ok "$lh" memory add "Old one" --context zig
 ok "$lh" memory add "New one"
 http 200 GET $api/patterns
 has '{"patterns":[{"id":"p002","context":"general","pattern":"New one","addedOn":"'
+http 200 POST $api/patterns '{"pattern":"Third","context":"web"}'
+has '{"patterns":[{"id":"p003","context":"web","pattern":"Third","addedOn":"'
+http 400 POST $api/patterns '{"pattern":"  "}'
+has '"code":"invalid_request"'
+http 200 PATCH $api/patterns/p001 '{"pattern":"Old one, edited"}'
+has '"id":"p001","context":"zig","pattern":"Old one, edited"'
+http 404 PATCH $api/patterns/p009 '{"context":"x"}'
+has '"message":"pattern p009 not found"'
+http 200 DELETE $api/patterns/p003
+lacks '"p003"'
+http 404 DELETE $api/patterns/p003
 
 # ── all projects ──────────────────────────────────────────────────────
 global="$XDG_CONFIG_HOME/localhub/config.json"

@@ -183,6 +183,7 @@ lh policy                          Show the rules for all work in the project
 lh policy set <text> | --file <path>   Replace them
 lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query>           Search patterns
+lh memory edit <id> [--pattern <text>] [--context <ctx>]   Change a pattern
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
 lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)

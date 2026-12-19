@@ -478,11 +478,21 @@ main > .so-alert {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.pattern-cell {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+.pattern-rows {
+  padding: 0;
+  list-style: none;
+}
+.pattern-rows li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pattern-rows .pattern {
+  margin: 4px 0 0;
+}
+.pattern-form {
+  display: grid;
+  gap: 12px;
+  max-width: 76ch;
 }
 
 /* Lists */

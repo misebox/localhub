@@ -38,6 +38,7 @@ import {
 import { cleanName, Labels, sameName } from "./labels.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
+import { Memory } from "./memory.ts";
 import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
 import { splitLines } from "./textDiff.ts";
 import { highlight } from "./highlight.ts";
@@ -58,6 +59,7 @@ export function createMockApi(
   const items = createItems();
   const repository = new Repository(items);
   const labels = new Labels(items);
+  const memory = new Memory(PATTERNS);
   checkConflicts();
   const commands = new Commands(options.clock ?? Date.now);
   seedCommands();
@@ -879,7 +881,16 @@ export function createMockApi(
       case "PUT policy":
         return changePolicy((await request.json()) as Body);
       case "GET patterns":
-        return Response.json({ patterns: PATTERNS });
+        return Response.json(memory.list());
+      case "POST patterns":
+        memory.add((await request.json()) as Body, now().slice(0, 10));
+        return changes(memory.list());
+      case "PATCH patterns":
+        memory.edit(id ?? "", (await request.json()) as Body);
+        return changes(memory.list());
+      case "DELETE patterns":
+        memory.forget(id ?? "");
+        return changes(memory.list());
       case "POST issues":
         return createIssue((await request.json()) as Body);
       case "GET labels":

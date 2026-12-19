@@ -217,6 +217,15 @@ ok "$lh" memory add 'use "quotes" and \ backslash' --context zig
 has "Added pattern p001"
 ok "$lh" memory search QUOTES
 has 'use \"quotes\" and \\ backslash'
+ok "$lh" memory edit p001 --pattern "use single quotes" --context shell
+has "Edited pattern p001: use single quotes [shell]"
+ok "$lh" memory search single
+has '"context":"shell","pattern":"use single quotes","ts":"'
+ng "$lh" memory edit p001 --pattern " "
+has "the pattern is empty"
+ng "$lh" memory edit p009 --context x
+has "pattern p009 not found"
+ng "$lh" memory edit p001
 ok "$lh" memory forget p001
 ng "$lh" memory forget p001
 ok "$lh" memory search quotes

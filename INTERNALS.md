@@ -84,7 +84,7 @@ src/
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write, checked changes
 │   ├── policy.zig      policy.md read/write
-│   ├── patterns.zig    patterns.jsonl read
+│   ├── patterns.zig    patterns.jsonl: read, add, edit and forget under a lock, for the CLI and the API
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
 │   ├── db/             issues, labels, proposals, comments, attachments, commands and jobs, and their rules

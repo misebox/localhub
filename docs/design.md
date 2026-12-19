@@ -421,6 +421,8 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 方針は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
 
+メモリは、CLI（`lh memory add`、`edit`、`forget`）、API、Project > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
+
 ## Claude Code との連携
 
 ### 置き場所
@@ -656,6 +658,7 @@ lh serve [--port <n>] [--no-open] [--no-auth]
 lh policy
 lh policy set <text> | --file <path>
 lh memory add <pattern> [--context <ctx>]
+lh memory edit <id> [--pattern <text>] [--context <ctx>]
 lh memory search <query>
 lh memory list [--limit <n>]
 lh memory forget <id>
@@ -814,6 +817,9 @@ erDiagram
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
+| `POST /api/patterns` | `{ "pattern": "…", "context": "zig" }`。`context` は省ける。空なら `general`。`pattern` が空なら 400。応答は `GET /api/patterns` と同じ |
+| `PATCH /api/patterns/p001` | `{ "pattern": "…", "context": "zig" }`。変えるものだけを送る。ない id なら 404。応答は `GET /api/patterns` と同じ |
+| `DELETE /api/patterns/p001` | 削除。ない id なら 404。応答は `GET /api/patterns` と同じ |
 | `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "labels": ["UI"], "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
@@ -1063,7 +1069,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
 | `/branches` | ブランチの一覧。上部メニューの Branches |
 | `/project` | 方針。表示と編集 |
-| `/project/memory` | メモリの一覧と検索 |
+| `/project/memory` | メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
 | `/project/commands` | コマンドの一覧と登録 |
 | `/project/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
 | `/project/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |

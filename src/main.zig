@@ -119,7 +119,7 @@ const usage =
     \\Daily work:
     \\  status     Base branch, current branch, issues, proposals and patterns
     \\  policy     Show or replace the rules for all work in the project
-    \\  memory     add, search, list, forget learned patterns
+    \\  memory     add, edit, search, list, forget learned patterns
     \\  command    list, show, add, edit, remove commands such as tests and builds
     \\  run        Run a command here; list, show and cancel runs
     \\  trigger    list, show, add, edit, require, remove triggers that run commands on events
