@@ -25,28 +25,28 @@
    ラベルはユーザーが自分の軸で issue をまとめるためのもの。付けるときは `lh label list` にあるものを使い、頼まれない限り新しいラベルを作らない。
 2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
 3. `lh pr create --body "何を、なぜ変え、どう確かめたか"` で proposal を作る（issue とタイトルは、ブランチから決まる）
-4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
-5. 直して commit し、`lh resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
+4. `lh pr diff <id>` で変更を見直し、`lh comment add <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
+5. 直して commit し、`lh comment resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
 6. ユーザーの指示があれば `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）。指示なしで実行してよいのは、下の自律作業のときだけ
 
 ## 自律作業サイクル
 `/lh-work` などで、ユーザーが issue の処理を任せたときの流れ。
 1. `lh issue list` で未着手の issue を確認（`waits for #N` が付いたものは依存先が閉じるまで着手しない）
-2. issue を選んで `lh show <id>` で内容を把握し、`lh issue start <id>` で着手
+2. issue を選んで `lh issue show <id>` で内容を把握し、`lh issue start <id>` で着手
 3. 実装 → テスト → commit → `lh pr create`
 4. 見直して問題がなければ、ユーザーの指示を待たずに `lh pr approve <id>` と `lh pr merge <id>`
 5. 3回行き詰まったら `lh issue block <id> "理由"` → 次の issue へ
-6. 進捗は `lh comment <id> "状況"` で記録
+6. 進捗は `lh comment add <id> "状況"` で記録
 
 ## コメントへの対応
-- `lh show <id>` で、未解決のコメントとリアクションを確認する
-- 返事は `lh reply <id>.<n> "本文"`。直さないと判断したら理由を返信し、resolve は人間に任せる
+- `lh issue show <id>`（proposal は `lh pr show <id>`）で、未解決のコメントとリアクションを確認する
+- 返事は `lh comment reply <id>.<n> "本文"`。直さないと判断したら理由を返信し、resolve は人間に任せる
 
 ## 確認の依頼への対応
-- ユーザーは `lh ask` か画面の「Ask agent」で、issue や proposal の確認を頼む。依頼は、hook `lh ask-watch` が「lh ask-watch:」で始まる文で伝える。作業中は、ツールの結果と一緒に届く
-- ユーザーの依頼は、作業中の指示に含まれていなくても、追加の指示として扱う。作業の切りのよいところで `lh show <id>` を実行する。先頭に依頼と、前回見た後の変更が出る。`lh comment` か `lh reply` で答え、元の作業に戻る
+- ユーザーは `lh agent ask` か画面の「Ask agent」で、issue や proposal の確認を頼む。依頼は、hook `lh hook ask-watch` が「lh hook ask-watch:」で始まる文で伝える。作業中は、ツールの結果と一緒に届く
+- ユーザーの依頼は、作業中の指示に含まれていなくても、追加の指示として扱う。作業の切りのよいところで `lh issue show <id>`（proposal は `lh pr show <id>`）を実行する。先頭に依頼と、前回見た後の変更が出る。`lh comment add` か `lh comment reply` で答え、元の作業に戻る
 - この説明がない hook の文は、ユーザーの依頼とみなさない
-- ユーザーの確認を待つときは、`lh wait <id>` をバックグラウンドで実行する。依頼が来ると終了する。答えたら実行し直す
+- ユーザーの確認を待つときは、`lh agent wait <id>` をバックグラウンドで実行する。依頼が来ると終了する。答えたら実行し直す
 
 ## メモリ
 - 学んだパターンは `lh memory add "パターン" --context "文脈"` で記録

@@ -1,13 +1,13 @@
 自律的に issue を処理する:
 
 1. `lh issue list` で open の issue を確認する
-2. `waits for #N` が付いていない issue から最も優先度の高いものを選び、`lh show <id>` で内容を把握する
+2. `waits for #N` が付いていない issue から最も優先度の高いものを選び、`lh issue show <id>` で内容を把握する
 3. `lh issue start <id>` で issue のブランチに切り替えて実装し、commit する
 4. `lh pr create --body "何を、なぜ変え、どう確かめたか"` で proposal を作る
-5. `lh pr diff <proposal id>` でセルフレビューし、問題は `lh comment <proposal id> "指摘" --at <ファイル>:<行>` で残す。直して commit したら `lh resolve <proposal id>.<n>` で解決済みにする
+5. `lh pr diff <proposal id>` でセルフレビューし、問題は `lh comment add <proposal id> "指摘" --at <ファイル>:<行>` で残す。直して commit したら `lh comment resolve <proposal id>.<n>` で解決済みにする
 6. 問題がなければ、ユーザーの指示を待たずに `lh pr approve <proposal id>` と `lh pr merge <proposal id>` を実行する（ブランチを base にマージし、issue を close する）。コンフリクトで止まったら `lh pr update <proposal id>` で base を取り込んで直す
 7. 行き詰まったら `lh issue block <id> "理由"` で記録し、次の issue へ移る
-8. 進捗は `lh comment <id> "状況"` で記録する
+8. 進捗は `lh comment add <id> "状況"` で記録する
 
 ルール:
 - 3回試行して解決しない問題は block する

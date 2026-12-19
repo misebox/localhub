@@ -38,8 +38,8 @@ It does not commit, create branches, or change `.gitignore`, `CLAUDE.md` or
 Then give Claude Code the skills `/lh-work`, `/lh-review`, `/lh-issue` and
 `/lh-status`, and the hooks that tell each session how to use lh:
 
-    lh install-claude            # in this project's .claude/
-    lh install-claude --global   # in ~/.claude/, for all projects
+    lh claude install            # in this project's .claude/
+    lh claude install --global   # in ~/.claude/, for all projects
 
 - The hooks do nothing in projects without `.localhub/`.
 - Your other Claude Code settings are kept.
@@ -48,7 +48,7 @@ Then give Claude Code the skills `/lh-work`, `/lh-review`, `/lh-issue` and
 - Start a new Claude Code session to pick up the hooks and skills.
 - The hooks run `lh` from your PATH, so install lh first.
 
-After upgrading lh, run `lh update`, and `lh install-claude` again.
+After upgrading lh, run `lh update`, and `lh claude install` again.
 
 - Files you have not edited are replaced.
 - Files you edited are kept, and the new version is written next to them
@@ -82,7 +82,7 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 - chore: dependencies, CI, build scripts, the environment.
 - research: gathering information.
 
-`lh edit 2 --type bug` changes it later, and `--type ""` removes it. Anyone
+`lh issue edit 2 --type bug` changes it later, and `--type ""` removes it. Anyone
 may change it. `lh issue list --type bug` lists one type; `--type none`
 lists the issues without one.
 
@@ -137,9 +137,9 @@ Then create them:
 
 To change or remove one:
 
-    lh edit 1 --title "Add login form" --body "New description"
-    lh history 1          # the texts before each edit
-    lh delete 1
+    lh issue edit 1 --title "Add login form" --body "New description"
+    lh issue history 1    # the texts before each edit
+    lh issue delete 1
 
 - Only the author can delete an issue, a proposal or a comment. The author
   can edit it, and a human can also edit what an agent wrote. An agent cannot
@@ -152,7 +152,7 @@ To see what is there:
     lh issue list                  # open issues, blocked ones too
     lh issue list --state closed
     lh issue list --state all
-    lh show 1
+    lh issue show 1
 
 An issue is open or closed. An open issue can be marked as blocked, which
 the list shows as `open (blocked: <reason>)`.
@@ -169,10 +169,10 @@ image smaller, write it as `<img src="/files/5/a.webp" width="300">` (also
 To read and write in a browser, run `lh serve` in a terminal of its own. Only
 this machine can connect, and nothing is sent anywhere. One `lh serve` shows
 every registered project: it opens this project's overview, and `/` lists all
-of them. While it runs, `lh show 1 --web` opens the page of #1.
+of them. While it runs, `lh issue show 1 --web` opens the page of #1.
 
-For scripts, every command that only reads takes `--json`: `lh show`,
-`lh issue list`, `lh pr list`, `lh status`, `lh settings` and the list, show
+For scripts, every command that only reads takes `--json`: `lh issue show`,
+`lh pr show`, `lh issue list`, `lh pr list`, `lh status`, `lh settings` and the list, show
 and get commands. It prints JSON in the shape of the API of `lh serve`.
 
 ## work: work on an issue
@@ -207,16 +207,16 @@ instead of making a new one:
 
 While working:
 
-    lh comment 1 "Form done, validation next"
+    lh comment add 1 "Form done, validation next"
     lh issue block 1 "Waiting for the API spec"     # mark as blocked
     lh issue unblock 1                              # take the mark off
 
 - A blocked issue stays open. Closing it takes the mark off.
-- `lh show 1` lists the comments and what happened to the issue.
+- `lh issue show 1` lists the comments and what happened to the issue.
 - When Claude Code finishes a reply on an issue branch, lh records the files
-  it changed with its Edit and Write tools; `lh show 1` counts them.
-- `lh close 1` closes an issue without merging, and `lh reopen 1` opens it
-  again.
+  it changed with its Edit and Write tools; `lh issue show 1` counts them.
+- `lh issue close 1` closes an issue without merging, and `lh issue reopen 1`
+  opens it again.
 
 When the work is committed, propose to merge it (see `review`). To let
 Claude pick issues and work through them, use `/lh-work` in Claude Code.
@@ -227,7 +227,7 @@ On the issue branch, with the work committed:
 
     lh pr create --body "Adds the form"
 
-`lh pr` is short for `lh proposal`.
+`lh proposal` is the same as `lh pr`.
 
 - The proposal belongs to the branch's issue and takes its title. `--issue
   1,4` names other issues, `--no-issue` none, `--title` another title.
@@ -243,9 +243,9 @@ Read the changes and comment on them:
 
     lh pr diff 2
     lh pr diff 2 --from a1b2c3d     # only what came after a commit
-    lh comment 2 "Password is logged" --at src/auth.zig:42 --category security
-    lh comment 2 "Split this file" --at src/auth.zig
-    lh comment 2 "No test for the error path"
+    lh comment add 2 "Password is logged" --at src/auth.zig:42 --category security
+    lh comment add 2 "Split this file" --at src/auth.zig
+    lh comment add 2 "No test for the error path"
 
 - The line number of `--at` is the one in the changed file.
 - A comment follows its line when new commits move it. When the line is
@@ -254,12 +254,12 @@ Read the changes and comment on them:
 
 Comments are numbered: 2.1 is the first comment of #2.
 
-    lh reply 2.1 "Kept: the name matches the API"
-    lh resolve 2.1 --note "Checked in parse()"   # --note is added as a reply
-    lh unresolve 2.1
-    lh react 2.1 ok                              # ok, not-sure, explain, what, done
-    lh edit 2.1 --body "..."
-    lh delete 2.1
+    lh comment reply 2.1 "Kept: the name matches the API"
+    lh comment resolve 2.1 --note "Checked in parse()"   # --note is added as a reply
+    lh comment unresolve 2.1
+    lh comment react 2.1 ok                              # ok, not-sure, explain, what, done
+    lh comment edit 2.1 --body "..."
+    lh comment delete 2.1
 
 Then decide, and merge:
 
@@ -292,27 +292,27 @@ To look at proposals:
 
     lh pr list                  # open ones, drafts too
     lh pr list --state all      # also the closed ones, merged or not
-    lh show 2
+    lh pr show 2
 
-`lh close 2` closes a proposal without merging it, and `lh reopen 2` opens
-it again, as a draft if it was one. A merged proposal cannot be reopened.
-`lh pr link 2 4` connects
-it to another issue, and `lh pr unlink 2 4` takes that back.
+`lh pr close 2` closes a proposal without merging it, and `lh pr reopen 2`
+opens it again, as a draft if it was one. A merged proposal cannot be
+reopened. `lh pr link 2 4` connects it to another issue, and
+`lh pr unlink 2 4` takes that back.
 
 `/lh-review` in Claude Code reviews a proposal from several perspectives and
 records the result.
 
 To have an agent look again, after comments or edits of yours:
 
-    lh ask 2 "Is the error path enough now?"
-    lh ask 2 --cancel
+    lh agent ask 2 "Is the error path enough now?"
+    lh agent ask 2 --cancel
 
 - "Ask agent" on the page of `lh serve` does the same.
 - A Claude Code session that worked on #2 hears of it after its next tool
-  call, or at once if it runs `lh wait 2` in the background. Any other
+  call, or at once if it runs `lh agent wait 2` in the background. Any other
   session hears of it at your next prompt.
-- The agent runs `lh show 2`, which tells it what you changed since it last
-  looked. `lh show 2` then says "looked at it".
+- The agent runs `lh pr show 2`, which tells it what you changed since it
+  last looked. `lh pr show 2` then says "looked at it".
 
 ## parallel: several agents at once
 
@@ -345,7 +345,7 @@ outside the repository gets "not a localhub project".
   body or a comment.
 - When a change alters the architecture, add a diagram: a code block that
   starts with "```mermaid" in the body. The pages draw it.
-- Read the comments on a proposal with `lh show 4` before you approve or
+- Read the comments on a proposal with `lh pr show 4` before you approve or
   merge it.
 
 ## commands: run tests and builds
@@ -386,7 +386,7 @@ Make them run on their own:
   that matches passed on `proposal` at its newest commit. Only triggers on
   `proposal` can be required.
 - Jobs run in the background, each in its own worktree under
-  `.localhub/worktrees/`. `lh show <id>` shows how they went; `lh run show
+  `.localhub/worktrees/`. `lh pr show <id>` shows how they went; `lh run show
   <run>` shows the output. Commands get `LH_EVENT`, `LH_TRIGGER`,
   `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
 - They run code an agent may have written: keep production keys out of them.
@@ -436,7 +436,7 @@ Settings > Policy in `lh serve` shows and edits the policy.
 The policy is Markdown with the rules that every issue and proposal follows.
 
 - Claude Code gets it when a session starts, from the hook
-  `lh session-start`. A running session keeps the one it has read.
+  `lh hook session-start`. A running session keeps the one it has read.
 - The hook gives at most 10,000 characters with the usage of lh. A longer
   policy is cut, with a note to read all of it with `lh policy`.
 - Claude changes it only when you ask.
@@ -457,7 +457,7 @@ deletes them.
 - list and search print one pattern a line: `p001 [zig] Run zig fmt before committing`.
   `--json` prints them as the API of `lh serve` does.
 - search matches any part of a pattern or its context, ignoring case.
-- Claude records and searches patterns as told by `lh session-start`.
+- Claude records and searches patterns as told by `lh hook session-start`.
 
 ## safety: commands Claude may not run
 
@@ -471,7 +471,7 @@ such as:
 
 The README lists them all.
 
-Instead of `rm -r`, Claude uses `lh safe-rm <path>`:
+Instead of `rm -r`, Claude uses `lh hook safe-rm <path>`:
 
 - It deletes only inside the current directory or /tmp.
 - It never deletes `.git`, `.localhub`, the current directory or one of
@@ -503,13 +503,13 @@ Outside the repository, lh keeps:
 
     ~/.config/localhub/config.json   the port of lh serve and the registered
                                      projects ($XDG_CONFIG_HOME if set)
-    ~/.config/localhub/claude-files  what `lh install-claude --global` wrote
+    ~/.config/localhub/claude-files  what `lh claude install --global` wrote
     ~/.local/state/localhub/serve    the port and token of the running
                                      lh serve ($XDG_STATE_HOME if set)
 
 ## remove: stop using lh
 
-    lh uninstall-claude       # the skills and hooks in .claude/ (--global: ~/.claude/)
+    lh claude uninstall       # the skills and hooks in .claude/ (--global: ~/.claude/)
     lh uninstall --dry-run
     lh uninstall              # keeps .localhub/ (issues, proposals, memory)
     lh uninstall --purge      # deletes .localhub/ too

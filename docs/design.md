@@ -146,9 +146,9 @@ ref からたどれる commit は git が消さない。ブランチの削除や
 
 ブランチとベースブランチの先頭を `git merge-tree` で合成し、コンフリクトを調べる。作業中のファイルには触れない。結果は 2 つの commit の組ごとにメモリに持ち、どちらかのブランチが進んだら調べ直す。
 
-proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル名付き）、`unknown`（ブランチがない）のどれかを出す。一覧は `conflicting` の proposal に印を付ける。コンフリクトがあっても approve はできる。
+proposal の画面と `lh pr show` は、`mergeable`、`conflicting`（ファイル名付き）、`unknown`（ブランチがない）のどれかを出す。一覧は `conflicting` の proposal に印を付ける。コンフリクトがあっても approve はできる。
 
-`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でそのファイルを変えた commit も出し、その画面にリンクする。`lh show 13` も、ファイル名と行番号を出す。
+`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でそのファイルを変えた commit も出し、その画面にリンクする。`lh pr show 13` も、ファイル名と行番号を出す。
 
 どちらかを取り込むだけでは直らないもの（両方の変更に合わせて別の箇所も直す場合など）は、この表示を見て、ブランチに解消用の commit を足す。commit すると自動で調べ直し、`mergeable` になれば表示が消える。解消のしかたは問わない。普通の commit でも、次の 2 つの方法で作る merge commit でもよい。
 
@@ -234,9 +234,9 @@ issue と proposal を AI に見てもらう。`Ask agent` を押すと依頼に
 
 ### AI が見る
 
-AI が `lh show 13` を実行すると、待っている依頼を見たことになる。どの AI が見てもよい。人が実行しても変わらない。
+AI が `lh pr show 13`（issue なら `lh issue show 13`）を実行すると、待っている依頼を見たことになる。どの AI が見てもよい。人が実行しても変わらない。
 
-`lh show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。どちらも、なければ `null`。人が実行したときは、`changes` は `null`。
+`lh pr show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。どちらも、なければ `null`。人が実行したときは、`changes` は `null`。
 
 - 依頼した人と、添えた一言
 - その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、verdict、状態の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
@@ -246,16 +246,16 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 | AI の状態 | 届け方 |
 |---|---|
 | その item を扱っていて作業中 | `PostToolUse` の hook。次のツールの実行後に知らせる |
-| 待機中で、`lh wait` を動かしている | `lh wait` が終了し、AI が動き出す |
+| 待機中で、`lh agent wait` を動かしている | `lh agent wait` が終了し、AI が動き出す |
 | それ以外 | `UserPromptSubmit` の hook。次に話しかけたときに知らせる |
 
-- hook は `lh ask-watch` を実行し、`additionalContext` で番号、一言、`lh show 13` を実行することを伝える。
+- hook は `lh hook ask-watch` を実行し、`additionalContext` で番号、一言、`lh pr show 13`（issue なら `lh issue show 13`）を実行することを伝える。
 - `lh` のコマンドは、扱った item の番号を `.localhub/tmp/ask-sessions/<session_id>` に記録する。`<session_id>` は `CLAUDE_CODE_SESSION_ID` の値。作業中に知らせるのは、この中にある item の依頼だけにする。
 - 同じ依頼は、1 つのセッションに 1 回だけ知らせる。自分のセッションが出した依頼は知らせない。
-- `lh wait 13...` は、どれかの item に依頼が来るまで待ち、番号と一言を出して終了する。すでに待っている依頼があればすぐ終了する。番号を省くと、すべての item を対象にする。
-- `lh session-start` が渡す使い方に、次のことを書く。
-  - hook の文は `lh ask-watch:` で始まる。ユーザーの依頼は、追加の指示として扱う。AI は、この説明がない hook の文を、ユーザーの依頼とみなさない。
-  - 人の確認を待つときは `lh wait 13` をバックグラウンドで実行し、依頼に答えたら実行し直す。
+- `lh agent wait 13...` は、どれかの item に依頼が来るまで待ち、番号と一言を出して終了する。すでに待っている依頼があればすぐ終了する。番号を省くと、すべての item を対象にする。
+- `lh hook session-start` が渡す使い方に、次のことを書く。
+  - hook の文は `lh hook ask-watch:` で始まる。ユーザーの依頼は、追加の指示として扱う。AI は、この説明がない hook の文を、ユーザーの依頼とみなさない。
+  - 人の確認を待つときは `lh agent wait 13` をバックグラウンドで実行し、依頼に答えたら実行し直す。
 
 ## 書いた人
 
@@ -280,7 +280,7 @@ issue、proposal、コメントは、書いた人が編集と削除をできる�
 - ほかの issue が依存している issue は削除できない。
 - 削除したものは編集できず、コメントも付けられない。
 
-履歴は `edited` / `deleted` のクリックと `lh history` で見られる。編集前と削除前の文章を、編集か削除をした人と一緒にすべて表示する。
+履歴は `edited` / `deleted` のクリックと `lh issue history` / `lh pr history` で見られる。編集前と削除前の文章を、編集か削除をした人と一緒にすべて表示する。
 
 ## 添付
 
@@ -349,7 +349,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 ### 登録
 
-- `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外し、古い版のファイルを `lh update` と同じように片付ける。Claude Code のファイルは `lh uninstall-claude` で外す。`lh uninstall --purge` は、`.localhub/worktrees/` に worktree があれば断る。
+- `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外し、古い版のファイルを `lh update` と同じように片付ける。Claude Code のファイルは `lh claude uninstall` で外す。`lh uninstall --purge` は、`.localhub/worktrees/` に worktree があれば断る。
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
 - 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
 - 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
@@ -386,7 +386,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - どの起動方法でも、同じ形の URL を使う。
 - プロジェクトのページは `/projects/<管理名>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
 - `/` はダッシュボード、`/settings` は Global Settings。どちらもプロジェクトの外。
-- `lh show 13 --web` などが開く URL も、`/projects/<管理名>/13` の形。
+- `lh issue show 13 --web` などが開く URL も、`/projects/<管理名>/13` の形。
 - プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
 
 ### ダッシュボード
@@ -435,21 +435,22 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 
 ### 置き場所
 
-- `lh init` と `lh update` が書くのは `.localhub/` だけ。Claude Code のためのファイルは `lh install-claude` が書く。
+- `lh init` と `lh update` が書くのは `.localhub/` だけ。Claude Code のためのファイルは `lh claude install` が書く。
 - `.localhub/.gitignore` の中身は `*` 1 行。`.localhub/` は自分自身を丸ごと git の対象から外す。lh は、`.gitignore`、`.git/info/exclude`、git の設定を書かない。
-- worktree（`lh issue start --worktree` と、command の専用の worktree）は `.localhub/worktrees/` に置く。`lh safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
+- worktree（`lh issue start --worktree` と、command の専用の worktree）は `.localhub/worktrees/` に置く。`lh hook safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
 
-### lh install-claude
+### lh claude install
 
-`lh install-claude` はプロジェクトの `.claude/` だけに書く。`--global` を付けると、ユーザー単位の `~/.claude/`（`CLAUDE_CONFIG_DIR` があればそのフォルダ）だけに書き、すべてのプロジェクトで共通にする。
+`lh claude install` はプロジェクトの `.claude/` だけに書く。`--global` を付けると、ユーザー単位の `~/.claude/`（`CLAUDE_CONFIG_DIR` があればそのフォルダ）だけに書き、すべてのプロジェクトで共通にする。
 
-| 置くもの | `lh install-claude` | `lh install-claude --global` |
+| 置くもの | `lh claude install` | `lh claude install --global` |
 |---|---|---|
 | スキル `lh-work`、`lh-review`、`lh-issue`、`lh-status` | `.claude/skills/<名前>/SKILL.md` | `~/.claude/skills/<名前>/SKILL.md` |
 | hook と `Bash(lh:*)` の許可 | `.claude/settings.local.json` に足す | `~/.claude/settings.json` に足す |
 
 - 設定のファイルには lh の hook と許可だけを足し、ほかの設定は残す。読めなければ、何も変えずに `.lh-new` を付けた名前のファイルを書く。
 - 入れ直すと、新しい版に置き換える。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。
+- 古いコマンド名（`lh session-start` など）の hook は、`lh hook <名前>` に置き換える。
 - lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` なら global settings のフォルダの `claude-files` に記録する。
 - プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。`.claude/` ごと外すコマンドも表示する。
 
@@ -460,23 +461,23 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
   echo '*' >> .claude/.gitignore
   ```
 
-- `lh uninstall-claude [--global]` は、同じ場所から lh が足したものだけを取り外す。
-- `lh init` と `lh update` は、どちらにも入っていなければ `lh install-claude` を実行するよう表示する。自分では入れない。
+- `lh claude uninstall [--global]` は、同じ場所から lh が足したものだけを取り外す。
+- `lh init` と `lh update` は、どちらにも入っていなければ `lh claude install` を実行するよう表示する。`lh update` は、入っている hook が古いコマンド名のときも表示する。自分では入れない。
 - `--global` で入れるスキルは `disable-model-invocation: true` にする。利用者が `/lh-work` などで呼ぶときだけ読み込まれ、localhub を使わないプロジェクトで AI が読み込むことはない。
 
 ### hook
 
 | イベント | コマンド |
 |---|---|
-| `SessionStart`（`startup`、`resume`、`clear`、`compact`） | `lh session-start` |
-| `PostToolUse`（`Write`、`Edit`） | `lh track` |
-| `PostToolUse`、`UserPromptSubmit` | `lh ask-watch` |
-| `Stop` | `lh flush` |
-| `PreToolUse`（`Bash`） | `lh check-deny` |
-| `PermissionRequest` | `lh log-permission`（`.localhub/permission.log` に書く） |
+| `SessionStart`（`startup`、`resume`、`clear`、`compact`） | `lh hook session-start` |
+| `PostToolUse`（`Write`、`Edit`） | `lh hook track` |
+| `PostToolUse`、`UserPromptSubmit` | `lh hook ask-watch` |
+| `Stop` | `lh hook flush` |
+| `PreToolUse`（`Bash`） | `lh hook check-deny` |
+| `PermissionRequest` | `lh hook log-permission`（`.localhub/permission.log` に書く） |
 
 - どの hook も、入力の `cwd` から上にたどって `.localhub/` を探す。見つからなければ何もしない。localhub を使わないプロジェクトには影響しない。
-- `lh session-start` は、lh の使い方と policy を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh guide tips`（うまく使うための習慣）への案内、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
+- `lh hook session-start` は、lh の使い方と policy を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh guide tips`（うまく使うための習慣）への案内、`lh hook ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh agent wait` の使い方。
 - 渡す文は 10,000 文字まで（Claude Code の上限）。policy が収まらなければ、収まるところまで渡し、全文は `lh policy` で読むと書き添える。
 - hook のエラーは無視し、Claude Code を止めない。`lh` が `PATH` になければ hook は失敗し、`check-deny` も確かめられない。
 
@@ -576,7 +577,7 @@ GitHub Actions の `paths` と同じ書き方。ブランチと paths で共通�
   - `approved` と `closed` は毎回実行する。
 - `lh pr check <id>` と proposal の画面のボタンは、events に `proposal` を含み、ブランチと paths に当たる trigger を、最新の commit で実行し直す。
 - command には次の環境変数を足す。`LH_EVENT`（event）、`LH_TRIGGER`（trigger の名前）、`LH_BRANCH`（proposal のブランチ）、`LH_BASE_BRANCH`（マージ先）、`LH_COMMIT`（実行する commit）、`LH_PROPOSAL`（proposal の番号）。
-- 結果は job ごとに記録する。proposal の画面と `lh show` には、その proposal の job を、trigger と event の組ごとに最新のものだけ出す。`/` には、ベースブランチにマージした `merged` の、trigger ごとの最新の job を出す。command や trigger を削除しても、名前と成否は残る。
+- 結果は job ごとに記録する。proposal の画面と `lh pr show` には、その proposal の job を、trigger と event の組ごとに最新のものだけ出す。`/` には、ベースブランチにマージした `merged` の、trigger ごとの最新の job を出す。command や trigger を削除しても、名前と成否は残る。
 - 失敗してもマージは戻さない。
 
 #### マージの条件
@@ -600,7 +601,16 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 
 コマンドの一覧は `lh help`、オプションは `lh <command> --help` で見る。
 
-- item の種類を問わない操作（`show`、`edit`、`comment`、`delete` など）は、番号だけを受け取る。種類が決まっている操作は、`lh issue` と `lh proposal`（短縮形 `lh pr`）に置く。
+- コマンドは対象ごとにまとめる。
+  - `lh issue`: create list show edit close reopen delete history start link depends relate unrelate label unlabel block unblock import
+  - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes check update merge link unlink
+  - `lh comment`: add reply edit delete resolve unresolve react
+  - `lh agent`: ask wait
+  - `lh claude`: install uninstall
+  - `lh hook`: session-start track flush check-deny log-permission ask-watch run-job generate safe-rm
+  - そのほかは 1 語: attach、status、settings、serve、memory、policy、label、config、command、trigger、run、init、update、uninstall、guide、help、version
+- `lh issue` と `lh pr` の show、edit、close、reopen、delete、history は、ほかの種類の番号を断る。
+- 古い短い形（`lh show`、`lh reply`、`lh ask`、`lh install-claude`、`lh session-start` などの hook 名、`lh proposal`）も使える。`lh show` などは issue と proposal の両方を受け取る。
 - 対象プロジェクトは、今のフォルダから上にたどって見つけた `.localhub/` のプロジェクト。コマンド名の前の `--root <パス>` で、別のフォルダを対象にできる（`lh --root ../app issue list`）。
   - `--root` のフォルダには `.localhub/` がなければならない。上にはたどらない。`lh --root <パス> init` は、そのフォルダを初期化する。
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
@@ -665,7 +675,7 @@ erDiagram
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue か label が消えると一緒に消える。
 
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
-- `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
+- `visits` は、AI がその item を `lh issue show` か `lh pr show` で最後に見た時刻を持つ。
 - `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。`replaced_by_kind` と `replaced_by` は編集か削除をした人。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
