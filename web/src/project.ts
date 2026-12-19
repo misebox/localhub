@@ -1,6 +1,6 @@
 /** The project whose pages are shown: pages are under "/projects/<name>", its API under "/api/projects/<name>". */
 
-const GLOBAL_API = ["/api/revision", "/api/projects", "/api/global-settings"];
+const GLOBAL_API = ["/api/revision", "/api/projects", "/api/global-settings", "/api/update"];
 
 let location: { readonly pathname: string } = { pathname: "/" };
 

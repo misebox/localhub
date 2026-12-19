@@ -415,6 +415,15 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、ランのどれかが最後に変わった時刻。
 - カードには、管理名、`repository_name`、開いている issue と proposal の件数を出す。押すとそのプロジェクトの Overview を開く。
 - `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
+- カードには、`.localhub/` のファイルを書いた lh の版（`.localhub/config` の `version`）も出す。インストールされた lh より古ければ「needs update」と付ける。
+
+#### localhub のアップデート
+
+- 右上に、動いている `lh serve` の版を出す。インストールされた lh の版が違えば、それも出す。インストールされた lh は、`lh serve` を起動したときの実行ファイルのパスにあるもの。`scripts/install.sh` でインストールし直すと、そこが新しくなる。
+- 「Update localhub」ボタンは、インストールされた lh が動いている版と違うか、古いプロジェクトがあるときに押せる。押すと次のことをする。
+  1. ファイルがインストールされた lh より古い登録プロジェクトのそれぞれで、インストールされた lh の `lh update` を実行する。フォルダが見つからないなど、`.localhub/config` を読めないプロジェクトは飛ばす。
+  2. どれも成功したら、`lh serve` をインストールされた lh に置き換えて起動し直す。ポートと token は同じで、起動したときのフォルダで起動する。画面は応答が戻るのを待って読み直す。
+  3. 失敗したプロジェクトがあれば、起動し直さず、そのプロジェクトと `lh update` の出力を出す。
 
 ### グローバル設定の画面
 
@@ -783,7 +792,9 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null }] }`。最後に動きがあった順。`problem` は開けない理由 |
+| `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null, "version": "0.6.5" }] }`。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` のファイルを書いた lh の版で、記録がなければ空、読めなければ `null` |
+| `GET /api/update` | `{ "version": "0.6.5", "installedVersion": "0.7.0", "path": "…/bin/lh", "outdated": ["sqbyte"] }`。`version` は動いている版、`installedVersion` はインストールされた lh の版（実行できなければ `null`）、`outdated` はファイルがそれより古いプロジェクト |
+| `POST /api/update` | 古いプロジェクトで `lh update` を実行し、応答のあとに `lh serve` を起動し直す。応答は `{ "restarts": true, "failures": [] }`。失敗があれば `restarts` は `false` で、`failures` に `{ "name": "…", "output": "…" }` を入れる。インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
 | `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "path": "…/config.json" }` |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "" }`。変えるものだけを送る。応答は `GET` と同じ |

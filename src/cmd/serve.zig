@@ -29,7 +29,10 @@ const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
 const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
+const json = @import("../lib/json.zig");
 const router = @import("../api/router.zig");
+const self_update = @import("../lib/self_update.zig");
+const version = @import("build_options").version;
 const triggering = @import("../lib/triggering.zig");
 const watching = @import("../lib/watch.zig");
 const web = @import("../lib/web.zig");
@@ -121,6 +124,8 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         },
         .user_name = try app_mod.findUserName(arena, io, init.environ_map.get("HOME")),
         .environ = init.environ_map,
+        .exe_path = try std.process.executablePathAlloc(io, arena),
+        .start_dir = try std.process.currentPathAlloc(io, arena),
     };
     defer server.deinit();
     try web.writeState(arena, io, dirs, server.state);
@@ -248,6 +253,12 @@ const Server = struct {
     environ: *const std.process.Environ.Map,
     /// What /api/revision answers, made anew by `look`.
     revision: u64 = 0,
+    /// Where this lh was when it started. Installing lh again puts a new one there.
+    exe_path: []const u8,
+    /// The folder it was started in; requests go into project folders.
+    start_dir: []const u8,
+    /// Set by `POST /api/update`: after its reply, lh serve starts again with the lh at `exe_path`.
+    restarts: bool = false,
 
     fn deinit(server: *Server) void {
         var caches = server.caches.iterator();
@@ -413,12 +424,28 @@ const Server = struct {
 
     /// Answers one request and closes the connection.
     fn handle(server: *Server, connection: Io.net.Stream) Io.Cancelable!void {
-        defer connection.close(server.io);
         server.answer(connection) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
+            error.Canceled => {
+                connection.close(server.io);
+                return error.Canceled;
+            },
             // The browser went away.
             else => {},
         };
+        connection.close(server.io);
+        if (server.restarts) server.restart();
+    }
+
+    /// Becomes `lh serve` of the lh at `exe_path`, on the same port and with the
+    /// same token, which it reads from the state file. Returns only if it cannot.
+    fn restart(server: *Server) void {
+        server.restarts = false;
+        var port_buffer: [5]u8 = undefined;
+        const port = std.fmt.bufPrint(&port_buffer, "{d}", .{server.state.port}) catch unreachable;
+        const with_auth = [_][]const u8{ server.exe_path, "serve", "--port", port, "--no-open" };
+        const argv: []const []const u8 = if (server.state.auth) &with_auth else &(with_auth ++ .{"--no-auth"});
+        const err = std.process.replace(server.io, .{ .argv = argv, .cwd = .{ .path = server.start_dir } });
+        cli.warn(server.io, "could not start lh serve again: {t}", .{err});
     }
 
     fn answer(server: *Server, connection: Io.net.Stream) !void {
@@ -503,6 +530,13 @@ const Server = struct {
             };
             return .{ .status = result.status, .body = result.body };
         }
+        if (std.mem.eql(u8, path, "/api/update")) {
+            return switch (request.method) {
+                .GET, .HEAD => server.viewUpdate(arena),
+                .POST => server.update(arena),
+                else => apiRefusal(arena, .method_not_allowed, "invalid_request", "use GET or POST"),
+            };
+        }
         const at = ProjectPath.of(path, "/api/projects/") orelse
             return apiRefusal(arena, .not_found, "not_found", "there is no such API");
         if (std.mem.eql(u8, at.rest, "/registration")) {
@@ -547,7 +581,50 @@ const Server = struct {
             };
             entry.* = entry.withSummary(app.config.repository_name, summary);
         }
+        for (config.projects, list) |project, *entry| entry.version = self_update.projectVersion(arena, server.io, project.path);
         return .{ .body = try global_api.listProjects(arena, list) };
+    }
+
+    /// The version that runs, the installed one, and what would get it.
+    const UpdatePlan = struct {
+        installed: ?[]const u8,
+        outdated: []const global_config.Project,
+    };
+
+    fn planUpdate(server: *Server, arena: Allocator, config: global_config.Config) !UpdatePlan {
+        const installed = self_update.installedVersion(arena, server.io, server.exe_path);
+        return .{
+            .installed = installed,
+            .outdated = try self_update.outdated(arena, server.io, config.projects, installed orelse version),
+        };
+    }
+
+    /// GET /api/update
+    fn viewUpdate(server: *Server, arena: Allocator) !Reply {
+        const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+        const plan = try server.planUpdate(arena, config);
+        const names = try arena.alloc([]const u8, plan.outdated.len);
+        for (plan.outdated, names) |project, *name| name.* = project.name;
+        return .{ .body = try json.text(arena, .{
+            .version = version,
+            .installed_version = plan.installed,
+            .path = server.exe_path,
+            .outdated = names,
+        }) };
+    }
+
+    /// POST /api/update: `lh update` in the outdated projects, then lh serve again,
+    /// unless it failed in one.
+    fn update(server: *Server, arena: Allocator) !Reply {
+        const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+        const plan = try server.planUpdate(arena, config);
+        if (plan.installed == null) {
+            const message = try std.fmt.allocPrint(arena, "cannot run the installed lh at {s}", .{server.exe_path});
+            return apiRefusal(arena, .conflict, "lh_not_runnable", message);
+        }
+        const failures = try self_update.updateAll(arena, server.io, server.exe_path, plan.outdated);
+        server.restarts = failures.len == 0;
+        return .{ .body = try json.text(arena, .{ .restarts = server.restarts, .failures = failures }) };
     }
 
     /// A value that changes when the pages may show something else: in any project, or in the global config.
