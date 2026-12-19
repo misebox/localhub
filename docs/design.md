@@ -7,18 +7,18 @@
 | 用語 | 意味 |
 |---|---|
 | issue | やること。0 個以上のブランチと proposal がつながる |
-| proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、判定、添付を持つ。`pr` とも書ける |
+| proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、verdict、添付を持つ。`pr` とも書ける |
 | item | issue と proposal の総称 |
 | 状態 | item の `open` か `closed` |
 | 印 | 状態に添える `blocked`、`draft`、`merged` |
 | 種類 | issue の `issue_type`。下の 8 つのどれか、または未分類 |
-| ラベル | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
+| label | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
 | コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
-| 判定 | proposal への `approve` または `request-changes` |
-| コマンド | 名前を付けて登録した 1 行のシェルコマンド |
-| ラン | コマンドの 1 回の実行 |
-| トリガー | 契機とブランチと変更範囲に当たったときに実行する、順番付きのコマンドの並び |
-| ジョブ | トリガーの 1 回の実行 |
+| verdict | proposal への `approve` または `request-changes` |
+| command | 名前を付けて登録した 1 行のシェルコマンド |
+| run | command の 1 回の実行 |
+| trigger | 契機とブランチと変更範囲に当たったときに実行する、順番付きの command の並び |
+| job | trigger の 1 回の実行 |
 
 ## 番号
 
@@ -69,40 +69,40 @@ issue は作るときに種類を 1 つ選べる。選ばなければ未分類�
 | `chore` | 依存関係、CI、ビルドスクリプト、環境 |
 | `research` | 情報を集める。bug の原因を探すのは `bug` |
 
-## ラベル
+## label
 
-issue にはラベルをいくつでも付けられる。proposal には付けない（つながる issue のラベルで追える）。
+issue には label をいくつでも付けられる。proposal には付けない（つながる issue の label で追える）。
 
-- ラベルは、名前を初めて issue に付けたときか、Settings の Labels タブの Add label で作ったときにできる。名前の変更、色の変更、削除は `lh label` と Labels タブで行う。
+- label は、名前を初めて issue に付けたときか、Settings の Labels タブの Add label で作ったときにできる。名前の変更、色の変更、削除は `lh label` と Labels タブで行う。
 - 名前は前後の空白を除き、1〜16 文字。文字数は Unicode のコードポイントで数える。間の空白と日本語は使える。制御文字は使えない。
 - 名前は大文字と小文字を区別せずに一意。付けるときと絞り込むときも区別しない。
-- 色は次の 16 色のどれか。色相を離してあり、明るい背景でも暗い背景でも読める。新しいラベルには、使っているラベルが最も少ない色を選ぶ。同じ数なら、この並びを 7 つずつ進んだ順（`red`、`teal`、`magenta`、`green`、…）で先のものを選び、最初のラベルどうしの色相を離す。DB には色の名前を入れる。
+- 色は次の 16 色のどれか。色相を離してあり、明るい背景でも暗い背景でも読める。新しい label には、使っている label が最も少ない色を選ぶ。同じ数なら、この並びを 7 つずつ進んだ順（`red`、`teal`、`magenta`、`green`、…）で先のものを選び、最初の label どうしの色相を離す。DB には色の名前を入れる。
 
   `red`、`orange`、`amber`、`yellow`、`lime`、`green`、`emerald`、`teal`、`cyan`、`sky`、`blue`、`indigo`、`violet`、`purple`、`magenta`、`rose`
 
-- 1 つのプロジェクトのラベルは 100 個まで。
-- 付けるたびに `labeled`、外すたびに `unlabeled` のイベントを残す。`detail` はラベルの名前。
-- ラベルを削除すると、付いていた issue から外れる。イベントは残る。
-- 一覧の絞り込みは、選んだラベルをすべて持つ issue を出す（AND）。
-- AI は、頼まれない限り新しいラベルを作らず、あるものを使う。
+- 1 つのプロジェクトの label は 100 個まで。
+- 付けるたびに `labeled`、外すたびに `unlabeled` のイベントを残す。`detail` は label の名前。
+- label を削除すると、付いていた issue から外れる。イベントは残る。
+- 一覧の絞り込みは、選んだ label をすべて持つ issue を出す（AND）。
+- AI は、頼まれない限り新しい label を作らず、あるものを使う。
 
 ## proposal
 
 ### 状態
 
-- **open:** 判定とマージができる。ブランチが必要。
-- **open (draft):** コメントはできる。判定とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
+- **open:** verdict とマージができる。ブランチが必要。
+- **open (draft):** コメントはできる。verdict とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
 - **closed (merged):** マージした。閉じる操作ではこの印は付かない。
 
 ### ブランチとの関係
 
 - 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。
 - 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
-- proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、判定の際に警告する。
+- proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、verdict の際に警告する。
 
 ### commit とコメント
 
-コメント、resolve、判定は、その時点のブランチの先頭 commit を記録する。画面は commit を時系列に並べ、それぞれの下に、その commit に対するコメント、resolve、判定を時刻順に置く。
+コメント、resolve、verdict は、その時点のブランチの先頭 commit を記録する。画面は commit を時系列に並べ、それぞれの下に、その commit に対するコメント、resolve、verdict を時刻順に置く。
 
 ```
 ● a1b2c3  Add login form
@@ -133,13 +133,13 @@ proposal の先頭 commit を、`refs/lh/<proposal の番号>/<commit>` とい�
 
 - proposal を作成したとき
 - `lh` のコマンドか画面が、その proposal の新しい先頭 commit を見つけたとき
-- コメント、判定、マージ、close をしたとき
+- コメント、verdict、マージ、close をしたとき
 
 ref からたどれる commit は git が消さない。ブランチの削除や rebase の後も、commit の履歴、diff、当時のファイルを表示できる。commit のメッセージ、作者、日時は git から読み、DB には入れない。`lh` が見る前に書き換えられた commit は残らない。通常の `git push` はこの ref を送らない。
 
-### 判定
+### verdict
 
-- 最後の判定が `approve` で、その commit がブランチの先頭と同じときだけ、approve 済みとする。新しい commit が増えると、もう一度判定が必要になる。
+- 最後の verdict が `approve` で、その commit がブランチの先頭と同じときだけ、approve 済みとする。新しい commit が増えると、もう一度 verdict が必要になる。
 - `require_resolved` が `true` のプロジェクトでは、未解決のコメントがあると approve とマージができない。`false` なら警告だけを出す。
 
 ### コンフリクト
@@ -168,7 +168,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 **CLI:** `lh pr update 13` は、ブランチの worktree でベースブランチを `git merge` する。コンフリクトがなければ commit まで行う。あれば、コンフリクトの印をファイルに残してファイル名を表示する。人か AI がファイルを直して commit する。ブランチがどの worktree にもなければ、先に `git switch` するよう表示する。画面には、このコマンドを含む AI への依頼文をコピーするボタンも置く。
 
-どの方法でも新しい commit が増えるので、判定はもう一度必要になる。
+どの方法でも新しい commit が増えるので、verdict はもう一度必要になる。
 
 ### マージ
 
@@ -218,7 +218,7 @@ issue と proposal の本文、コメント、返信に付けられる。短い�
 - 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、同じものをもう一度選ぶと外れる。ほかの場所を押すか Esc で閉じる。
 - 付いたものは、絵文字と付けた人の名前を並べて表示する。文字はホバーしたときに出す。
 - 1 つの本文やコメントに付けられるのは、1 人 1 つ。別のものを選ぶと入れ替わる。付けた人だけが外せる。
-- 判定、resolve、未解決の数、Updated は変えない。
+- verdict、resolve、未解決の数、Updated は変えない。
 - 削除したものには付けられない。
 
 ## AI への確認の依頼
@@ -237,7 +237,7 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 `lh show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。どちらも、なければ `null`。人が実行したときは、`changes` は `null`。
 
 - 依頼した人と、添えた一言
-- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、判定、状態の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
+- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、verdict、状態の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
 
 ```json
 {
@@ -286,7 +286,7 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 
 ## 編集と削除
 
-issue、proposal、コメントは、書いた人だけが編集と削除をできる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、判定、リンクなど、文章を変えない操作は誰でもできる。
+issue、proposal、コメントは、書いた人だけが編集と削除をできる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
 
 - **編集:** タイトルと本文を変えられる。前の文章を履歴に残し、画面では `edited` を付ける。
 - **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。
@@ -326,7 +326,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 すべてダウンロードできる。`/files/` の応答には `X-Content-Type-Options: nosniff` と `Content-Security-Policy: sandbox` を付け、SVG と HTML のスクリプトを実行させない。PDF だけは、ビューアーが動くように `sandbox` を付けない。動画のシークのため `Range` に対応する。
 
-## 設定
+## settings
 
 `.localhub/config` に置き、`lh config` か画面で変える。
 
@@ -344,7 +344,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 1 つの `lh serve` が、登録したすべてのプロジェクトを扱う。データは各プロジェクトの `.localhub/` に置いたままにする。
 
-### グローバル設定
+### global settings
 
 `$XDG_CONFIG_HOME/localhub/config.json` に 1 つだけ置く。`XDG_CONFIG_HOME` がなければ `~/.config/localhub/config.json`。ポートなどの設定と、登録したプロジェクトの一覧を入れる。
 
@@ -365,7 +365,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `port` | `10641` | `lh serve` のポート |
 | `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
 | `time_zone` | 空 | 画面の時刻を表示するタイムゾーン（IANA の名前。例: `Asia/Tokyo`）。空ならブラウザのタイムゾーン。ブラウザが知らない名前も、ブラウザのタイムゾーンで表示する |
-| `max_runs` | `0` | すべてのプロジェクトを合わせて、同時に実行するコマンドの数。1 から 256。`0` なら CPU のコア数の半分（1 以上） |
+| `max_runs` | `0` | すべてのプロジェクトを合わせて、同時に実行する command の数。1 から 256。`0` なら CPU のコア数の半分（1 以上） |
 | `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
 
 - `std.json` で読み書きする。外側は 2 文字の字下げで整形し、`projects` の要素は 1 つを 1 行に詰めて書く（要素の型の `jsonStringify`）。
@@ -389,22 +389,22 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - すでに動いていれば、動いている serve で同じページを開いて終わる。
 - ポートは `port`。使われていれば、空いているポートで開いて表示する。`strict_port` が `true` ならエラーで止まる。`--port` はこの回だけ `port` の代わりになる。
 - リクエストごとに、管理名から登録フォルダを引き、そのプロジェクトの `.localhub/` と git を使う。そのプロジェクトで lh のほかのプロセスが動いていなくてもよい。
-- コマンドの実行と worktree も、管理名から引いた登録フォルダと、その `.localhub/` の下で行う。
+- command の実行と worktree も、管理名から引いた登録フォルダと、その `.localhub/` の下で行う。
 - プロジェクトの DB のスキーマが新しすぎるなど、開けないプロジェクトは、ダッシュボードに理由を出し、ほかのプロジェクトは使える。
 
 #### 変更の見張り
 
 - serve のプロセスの中で、見張り役が OS のファイルの変更の通知を待つ。macOS は kqueue、Linux は inotify。待っている間は何もしない。
 - 見張るもの:
-  - グローバル設定のファイル
-  - 各プロジェクトの `.localhub/` の DB、設定、方針、メモリ
+  - global settings のファイル
+  - 各プロジェクトの `.localhub/` の DB、config、policy、memory
   - git のフォルダ（`git rev-parse --git-common-dir`、worktree でも同じ）の `refs/heads/` とその下のフォルダ、`packed-refs`、`reftable/`
 - 通知が来たら 0.2 秒待って続く通知をまとめ、変わったプロジェクトだけを 1 回見る。
-  - ブランチが変わったときは、ブランチの先頭を前回と比べ、変わったブランチのトリガーを動かす（「トリガー」）。新しくできたブランチのフォルダも見張る。
-  - データだけが変わったときは、トリガーを調べない。
+  - ブランチが変わったときは、ブランチの先頭を前回と比べ、変わったブランチの trigger を動かす（「trigger」）。新しくできたブランチのフォルダも見張る。
+  - データだけが変わったときは、trigger を調べない。
   - どちらのときも `/api/revision` の値を作り直す。
-- 起動したとき、グローバル設定が変わったとき、取りこぼしに備えて 60 秒ごとには、すべてのプロジェクトを見張り直して見る。
-- 見ている間も、リクエストには答える。待たせるのは、トリガーを調べている間だけ。
+- 起動したとき、global settings が変わったとき、取りこぼしに備えて 60 秒ごとには、すべてのプロジェクトを見張り直して見る。
+- 見ている間も、リクエストには答える。待たせるのは、trigger を調べている間だけ。
 - 通知を使えないとき（macOS と Linux 以外、開けるファイルの数の上限、見張れないフォルダ）は、そのプロジェクトを 2 秒ごとに確かめる。
 - `/api/revision` は作っておいた値を返し、リクエストのたびに git やファイルを読まない。
 
@@ -412,13 +412,13 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - どの起動方法でも、同じ形の URL を使う。
 - プロジェクトのページは `/projects/<管理名>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
-- `/` はダッシュボード、`/settings` はグローバル設定。どちらもプロジェクトの外。
+- `/` はダッシュボード、`/settings` は Global Settings。どちらもプロジェクトの外。
 - `lh show 13 --web` などが開く URL も、`/projects/<管理名>/13` の形。
 - プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
 
 ### ダッシュボード
 
-- プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、ランのどれかが最後に変わった時刻。
+- プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、run のどれかが最後に変わった時刻。
 - カードには、管理名、`repository_name`、開いている issue と proposal の件数を出す。押すとそのプロジェクトの Overview を開く。
 - `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
 - カードには、`.localhub/` のファイルを書いた lh の版（`.localhub/config` の `version`）も出す。インストールされた lh より古ければ「needs update」と付ける。
@@ -431,17 +431,17 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
   2. どれも成功したら、`lh serve` をインストールされた lh に置き換えて起動し直す。ポートと token は同じで、起動したときのフォルダで起動する。画面は応答が戻るのを待って読み直す。
   3. 失敗したプロジェクトがあれば、起動し直さず、そのプロジェクトと `lh update` の出力を出す。
 
-### グローバル設定の画面
+### Global Settings の画面
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
 - `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
 - 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
 
-## 方針とメモリ
+## policy と memory
 
 特定の issue に属さない文章は 2 種類ある。
 
-| | 方針 | メモリ |
+| | policy | memory |
 |---|---|---|
 | 内容 | すべての作業で守る指針とルール | 作業中に学んだこと |
 | 書く人 | 人。AI は指示があるときだけ書く | 主に AI |
@@ -449,9 +449,9 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 形 | 1 つの Markdown。64 KiB まで | 1 件ごとの短い文 |
 | 置き場所 | `.localhub/policy.md` | `.localhub/memory/patterns.jsonl` |
 
-方針は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
+policy は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
 
-メモリは、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
+memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
 
 ## Claude Code との連携
 
@@ -459,7 +459,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - `lh init` と `lh update` が書くのは `.localhub/` だけ。Claude Code のためのファイルは `lh install-claude` が書く。
 - `.localhub/.gitignore` の中身は `*` 1 行。`.localhub/` は自分自身を丸ごと git の対象から外す。lh は、`.gitignore`、`.git/info/exclude`、git の設定を書かない。
-- worktree（`lh issue start --worktree` と、コマンズの専用の worktree）は `.localhub/worktrees/` に置く。`lh safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
+- worktree（`lh issue start --worktree` と、command の専用の worktree）は `.localhub/worktrees/` に置く。`lh safe-rm` と、AI への「`.localhub/` を直接読み書きしない」という指示は、この中の worktree を例外にする。
 
 ### lh install-claude
 
@@ -472,7 +472,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - 設定のファイルには lh の hook と許可だけを足し、ほかの設定は残す。読めなければ、何も変えずに `.lh-new` を付けた名前のファイルを書く。
 - 入れ直すと、新しい版に置き換える。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。
-- lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` ならグローバル設定のフォルダの `claude-files` に記録する。
+- lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` なら global settings のフォルダの `claude-files` に記録する。
 - プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。`.claude/` ごと外すコマンドも表示する。
 
   ```
@@ -498,8 +498,8 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `PermissionRequest` | `lh log-permission`（`.localhub/permission.log` に書く） |
 
 - どの hook も、入力の `cwd` から上にたどって `.localhub/` を探す。見つからなければ何もしない。localhub を使わないプロジェクトには影響しない。
-- `lh session-start` は、lh の使い方と方針を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh guide tips`（うまく使うための習慣）への案内、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
-- 渡す文は 10,000 文字まで（Claude Code の上限）。方針が収まらなければ、収まるところまで渡し、全文は `lh policy` で読むと書き添える。
+- `lh session-start` は、lh の使い方と policy を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh guide tips`（うまく使うための習慣）への案内、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
+- 渡す文は 10,000 文字まで（Claude Code の上限）。policy が収まらなければ、収まるところまで渡し、全文は `lh policy` で読むと書き添える。
 - hook のエラーは無視し、Claude Code を止めない。`lh` が `PATH` になければ hook は失敗し、`check-deny` も確かめられない。
 
 ### 古い版からの移行
@@ -510,28 +510,28 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - `.claude/settings.local.json` から、`.localhub/hooks/` のスクリプトを動かす hook を取り除く。ほかに何も残らなければファイルを消す。
 - `CLAUDE.local.md` から、lh が書いたままの `## localhub` の節を取り除く。ほかに何も残らなければファイルを消す。
 - `.git/info/exclude` から、lh が足した行を取り除く。その行が外しているファイルが残っている間は、その行を残す。
-- `.lh-worktrees/` の worktree を `.localhub/worktrees/` に移す。実行中のランが使っているものは、次の `lh update` まで残す。
+- `.lh-worktrees/` の worktree を `.localhub/worktrees/` に移す。実行中の run が使っているものは、次の `lh update` まで残す。
 - 利用者が変えたファイルは残し、何が残ったかを表示する。
 
-## コマンズ
+## commands
 
-### コマンド
+### command
 
 | 項目 | 内容 |
 |---|---|
 | 名前 | `[A-Za-z0-9][A-Za-z0-9_.-]*`、64 文字まで。大文字と小文字を区別せずに一意。変えられる |
-| 説明 | 何のためのコマンドか。1 行、200 文字まで。省ける |
+| 説明 | 何のための command か。1 行、200 文字まで。省ける |
 | コマンド | 1 行。`sh -c` で実行するので `&&` も使える。リポジトリに commit したスクリプトを呼ぶ使い方を想定する |
 | 実行パス | worktree のルートからの相対パス。省くとルート |
 | env ファイル | リポジトリ本体のルートからの相対パス。0 個以上 |
 | 環境変数 | `KEY=VALUE`。0 個以上 |
-| ショートカット | オンにすると、`/` とブランチのページの右上にボタンを出す。4 つ以上なら「Run command」ボタン 1 つにまとめ、押すとコマンドの名前と行の一覧を出す |
+| ショートカット | オンにすると、`/` とブランチのページの右上にボタンを出す。4 つ以上なら「Run command」ボタン 1 つにまとめ、押すと command の名前と行の一覧を出す |
 
 - `.localhub/lh.db` に保存する。commit されず、値は平文で持つ。
 - 環境変数は、lh を起動した環境、env ファイル、個別の環境変数の順に重ね、後のものを優先する。
 - 出力はパイプに出るので、色を出さないプログラムがある。lh を起動した環境に `NO_COLOR` がなければ、`FORCE_COLOR=1` と `CLICOLOR_FORCE=1` を足す。lh を起動した環境に同じ名前があれば、その値を使う。
-- 実行パスと env ファイルは、`..` やシンボリックリンクで、それぞれのルートの外に出るものを、登録時と実行時に断る。コマンドの中身は制限しない。
-- トリガーに入っているコマンドと、実行中のコマンドは削除できない。削除すると、そのランとログも消える。
+- 実行パスと env ファイルは、`..` やシンボリックリンクで、それぞれのルートの外に出るものを、登録時と実行時に断る。command の中身は制限しない。
+- trigger に入っている command と、実行中の command は削除できない。削除すると、その run とログも消える。
 
 ### 実行する場所
 
@@ -540,22 +540,22 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `lh run <name>` | 今いる worktree | 未 commit の変更を含む |
 | `/` のショートカット | 専用の worktree | ベースブランチの最新 commit |
 | `/branches` の実行ボタン、ブランチのページのショートカット | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
-| トリガー | 専用の worktree。ジョブごとに 1 つ | 契機ごとに決まる commit（「トリガー」） |
+| trigger | 専用の worktree。job ごとに 1 つ | 契機ごとに決まる commit（「trigger」） |
 
-- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えたジョブは waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っているジョブは取り消せる。
+- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は取り消せる。
 - 実行するプロセスは、`$XDG_STATE_HOME/localhub/run-slots/<i>.lock`（`i` は `max_runs` 未満）のどれかをロックしてから始める。ロックはプロセスが終われば外れるので、異常終了しても残らない。`max_runs` を変えると、次に始めるものから従う。
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
 
-### ラン
+### run
 
 - 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
-- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままのランは、次に読んだときに `interrupted` にする。
-- ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<ラン番号>.log` に置く。1 コマンドにつき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。
+- ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。
 
-### トリガー
+### trigger
 
 | 項目 | 内容 |
 |---|---|
@@ -563,11 +563,11 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 契機 | `proposal`、`approved`、`merged`、`closed` から 1 つ以上 |
 | ブランチ | パターンを 1 行に 1 つ。空ならすべて |
 | 変更範囲 | パターンを 1 行に 1 つ。空ならすべて |
-| コマンド | 順番付きのコマンドの並び。1 つ以上 |
+| command | 順番付きの command の並び。1 つ以上 |
 
 - `.localhub/lh.db` に保存する。1 プロジェクトに 16 個まで。
 - 契機のどれかが来て、ブランチと変更範囲に当たったときに実行する。ブランチと変更範囲は、どの契機でも同じものを使い、下の表のとおりに契機ごとに判定する。
-- 契機ごとにブランチを変えたいときは、トリガーを分ける。
+- 契機ごとにブランチを変えたいときは、trigger を分ける。
 
 | 契機 | いつ | ブランチの判定 | 実行する commit | 変更ファイル |
 |---|---|---|---|---|
@@ -591,25 +591,25 @@ GitHub Actions の `paths` と同じ書き方。ブランチと変更範囲で�
 
 #### 実行
 
-- 当たったトリガーは同時に実行する。ジョブごとに専用の worktree を使う。
-- 1 つのジョブの中では、コマンドを順に実行し、失敗したところで止める。
-- ジョブは、どの契機で動いたかを持つ。実行中に、同じトリガーの同じ契機が次に来たとき:
-  - `proposal` は、同じ proposal の実行中のジョブを中止して、最新の commit で実行し直す。
+- 当たった trigger は同時に実行する。job ごとに専用の worktree を使う。
+- 1 つの job の中では、command を順に実行し、失敗したところで止める。
+- job は、どの契機で動いたかを持つ。実行中に、同じ trigger の同じ契機が次に来たとき:
+  - `proposal` は、同じ proposal の実行中の job を中止して、最新の commit で実行し直す。
   - `merged` は終わるのを待ち、最新のマージの commit だけを実行する。自動では中止しない。
   - `approved` と `closed` は毎回実行する。
-- `lh pr check <id>` と proposal の画面のボタンは、契機に `proposal` を含み、ブランチと変更範囲に当たるトリガーを、最新の commit で実行し直す。
-- コマンドには次の環境変数を足す。`LH_EVENT`（契機）、`LH_TRIGGER`（トリガーの名前）、`LH_BRANCH`（proposal のブランチ）、`LH_BASE_BRANCH`（マージ先）、`LH_COMMIT`（実行する commit）、`LH_PROPOSAL`（proposal の番号）。
-- 結果はジョブごとに記録する。proposal の画面と `lh show` には、その proposal のジョブを、トリガーと契機の組ごとに最新のものだけ出す。`/` には、ベースブランチにマージした `merged` の、トリガーごとの最新のジョブを出す。コマンドやトリガーを削除しても、名前と成否は残る。
+- `lh pr check <id>` と proposal の画面のボタンは、契機に `proposal` を含み、ブランチと変更範囲に当たる trigger を、最新の commit で実行し直す。
+- command には次の環境変数を足す。`LH_EVENT`（契機）、`LH_TRIGGER`（trigger の名前）、`LH_BRANCH`（proposal のブランチ）、`LH_BASE_BRANCH`（マージ先）、`LH_COMMIT`（実行する commit）、`LH_PROPOSAL`（proposal の番号）。
+- 結果は job ごとに記録する。proposal の画面と `lh show` には、その proposal の job を、trigger と契機の組ごとに最新のものだけ出す。`/` には、ベースブランチにマージした `merged` の、trigger ごとの最新の job を出す。command や trigger を削除しても、名前と成否は残る。
 - 失敗してもマージは戻さない。
 
 #### マージの条件
 
-- マージ前に成功が必要なトリガーは、トリガーではなくマージの設定で選ぶ（Settings > General、`lh trigger require`）。選べるのは、契機に `proposal` を含むトリガー。
-- 選んだトリガーのうち、その proposal でブランチと変更範囲に当たるものが、すべて最新の commit で `proposal` のジョブとして成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
-- 当たらないトリガーは、マージの条件に数えない。
-- 選んだかどうかはトリガーの印として DB に持ち、名前を変えても外れない。契機から `proposal` を外したトリガーは外れる。
+- マージ前に成功が必要な trigger は、trigger ではなくマージの設定で選ぶ（Settings > General、`lh trigger require`）。選べるのは、契機に `proposal` を含む trigger。
+- 選んだ trigger のうち、その proposal でブランチと変更範囲に当たるものが、すべて最新の commit で `proposal` の job として成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
+- 当たらない trigger は、マージの条件に数えない。
+- 選んだかどうかは trigger の印として DB に持ち、名前を変えても外れない。契機から `proposal` を外した trigger は外れる。
 
-AI が書いたコードが自動で動くので、本番用の値を持つコマンドは入れない。画面でそう案内する。
+AI が書いたコードが自動で動くので、本番用の値を持つ command は入れない。画面でそう案内する。
 
 ### ブランチ
 
@@ -720,17 +720,17 @@ lh label delete <name>
 ```
 
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
-- `list`、`show`、`cancel` はコマンドの名前に使えない。
+- `list`、`show`、`cancel` は command の名前に使えない。
 - `lh run list` は新しい 20 件を出す。`--all` で全件。
 - `--on` は重ねられ、`--on proposal approved` とも書ける。`lh trigger edit` の `--on`、`--command`、`--branch`、`--path` は一覧を置き換える。`--no-branches` と `--no-paths` は空にする。
-- `lh trigger require` は、マージ前に成功が必要なトリガーの一覧を置き換える。`--none` は空にする。契機に `proposal` を含まないトリガーは断る。
-- `lh run <name>` は出力を端末にも出し、コマンドの終了コードで終わる。
+- `lh trigger require` は、マージ前に成功が必要な trigger の一覧を置き換える。`--none` は空にする。契機に `proposal` を含まない trigger は断る。
+- `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。状態の横に印を `open (draft)`、`closed (merged)`、`open (blocked: <理由>)` の形で出す。
 - `lh status` は件数を `Issues: 3 open (1 blocked), 1 closed`、`Proposals: 2 open (1 draft), 4 closed (3 merged)` の形で出す。
-- `lh issue list` はラベルを `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
+- `lh issue list` は label を `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
 - `--json` は API と同じ形を出す。
 
 ## DB
@@ -742,11 +742,11 @@ lh label delete <name>
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
-- トリガーを持たないバージョンの DB を最新にするとき、Proposal Check の設定はトリガー `proposal-check`（契機 `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定はトリガー `after-merge`（契機 `merged`）にする。コマンドがない設定は移さない。過去のジョブとランは、これらのトリガーのものにする。
+- trigger を持たないバージョンの DB を最新にするとき、Proposal Check の設定は trigger `proposal-check`（契機 `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定は trigger `after-merge`（契機 `merged`）にする。command がない設定は移さない。過去の job と run は、これらの trigger のものにする。
 - 印を状態と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
 - 最新にする間は外部キーの検査を止め、テーブルを作り直す。コミットの前に `PRAGMA foreign_key_check` で確かめる。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
-- `config`、`policy.md`、`memory/` はファイルのまま。ランのログは `logs/` にファイルで置く。
+- `config`、`policy.md`、`memory/` はファイルのまま。run のログは `logs/` にファイルで置く。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -783,7 +783,7 @@ erDiagram
   - `proposals.is_draft` は open のときだけ 1 にできる。`merge_commit` は closed のときだけ持てる。`finished_at` は closed のときだけ持つ。`branch` は draft でない open のとき必須。
   - 1 つのブランチの open の proposal は、部分インデックス（`WHERE state = 'open'`）で 1 つに限る。
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
-- `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue かラベルが消えると一緒に消える。
+- `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue か label が消えると一緒に消える。
 
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
@@ -808,9 +808,9 @@ erDiagram
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
 | `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "maxRuns": 0, "defaultMaxRuns": 4, "path": "…/config.json" }`。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "", "maxRuns": 2 }`。変えるものだけを送る。応答は `GET` と同じ |
-| `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
-- グローバル設定のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
+- global settings のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
 - 開けないプロジェクトの API は 409 `project_unavailable`、登録にない管理名は 404 `not_found`。
 
 ### 共通
@@ -841,25 +841,25 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] } }`。`requiredTriggers` はマージ前に成功が必要なトリガーの名前。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
-| `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。`requiredTriggers` は一覧を置き換え、契機に `proposal` を含まないトリガーやないトリガーなら 400。応答は `GET /api/repository` と同じ |
+| `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] } }`。`requiredTriggers` はマージ前に成功が必要な trigger の名前。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
+| `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。`requiredTriggers` は一覧を置き換え、契機に `proposal` を含まない trigger やない trigger なら 400。応答は `GET /api/repository` と同じ |
 | `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
 | `POST /api/branches` | `{ "name": "feature/login", "from": "main" }`。`from` のブランチの最新 commit にブランチを作る。どの worktree も切り替えない。`from` を省くとベースブランチ。名前が正しくないか、同じ名前があれば 400。応答は `GET /api/branches` と同じ |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
 | `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "description": "Run the unit tests", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }] }`。名前の順 |
-| `POST /api/commands` | `{ "name": "test", "description": "", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
-| `GET /api/commands/test` | `{ "command": {…}, "runs": [ラン] }`。ランは新しい順に 50 件。名前は大文字と小文字を区別しない |
-| `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
-| `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
-| `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
-| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`state` は、ジョブが始まる前（空きを待っているときなど）は `waiting`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときのトリガーの名前（実行したときのもの） |
-| `POST /api/runs/7/cancel` | ランと、トリガーなら同じジョブの後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
-| `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "events": ["proposal", "approved"], "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [ジョブ], "maxCount": 16 }`。作った順。`events` は表の順。`isRequired` はマージの条件に入っているか（読むだけ）。`baseJobs` は、契機に `merged` を含むトリガーの、ベースブランチでの最新のジョブ |
+| `POST /api/commands` | `{ "name": "test", "description": "", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作った command |
+| `GET /api/commands/test` | `{ "command": {…}, "runs": [run] }`。run は新しい順に 50 件。名前は大文字と小文字を区別しない |
+| `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答は command |
+| `DELETE /api/commands/test` | 削除。trigger に入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
+| `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きの run |
+| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`state` は、job が始まる前（空きを待っているときなど）は `waiting`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときの trigger の名前（実行したときのもの） |
+| `POST /api/runs/7/cancel` | run と、trigger なら同じ job の後に続く command を中止する。応答は `GET /api/runs/7` と同じ |
+| `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "events": ["proposal", "approved"], "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [job], "maxCount": 16 }`。作った順。`events` は表の順。`isRequired` はマージの条件に入っているか（読むだけ）。`baseJobs` は、契機に `merged` を含む trigger の、ベースブランチでの最新の job |
 | `POST /api/triggers` | `{ "name": "check", "events": ["proposal"], "branches": [], "paths": [], "commands": ["test"] }`。`name`、`events`、`commands` 以外は省ける。`events` が空なら 400。パターンが正しくなければ 400、除外だけなら 400。応答は `GET /api/triggers` と同じ |
 | `PATCH /api/triggers/check` | 変えるものだけを送る。`branches`、`paths`、`commands` は一覧を置き換える。応答は `GET /api/triggers` と同じ |
-| `DELETE /api/triggers/check` | 削除する。実行中のジョブは最後まで動かす。応答は `GET /api/triggers` と同じ |
-| `POST /api/proposals/13/check` | 契機に `proposal` を含み、ブランチと変更範囲に当たるトリガーを、最新の commit で実行する。実行中のものは中止する。当たるトリガーがなければ 409 `invalid_state`。応答は item |
-| `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
+| `DELETE /api/triggers/check` | 削除する。実行中の job は最後まで動かす。応答は `GET /api/triggers` と同じ |
+| `POST /api/proposals/13/check` | 契機に `proposal` を含み、ブランチと変更範囲に当たる trigger を、最新の commit で実行する。実行中のものは中止する。当たる trigger がなければ 409 `invalid_state`。応答は item |
+| `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。policy がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
 | `POST /api/patterns` | `{ "pattern": "…", "context": "zig" }`。`context` は省ける。空なら `general`。`pattern` が空なら 400。応答は `GET /api/patterns` と同じ |
@@ -876,11 +876,11 @@ erDiagram
 | `PUT /api/items/3/blocked` | `{ "blockedReason": "…" }` で blocked の印を付ける。`null` で外す。open の issue だけ |
 | `PUT /api/items/13/draft` | `{ "isDraft": true }`。draft の印を付ける、外す。open の proposal だけ |
 | `PUT /api/items/3/type` | `{ "issueType": "bug" }`。`null` で未分類に戻す。issue だけ |
-| `PUT /api/items/3/labels` | `{ "labels": ["UI", "設計"] }`。issue のラベルをこの名前の集まりにする。ない名前はラベルを作る。issue だけ |
+| `PUT /api/items/3/labels` | `{ "labels": ["UI", "設計"] }`。issue の label をこの名前の集まりにする。ない名前は label を作る。issue だけ |
 | `GET /api/labels` | `{ "labels": [{ "name": "UI", "color": "red", "issueCount": 2 }], "colors": ["red", …], "maxCount": 100, "maxName": 16 }`。名前の順。`issueCount` は削除していない issue の数 |
-| `POST /api/labels` | `{ "name": "UI", "color": "teal" }`。ラベルを作る。`color` を省くと、使っているラベルが一番少ない色にする。同じ名前があれば断る。応答は `GET /api/labels` と同じ |
+| `POST /api/labels` | `{ "name": "UI", "color": "teal" }`。label を作る。`color` を省くと、使っている label が一番少ない色にする。同じ名前があれば断る。応答は `GET /api/labels` と同じ |
 | `PATCH /api/labels?name=UI` | `{ "name": "画面", "color": "teal" }`。どちらも省ける。応答は `GET /api/labels` と同じ |
-| `DELETE /api/labels?name=UI` | ラベルを削除し、issue から外す。応答は `GET /api/labels` と同じ |
+| `DELETE /api/labels?name=UI` | label を削除し、issue から外す。応答は `GET /api/labels` と同じ |
 | `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す。`"commit": "d4e5f6…", "position": { "path": "login.ts", "line": 12 }` |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
@@ -909,7 +909,7 @@ erDiagram
 
 `at` は、実在するブランチ名か commit で始まる部分と、残りのパスに分ける。git では `a` と `a/b` の 2 つのブランチを同時に作れないので、分け方は 1 つに決まる。応答の `ref` と `path` に、分けた結果を入れる。
 
-判定、行コメント、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
+verdict、行コメント、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
 
 一覧の応答:
 
@@ -951,7 +951,7 @@ issue は `isDraft`、`isMerged`、`branch`、`issues`、`verdict`、`mergeabili
 - `q` はタイトルの一部。大文字と小文字を区別しない。
 - `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
 - `type` は issue の種類か、未分類の `none`。issue だけに使う。`issueType` は未分類なら `null`。
-- `label` は重ねられる。すべてのラベルを持つ issue だけを出す。大文字と小文字は区別しない。issue だけに使う。`labels` は名前の順。
+- `label` は重ねられる。すべての label を持つ issue だけを出す。大文字と小文字は区別しない。issue だけに使う。`labels` は名前の順。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
 - `counts` は、`state` 以外の条件に合う item の、open と closed とその合計の件数。
 
@@ -1028,9 +1028,9 @@ proposal の応答:
 
 - `isDraft` は draft の印、`isMerged` は merged の印。
 - ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
-- `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
+- `verdict` は最新の commit に対する最後の verdict。新しい commit が増えると `null` になる。
 - `approveBlockers` は approve を止めている理由のエラーコード。
-- `jobs` は、この proposal のジョブを、トリガーと契機の組ごとに最新のものだけ並べたもの。この形をジョブと呼ぶ。`trigger` は実行したときのトリガーの名前、`event` は動いた契機。`isRequired` は、`event` が `proposal` で、今のトリガーがマージの条件に入っているとき `true`。トリガーが消えていれば `false`。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。
+- `jobs` は、この proposal の job を、trigger と契機の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は動いた契機。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の印か `open`、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
@@ -1120,27 +1120,27 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 
 `web/` に置く。Bun、TypeScript、Solid 2.0.5、soluid 0.3.0、Vite を使う。
 
-下の表は、1 つのプロジェクトのページ。パスは `/projects/<管理名>` の下からのもの。`/` のダッシュボードと `/settings` のグローバル設定は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
+下の表は、1 つのプロジェクトのページ。パスは `/projects/<管理名>` の下からのもの。`/` のダッシュボードと `/settings` の Global Settings は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
 
 | パス | 画面 |
 |---|---|
 | `/` | open の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
-| `/issues`、`/proposals` | 一覧。状態（Open と Closed。それぞれの件数を出す）、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
+| `/issues`、`/proposals` | 一覧。状態（Open と Closed。それぞれの件数を出す）、タイトル、種類と label（issue だけ）、verdict（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
 | `/branches` | ブランチの一覧。project menu の Branches。Add branch でブランチを作る。各行の Delete は、削除できるブランチでだけ押せる |
 | `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイルを並べ、選んだものを出す。`file` がなければ最初のもの（README があれば README） |
-| `/settings` | Settings の Policy タブ。方針の表示と編集 |
-| `/settings/memory` | Memory タブ。メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
-| `/settings/commands` | Commands タブ。コマンドの一覧と登録 |
-| `/settings/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
-| `/settings/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
-| `/settings/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
-| `/settings/triggers` | Triggers タブ。トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
-| `/settings/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |
-| `/settings/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
-| `/settings/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
-| `/settings/labels` | Labels タブ。ラベルの名前と色の変更、削除 |
-| `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
+| `/settings` | Settings の Policy タブ。policy の表示と編集 |
+| `/settings/memory` | Memory タブ。memory の一覧と検索、追加、編集、削除。削除は確かめてから行う |
+| `/settings/commands` | Commands タブ。command の一覧と登録 |
+| `/settings/commands/<name>` | command の内容と run の一覧。Edit と Delete を置く |
+| `/settings/commands/<name>/edit` | command の編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
+| `/settings/runs/<run>` | run のログ。実行中は追記を出し、中止できる |
+| `/settings/triggers` | Triggers タブ。trigger の一覧。マージの条件に入っている trigger に印を付ける |
+| `/settings/triggers/new` | trigger の追加。契機はチェックボックスで選ぶ |
+| `/settings/triggers/<name>` | trigger の内容。契機、ブランチ、パス、順に実行する command、マージの条件に入っているか、ベースブランチでの最新の job を出し、Edit と Delete を置く |
+| `/settings/triggers/<name>/edit` | trigger の編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
+| `/settings/labels` | Labels タブ。label の名前と色の変更、削除 |
+| `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定の変更。マージの設定の並びに、マージ前に成功が必要な trigger を、契機に `proposal` を含む trigger のチェックボックスで出す |
 | `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
@@ -1158,9 +1158,9 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
-- 本文、コメント、返信、方針、メモリ、ランのログ、ファイルの中身、commit のメッセージには Copy ボタンを付ける。本文、コメント、方針は Markdown のまま、ログは色のコードを除いてコピーする。
+- 本文、コメント、返信、policy、memory、run のログ、ファイルの中身、commit のメッセージには Copy ボタンを付ける。本文、コメント、policy は Markdown のまま、ログは色のコードを除いてコピーする。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
-- issue の Labels も見出しの Edit から変える。名前の一部でラベルを探すか、ない名前を入れて作る。ラベルはその色のチップで出し、押すとそのラベルの issue の一覧を開く。
+- issue の Labels も見出しの Edit から変える。名前の一部で label を探すか、ない名前を入れて作る。label はその色のチップで出し、押すとその label の issue の一覧を開く。
 - `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、issue のタイトルか最初の commit の件名になる。
 - コメントの文字を選択してから Reply を押すと、その文字を引用した入力欄が開く。
 - コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。
@@ -1184,7 +1184,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
 - Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
-- Files の画面の下に、Prev / Next と、判定とマージのボタンを固定する。スクロール中も、見ているファイルの名前を上に固定する。
+- Files の画面の下に、Prev / Next と、verdict とマージのボタンを固定する。スクロール中も、見ているファイルの名前を上に固定する。
 - Files の Viewed を押すとファイルをたたむ。印は `blob` と一緒にブラウザの `localStorage` に保存し、`blob` が変わると外れる。
 - 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。
@@ -1224,7 +1224,7 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 | 同じブランチの review | 1 つの proposal。`next_issue_id` から順に番号を付ける。merged の review で区切り、その後の review は次の proposal にする |
 | ブランチの記録がない review | 1 件ずつ、closed の proposal |
 | 指摘と返信 | その review の commit へのコメントと返信。分類は視点の名前 |
-| 判定 | `approved` / `changes_requested` のイベント |
+| verdict | `approved` / `changes_requested` のイベント |
 | `diff.patch` | 添付ファイル `review-<番号>.patch` |
 | `review#2` という表記 | 本文は変えず、`legacy_reviews` で対応する proposal にリンクする |
 
