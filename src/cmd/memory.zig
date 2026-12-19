@@ -140,6 +140,38 @@ fn listPatterns(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !v
     try w.flush();
 }
 
+/// The number of patterns and the newest `limit` of them, as `list` writes them.
+pub fn writeNewest(w: *Io.Writer, content: []const u8, limit: usize) !void {
+    var total: usize = 0;
+    var counting = std.mem.splitScalar(u8, content, '\n');
+    while (counting.next()) |line| total += @intFromBool(line.len > 0);
+    if (total == 0) return w.writeAll("No patterns. Add one with `lh memory add <pattern>`.\n");
+
+    const skipped = total -| limit;
+    try w.print("{d} patterns, the newest {d}:\n", .{ total, total - skipped });
+    var index: usize = 0;
+    var lines = std.mem.splitScalar(u8, content, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        if (index >= skipped) try w.print("{s}\n", .{line});
+        index += 1;
+    }
+    try w.writeAll("List them with `lh memory list`, search with `lh memory search <query>`.\n");
+}
+
+test writeNewest {
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try writeNewest(&out.writer, "a\n\nb\nc\n", 2);
+    try std.testing.expectEqualStrings(
+        "3 patterns, the newest 2:\nb\nc\nList them with `lh memory list`, search with `lh memory search <query>`.\n",
+        out.written(),
+    );
+    out.clearRetainingCapacity();
+    try writeNewest(&out.writer, "\n", 2);
+    try std.testing.expectEqualStrings("No patterns. Add one with `lh memory add <pattern>`.\n", out.written());
+}
+
 fn forget(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (args.len == 0) cli.fail(io, "usage: lh memory forget <pattern-id>", .{});
 

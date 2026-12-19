@@ -67,7 +67,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     }
 }
 
-fn list(app: *App) !void {
+pub fn list(app: *App) !void {
     const all = try labels.list(&app.db, app.arena);
     if (all.len == 0) return app.print("No labels. `lh issue label <id> <name>` makes one.\n", .{});
     for (all) |label| {

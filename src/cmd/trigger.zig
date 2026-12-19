@@ -150,7 +150,7 @@ fn readOptions(app: *App, args: *Args) !triggers.Fields {
 }
 
 /// "check  on proposal, approved: test, lint (required)" per trigger.
-fn list(app: *App) !void {
+pub fn list(app: *App) !void {
     const all = try triggers.list(&app.db, app.arena);
     if (all.len == 0) return app.print("No triggers. Add one with `lh trigger add <name> --on <event> --command <name>`\n", .{});
     var width: usize = 0;

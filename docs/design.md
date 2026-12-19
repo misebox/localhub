@@ -724,6 +724,7 @@ lh label list
 lh label rename <name> <new>
 lh label color <name> <color>
 lh label delete <name>
+lh settings
 ```
 
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
@@ -737,6 +738,7 @@ lh label delete <name>
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。状態の横に mark を `open (draft)`、`closed (merged)`、`open (blocked: <理由>)` の形で出す。
 - `lh status` は件数を `Issues: 3 open (1 blocked), 1 closed`、`Proposals: 2 open (1 draft), 4 closed (3 merged)` の形で出す。
+- `lh settings` は、Settings のタブの順に `Policy:`、`Memory:`、`Commands:`、`Triggers:`、`Labels:`、`General:` の見出しを付けて、`lh policy`、memory の件数と新しい 10 件、`lh command list`、`lh trigger list`、`lh label list`、`lh config get` と同じ内容を出す。
 - `lh issue list` は label を `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
 - `--json` は API と同じ形を出す。
 

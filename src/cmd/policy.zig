@@ -20,10 +20,7 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    if (args.len == 0) {
-        const text = try policy.read(arena, io);
-        return cli.write(io, if (text.len > 0) text else "No policy. Write one with `lh policy set` or in the pages of `lh serve`.\n");
-    }
+    if (args.len == 0) return show(arena, io);
     if (!std.mem.eql(u8, args[0], "set")) cli.fail(io, "unknown policy subcommand: {s} (run `lh policy --help`)", .{args[0]});
 
     const text = if (args.len == 3 and std.mem.eql(u8, args[1], "--file"))
@@ -35,6 +32,11 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
     if (text.len > policy.max_size) cli.fail(io, "a policy can have {d} KiB at most", .{policy.max_size >> 10});
     _ = try policy.write(arena, io, text, null);
     try cli.write(io, "Saved the policy\n");
+}
+
+pub fn show(arena: std.mem.Allocator, io: Io) !void {
+    const text = try policy.read(arena, io);
+    try cli.write(io, if (text.len > 0) text else "No policy. Write one with `lh policy set` or in the pages of `lh serve`.\n");
 }
 
 fn readText(arena: std.mem.Allocator, io: Io, path: []const u8) ![]const u8 {

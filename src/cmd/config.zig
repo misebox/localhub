@@ -40,7 +40,7 @@ fn parseKey(io: Io, text: []const u8) Key {
         cli.fail(io, "unknown key: {s} (run `lh config --help`)", .{text});
 }
 
-fn get(allocator: std.mem.Allocator, io: Io, key: ?Key) !void {
+pub fn get(allocator: std.mem.Allocator, io: Io, key: ?Key) !void {
     var cfg = try config_mod.read(allocator, io, config_mod.path);
     defer cfg.deinit(allocator);
 
