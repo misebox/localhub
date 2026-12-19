@@ -4,7 +4,7 @@ import type { MergeOptions, Proposal } from "../api/types.ts";
 import { Checkbox } from "../ui";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { useItem } from "./ItemContext.ts";
-import { countUnresolved } from "./proposal.ts";
+import { canSquash, countUnresolved } from "./proposal.ts";
 
 interface MergeDialogProps {
   open: boolean;
@@ -24,7 +24,7 @@ export function MergeDialog(props: MergeDialogProps) {
   async function merge(): Promise<void> {
     const { id, headCommit: commit } = props.proposal;
     const options: MergeOptions = {
-      squash: squash(),
+      squash: canSquash(props.proposal) && squash(),
       keepOpen: keepOpen(),
       deleteBranch: deleteBranch(),
     };
@@ -49,7 +49,9 @@ export function MergeDialog(props: MergeDialogProps) {
         <p class="warning-text">Some comments are unresolved.</p>
       </Show>
       <div class="options">
-        <Checkbox label="Squash into one commit" checked={squash()} onChange={setSquash} />
+        <Show when={canSquash(props.proposal)}>
+          <Checkbox label="Squash into one commit" checked={squash()} onChange={setSquash} />
+        </Show>
         <Show when={props.proposal.issues.length > 0}>
           <Checkbox label="Keep the issues open" checked={keepOpen()} onChange={setKeepOpen} />
         </Show>

@@ -178,6 +178,8 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 - コンフリクトがない
 - ブランチとベースブランチの worktree に未 commit の変更がない
 
+画面のマージのダイアログは、proposal の commit が 2 つ以上のときだけ "Squash into one commit" を出す。
+
 マージした後の処理は次のとおり。
 
 1. proposal を閉じ、merged の mark とマージの commit を付ける。

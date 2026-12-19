@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Job, Proposal } from "../api/types.ts";
-import { listApproveProblems, listMergeProblems } from "./proposal.ts";
-import { testComment } from "./testData.ts";
+import { canSquash, listApproveProblems, listMergeProblems } from "./proposal.ts";
+import { testComment, testCommit } from "./testData.ts";
 
 const proposal: Proposal = {
   kind: "proposal",
@@ -74,4 +74,12 @@ test("a required trigger stops a merge until the newest commit passes", () => {
   expect(problems({ commit: "b" })).toEqual(["check has not run on the newest commit"]);
   expect(problems({ state: "running" })).toEqual(["check is running"]);
   expect(problems({ state: "succeeded" })).toEqual([]);
+});
+
+test("squashing is offered only with two or more commits on the branch", () => {
+  const one = [testCommit("a", 0)];
+  const replaced = { ...testCommit("b", 1), isReplaced: true };
+  expect(canSquash({ commits: one })).toBe(false);
+  expect(canSquash({ commits: [...one, replaced] })).toBe(false);
+  expect(canSquash({ commits: [...one, testCommit("c", 2)] })).toBe(true);
 });
