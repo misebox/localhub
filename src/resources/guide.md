@@ -14,8 +14,7 @@ Each section below is one task:
 
 ## setup: start using lh in a repository
 
-At the repository root, switch to the branch new work should start from
-(usually main), then:
+At the repository root:
 
     lh init --dry-run     # see every file init would write
     lh init
@@ -350,6 +349,8 @@ outside the repository gets "not a localhub project".
 
 ## commands: run tests and builds
 
+Settings > Commands and Settings > Triggers in `lh serve` match this section.
+
 Name the commands of the project once, then run them by name:
 
     lh command add test 'bun test'
@@ -359,6 +360,9 @@ Name the commands of the project once, then run them by name:
 In `lh serve`, `--shortcut` puts a button on the overview, which runs it on
 the base branch, and on the page of each branch, which runs it where that
 branch is checked out. The Branches page runs any command the same way.
+
+Settings > Commands lists the commands with their last run, adds, edits and
+deletes them, and shows the runs of each.
 
 Make them run on their own:
 
@@ -386,7 +390,13 @@ Make them run on their own:
   `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
 - They run code an agent may have written: keep production keys out of them.
 
+Settings > Triggers lists the triggers, adds, edits and deletes them, and
+shows the last job of each on the base branch.
+
 ## settings: change settings
+
+Settings > General in `lh serve` changes these settings, and the triggers
+required to merge (see `commands`).
 
     lh config get
     lh config set base_branch develop
@@ -394,22 +404,31 @@ Make them run on their own:
 `base_branch` is where `lh issue start` creates new branches and where
 proposals merge to.
 
-- `lh init` sets it to the branch you were on.
+- `lh init` leaves it empty, which uses main, or master if there is no
+  main.
 - `lh issue start <id> --from <branch>` overrides it once.
-- Setting it to "" uses main, or master if there is no main.
 - Branches already started keep the base they were created from.
 
+The other keys:
+
+- `repository_name`: the project's name in `lh status` and the pages.
+- `require_resolved`: `true` makes approve and merge refuse while a comment
+  is unresolved. With `false`, the default, approve only warns.
+- `delete_branch_on_merge`: `true`, the default, makes a merge delete the
+  branch of the proposal. `lh pr merge --keep-branch` keeps it once.
+- `version`: the lh version that wrote the files. It is read-only.
+
 Use `lh config set` rather than editing `.localhub/config`.
-`lh config --help` lists every key. Settings > General in `lh serve` has the
-settings too.
+`lh config --help` lists every key.
 
 ## policy: rules for all work
+
+Settings > Policy in `lh serve` shows and edits the policy.
 
     lh policy
     lh policy set --file rules.md
 
 The policy is Markdown with the rules that every issue and proposal follows.
-Settings > Policy in `lh serve` shows and edits it.
 
 - Claude Code gets it when a session starts, from the hook
   `lh session-start`. A running session keeps the one it has read.
@@ -421,6 +440,9 @@ Settings > Policy in `lh serve` shows and edits it.
 
 ## remember: keep what you learned
 
+Settings > Memory in `lh serve` lists the patterns, and adds, edits and
+deletes them.
+
     lh memory add "Run zig fmt before committing" --context zig
     lh memory search zig
     lh memory list
@@ -429,7 +451,6 @@ Settings > Policy in `lh serve` shows and edits it.
 
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh session-start`.
-- Settings > Memory in `lh serve` lists them, and adds, edits and deletes them.
 
 ## safety: commands Claude may not run
 
