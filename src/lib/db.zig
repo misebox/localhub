@@ -23,7 +23,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql"), @embedFile("schema/7.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -128,7 +128,11 @@ pub const Db = struct {
         db.handle.rollback() catch {};
     }
 
+    /// Foreign keys are off meanwhile, so that a table can be made anew: dropping
+    /// it would delete the rows that point to it.
     fn upgrade(db: *Db) Error!void {
+        try db.handle.exec("PRAGMA foreign_keys = OFF");
+        defer db.handle.exec("PRAGMA foreign_keys = ON") catch {};
         try db.begin();
         errdefer db.rollback();
         // Another process may have done it while this one waited.
@@ -136,6 +140,9 @@ pub const Db = struct {
         if (current < schemas.len) {
             for (schemas[current..]) |schema| try db.handle.exec(schema);
             try db.handle.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{schemas.len}));
+            const statement = try db.prepare("PRAGMA foreign_key_check", .{});
+            defer statement.deinit();
+            if (try statement.step()) return error.Constraint;
         }
         try db.commit();
     }
@@ -328,16 +335,59 @@ test "a database of the first version gets the newer tables and keeps its rows" 
     try testing.expectEqual(schemas.len, try db.version());
 }
 
-/// A database of version 5, before triggers, with `setup` run on it.
-fn openVersion5(path: []const u8, setup: []const u8) !Db {
+/// A database of an older version with `setup` run on it, brought up to date.
+fn openVersion(comptime number: u32, path: []const u8, setup: []const u8) !Db {
     {
         const old: *sqbyte.Database = try .open(testing.allocator, path, .{});
         defer old.close();
-        for (schemas[0..5]) |schema| try old.exec(schema);
-        try old.exec("PRAGMA user_version = 5");
+        for (schemas[0..number]) |schema| try old.exec(schema);
+        try old.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{number}));
         try old.exec(setup);
     }
     return .open(testing.allocator, path);
+}
+
+test "drafts, merged proposals and blocked issues become states with marks" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    var db = try openVersion(6, path,
+        \\INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES
+        \\  ('issue', 'Blocked', 'human', 'user', '', ''), ('issue', 'Closed', 'human', 'user', '', ''),
+        \\  ('proposal', 'Draft', 'human', 'user', '', ''), ('proposal', 'Merged', 'human', 'user', '', ''),
+        \\  ('proposal', 'Closed', 'human', 'user', '', ''), ('proposal', 'Open', 'human', 'user', '', '');
+        \\INSERT INTO issues (item_id, status, blocked_reason, slug, closed_at) VALUES (1, 'blocked', 'a key', 'b', NULL), (2, 'closed', NULL, 'c', 't');
+        \\INSERT INTO issue_branches (issue_id, branch, base_branch, created_at) VALUES (1, 'feature/b', 'main', '');
+        \\INSERT INTO proposals (item_id, state, branch, base_branch, merge_commit, finished_at) VALUES
+        \\  (3, 'draft', NULL, 'main', NULL, NULL), (4, 'merged', 'feature/b', 'main', 'm1', 't'),
+        \\  (5, 'closed', 'feature/b', 'main', NULL, 't'), (6, 'open', 'feature/b', 'main', NULL, NULL);
+        \\INSERT INTO proposal_issues (proposal_id, issue_id) VALUES (4, 1);
+        \\INSERT INTO legacy_reviews (review_id, proposal_id) VALUES (1, 5);
+    );
+    defer db.close();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const expected = [_][]const u8{ "open (blocked)", "closed", "open (draft)", "closed (merged)", "closed", "open" };
+    for (expected, 1..) |text, id| {
+        const item = try items.get(&db, a, @intCast(id));
+        try testing.expectEqualStrings(text, items.describe(item.state, item.mark));
+    }
+    try testing.expectEqualStrings("a key", (try issues.get(&db, a, 1)).blocked_reason.?);
+    try testing.expectEqualStrings("m1", (try proposals.get(&db, a, 4)).merge_commit.?);
+    try testing.expectEqual(1, (try issues.listBranches(&db, a, 1)).len);
+    try testing.expectEqual(1, (try proposals.listIssues(&db, a, 4)).len);
+    try testing.expectEqual(5, try proposals.findByReview(&db, a, 1));
+    try testing.expectEqual(6, try proposals.findOpen(&db, a, "feature/b"));
+    try testing.expectError(error.Constraint, db.run("INSERT INTO proposals (item_id, state, branch, base_branch) VALUES (3, 'open', 'feature/b', 'main')", .{}));
+    try testing.expectError(error.Constraint, db.run("UPDATE issues SET blocked_reason = 'x' WHERE item_id = 2", .{}));
+    try testing.expectError(error.Constraint, db.run("UPDATE proposals SET is_draft = 1 WHERE item_id = 5", .{}));
+    try testing.expectError(error.Constraint, db.run("UPDATE proposals SET merge_commit = 'x' WHERE item_id = 6", .{}));
+    try testing.expectError(error.Constraint, db.run("UPDATE proposals SET branch = NULL WHERE item_id = 6", .{}));
+    // Foreign keys are on again.
+    try testing.expectError(error.Constraint, db.run("INSERT INTO issue_branches (issue_id, branch, base_branch, created_at) VALUES (9, 'x', 'main', '')", .{}));
 }
 
 test "Proposal Check and After Merge become triggers with their jobs and runs" {
@@ -345,7 +395,7 @@ test "Proposal Check and After Merge become triggers with their jobs and runs" {
     defer tmp.cleanup();
     const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
     defer testing.allocator.free(path);
-    var db = try openVersion5(path,
+    var db = try openVersion(5, path,
         \\INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('proposal', 'P', 'human', 'user', '', '');
         \\INSERT INTO proposals (item_id, state, branch, base_branch) VALUES (1, 'open', 'feature/x', 'main');
         \\INSERT INTO commands (name, line, created_at, updated_at) VALUES ('test', 'true', '', ''), ('lint', 'true', '', ''), ('build', 'true', '', '');
@@ -399,7 +449,7 @@ test "Proposal Check and After Merge without commands become no triggers" {
     defer tmp.cleanup();
     const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
     defer testing.allocator.free(path);
-    var db = try openVersion5(path, "UPDATE proposal_check_settings SET is_required = 1");
+    var db = try openVersion(5, path, "UPDATE proposal_check_settings SET is_required = 1");
     defer db.close();
     try testing.expectEqual(0, (try triggers.list(&db, testing.allocator)).len);
 }

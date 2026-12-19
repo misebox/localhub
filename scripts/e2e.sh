@@ -286,8 +286,8 @@ cd "$here" || exit 1
 # ── status ────────────────────────────────────────────────────────────
 ok "$lh" status
 has "Base branch: main"
-has "Issues: 3 open, 0 blocked, 1 closed"
-has "Proposals: 0 open, 0 draft, 3 merged, 1 closed"
+has "Issues: 3 open (0 blocked), 1 closed"
+has "Proposals: 0 open (0 draft), 4 closed (3 merged)"
 has "Second"
 
 # ── uninstall ─────────────────────────────────────────────────────────

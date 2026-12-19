@@ -83,7 +83,7 @@ pub fn resolve(context: Context, id: u32, body: Body) !void {
 fn readSides(context: Context, id: u32) !Sides {
     const app = context.app;
     const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    if (item.state.isFinished()) return app.db.refuse(error.InvalidState, "#{d} is {t}", .{ id, item.state });
+    if (item.state == .closed) return items.refuseState(&app.db, item, "it is closed");
     const proposal = try db_mod.proposals.get(&app.db, app.arena, id);
     const branch = proposal.branch orelse return app.db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     return .{

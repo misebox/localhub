@@ -45,8 +45,10 @@ const Fixture = struct {
         }, agent);
     }
 
-    fn stateOf(f: *Fixture, id: u32) !items.State {
-        return (try items.get(&f.db, f.arena_state.allocator(), id)).state;
+    /// Such as "open (draft)".
+    fn stateOf(f: *Fixture, id: u32) ![]const u8 {
+        const item = try items.get(&f.db, f.arena_state.allocator(), id);
+        return items.describe(item.state, item.mark);
     }
 };
 
@@ -86,7 +88,7 @@ test "a deleted issue is closed and cannot be changed" {
     const item = try items.get(db, arena, first);
     try testing.expect(item.is_deleted and item.state == .closed);
     try testing.expectEqual(0, (try issues.list(db, arena)).len);
-    try testing.expectError(error.InvalidState, issues.open(db, arena, first, user));
+    try testing.expectError(error.InvalidState, issues.reopen(db, arena, first, user));
     try testing.expectError(error.InvalidState, comments.add(db, arena, first, .{ .body = "Hi" }, user));
     try testing.expectEqual(3, try f.addIssue("Third", &.{}));
 }
@@ -217,7 +219,7 @@ test "labels are made on first use, kept unique and taken off with their label" 
     try testing.expectError(error.InvalidRequest, labels.add(db, arena, try f.addProposal(null, &.{}), &.{"x"}, user));
 }
 
-test "an issue is blocked, opened and closed" {
+test "a blocked issue is open, and closing takes the mark off" {
     var f: Fixture = try .init();
     defer f.deinit();
     const db = &f.db;
@@ -226,13 +228,22 @@ test "an issue is blocked, opened and closed" {
 
     try issues.block(db, arena, id, "waits for a key", user);
     try testing.expectEqualStrings("waits for a key", (try issues.get(db, arena, id)).blocked_reason orelse "");
-    try issues.open(db, arena, id, user);
+    try testing.expectEqualStrings("open (blocked)", try f.stateOf(id));
+    try testing.expectError(error.InvalidState, issues.reopen(db, arena, id, user));
+    try issues.unblock(db, arena, id, user);
+    try testing.expectError(error.InvalidState, issues.unblock(db, arena, id, user));
+    try issues.block(db, arena, id, "again", user);
     try items.close(db, arena, id, null, user);
+    try testing.expectEqualStrings("closed", try f.stateOf(id));
     try testing.expectError(error.InvalidState, issues.block(db, arena, id, "late", user));
-    try issues.open(db, arena, id, user);
+    try issues.reopen(db, arena, id, user);
+    try testing.expectEqualStrings("open", try f.stateOf(id));
 
-    const expected = [_]items.EventKind{ .blocked, .unblocked, .closed, .reopened };
-    for (try items.listEvents(db, arena, id), expected) |event, kind| try testing.expectEqual(kind, event.kind);
+    const expected = [_]items.EventKind{ .blocked, .unblocked, .blocked, .closed, .reopened };
+    const events = try items.listEvents(db, arena, id);
+    try testing.expectEqual(expected.len, events.len);
+    for (events, expected) |event, kind| try testing.expectEqual(kind, event.kind);
+    try testing.expectEqualStrings("blocked", events[3].detail orelse "");
 }
 
 test "a branch belongs to one issue" {
@@ -307,7 +318,7 @@ test "a person has one reaction on a text" {
     try testing.expectEqual(1, reactions[1].comment);
 }
 
-test "a branch has one active proposal" {
+test "a branch has one open proposal" {
     var f: Fixture = try .init();
     defer f.deinit();
     const db = &f.db;
@@ -319,20 +330,32 @@ test "a branch has one active proposal" {
     try testing.expectError(error.BranchHasProposal, proposals.reopen(db, arena, first, user));
     try items.close(db, arena, second, commits, user);
     try proposals.reopen(db, arena, first, user);
-    try testing.expectEqual(.open, try f.stateOf(first));
+    try testing.expectEqualStrings("open", try f.stateOf(first));
     try testing.expectEqual(null, (try proposals.get(db, arena, first)).head_commit);
 }
 
-test "a draft is reopened as a draft and needs a branch to open" {
+test "a draft is open, is reopened as a draft and needs a branch to be ready" {
     var f: Fixture = try .init();
     defer f.deinit();
     const db = &f.db;
     const arena = f.arena_state.allocator();
     const id = try f.addProposal(null, &.{});
+    try testing.expectEqualStrings("open (draft)", try f.stateOf(id));
+    try testing.expectEqual(1, (try items.summary(db, arena)).open_proposals);
     try items.close(db, arena, id, null, user);
+    try testing.expectEqualStrings("closed", try f.stateOf(id));
+    try testing.expectError(error.InvalidState, proposals.setDraft(db, arena, id, false, user));
     try proposals.reopen(db, arena, id, user);
-    try testing.expectEqual(.draft, try f.stateOf(id));
-    try testing.expectError(error.InvalidState, proposals.setState(db, arena, id, .open, user));
+    try testing.expectEqualStrings("open (draft)", try f.stateOf(id));
+    try testing.expectError(error.InvalidState, proposals.setDraft(db, arena, id, false, user));
+    try testing.expectError(error.InvalidState, proposals.setDraft(db, arena, id, true, user));
+    const approval: proposals.Judgement = .{ .verdict = .approved, .head = commits.head, .requires_resolved = false };
+    try testing.expectError(error.InvalidState, proposals.judge(db, arena, id, approval, user));
+
+    const ready = try f.addProposal("login", &.{});
+    try proposals.setDraft(db, arena, ready, true, user);
+    try proposals.setDraft(db, arena, ready, false, user);
+    try testing.expectEqualStrings("open", try f.stateOf(ready));
 }
 
 test "an approval counts for its commit, and a merge closes the issues that are done" {
@@ -357,8 +380,8 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try proposals.checkMergeable(db, arena, id, .{ .head = commits.head, .requires_resolved = true });
     try proposals.recordMerge(db, id, commits, "abcdef", user);
     try testing.expectEqualSlices(u32, &.{done}, try proposals.closeFinishedIssues(db, arena, id, user));
-    try testing.expectEqual(.merged, try f.stateOf(id));
-    try testing.expectEqual(.open, try f.stateOf(needed));
+    try testing.expectEqualStrings("closed (merged)", try f.stateOf(id));
+    try testing.expectEqualStrings("open", try f.stateOf(needed));
     try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
 }
 

@@ -111,6 +111,8 @@ const MergeView = struct {
 };
 
 const ProposalPart = struct {
+    is_draft: bool,
+    is_merged: bool,
     branch: ?[]const u8,
     base_branch: []const u8,
     head_commit: ?[]const u8,
@@ -135,6 +137,8 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
     for (latest, job_views) |job, *job_view| job_view.* = try commands_api.viewJob(app, job);
     return .{
         .jobs = job_views,
+        .is_draft = item.mark == .draft,
+        .is_merged = item.mark == .merged,
         .branch = proposal.branch,
         .base_branch = proposal.base_branch,
         .head_commit = if (commits) |found| found.head else null,
@@ -143,7 +147,7 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
         .commits = if (commits) |found| try viewCommits(context, item.id, found) else &.{},
         .verdict = if (commits) |found| try proposals.verdictAt(db, app.arena, item.id, found.head) else null,
         .approve_blockers = if (is_unresolved) &.{"unresolved_comments"} else &.{},
-        .mergeability = if (item.state.isFinished())
+        .mergeability = if (item.state == .closed)
             .{ .status = .unknown }
         else
             try checkMerge(

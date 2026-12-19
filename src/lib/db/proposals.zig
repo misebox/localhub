@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const db_mod = @import("../db.zig");
+const issues = @import("issues.zig");
 const items = @import("items.zig");
 
 const Allocator = std.mem.Allocator;
@@ -23,6 +24,7 @@ pub const Summary = struct {
     id: u32,
     title: []const u8,
     state: items.State,
+    mark: ?items.Mark,
     branch: ?[]const u8,
     base_branch: []const u8,
     head_commit: ?[]const u8,
@@ -49,8 +51,8 @@ pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
     }
     const id = try items.insert(db, .proposal, new.title, new.body, by);
     try db.run(
-        "INSERT INTO proposals (item_id, state, branch, base_branch) VALUES (?, ?, ?, ?)",
-        .{ id, if (new.is_draft) items.State.draft else items.State.open, new.branch, new.base_branch },
+        "INSERT INTO proposals (item_id, state, is_draft, branch, base_branch) VALUES (?, 'open', ?, ?, ?)",
+        .{ id, new.is_draft, new.branch, new.base_branch },
     );
     for (new.issues) |issue| try addIssue(db, arena, id, issue);
     return id;
@@ -63,8 +65,8 @@ pub fn get(db: *Db, arena: Allocator, id: u32) !Proposal {
 
 /// All proposals that are not deleted, newest first.
 pub fn list(db: *Db, arena: Allocator) ![]Summary {
-    return db.all(arena, Summary,
-        \\SELECT i.id, i.title, p.state, p.branch, p.base_branch, p.head_commit,
+    return db.all(arena, Summary, "SELECT i.id, i.title, p.state, " ++ items.select_proposal_mark ++ ",\n" ++
+        \\  p.branch, p.base_branch, p.head_commit,
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
         \\  i.created_at, i.updated_at
@@ -73,19 +75,22 @@ pub fn list(db: *Db, arena: Allocator) ![]Summary {
     , .{});
 }
 
-/// The draft or open proposal of a branch.
-pub fn findActive(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
+/// Links to proposals `i` `p`.
+pub const select_refs = "SELECT i.id, i.title, p.state, " ++ items.select_proposal_mark ++ "\n";
+
+/// The open proposal of a branch.
+pub fn findOpen(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
     const Row = struct { id: u32 };
-    const row = try db.first(arena, Row, "SELECT item_id FROM proposals WHERE branch = ? AND state IN ('draft', 'open')", .{branch});
+    const row = try db.first(arena, Row, "SELECT item_id FROM proposals WHERE branch = ? AND state = 'open'", .{branch});
     return if (row) |found| found.id else null;
 }
 
-pub const OfBranch = struct { id: u32, title: []const u8, state: items.State, head_commit: ?[]const u8 };
+pub const OfBranch = struct { id: u32, title: []const u8, state: items.State, mark: ?items.Mark, head_commit: ?[]const u8 };
 
 /// The proposals that a branch has had, newest first.
 pub fn listOfBranch(db: *Db, arena: Allocator, branch: []const u8) ![]OfBranch {
-    return db.all(arena, OfBranch,
-        \\SELECT i.id, i.title, p.state, p.head_commit FROM proposals p JOIN items i ON i.id = p.item_id
+    return db.all(arena, OfBranch, "SELECT i.id, i.title, p.state, " ++ items.select_proposal_mark ++ ", p.head_commit\n" ++
+        \\FROM proposals p JOIN items i ON i.id = p.item_id
         \\WHERE p.branch = ? AND i.is_deleted = 0 ORDER BY i.id DESC
     , .{branch});
 }
@@ -97,57 +102,58 @@ pub fn findByReview(db: *Db, arena: Allocator, review: u32) !?u32 {
 }
 
 fn checkBranchIsFree(db: *Db, arena: Allocator, branch: []const u8, own_id: ?u32) !void {
-    const other = try findActive(db, arena, branch) orelse return;
+    const other = try findOpen(db, arena, branch) orelse return;
     if (other != own_id) return db.refuse(error.BranchHasProposal, "{s} already has #{d}", .{ branch, other });
 }
 
-/// Draft and open proposals that merge into `branch`.
+/// Open proposals that merge into `branch`.
 pub fn listInto(db: *Db, arena: Allocator, branch: []const u8) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, p.state FROM proposals p JOIN items i ON i.id = p.item_id
-        \\WHERE p.base_branch = ? AND p.state IN ('draft', 'open') ORDER BY i.id
+    return db.all(arena, items.Ref, select_refs ++
+        \\FROM proposals p JOIN items i ON i.id = p.item_id
+        \\WHERE p.base_branch = ? AND p.state = 'open' ORDER BY i.id
     , .{branch});
 }
 
 // ---- State ----
 
-pub const ActiveState = enum { draft, open };
-
-/// Makes it a draft or open, also from closed.
-pub fn setState(db: *Db, arena: Allocator, id: u32, state: ActiveState, by: By) !void {
+/// Marks an open proposal as a draft, or takes the mark off.
+pub fn setDraft(db: *Db, arena: Allocator, id: u32, is_draft: bool, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
-    const to: items.State = if (state == .draft) .draft else .open;
-    if (item.state == to or item.state == .merged) return items.refuseState(db, item, to);
-    const proposal = try get(db, arena, id);
-    if (proposal.branch) |branch| {
-        try checkBranchIsFree(db, arena, branch, id);
-    } else if (state == .open) {
-        return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
-    }
-    try db.run(
-        "UPDATE proposals SET state = ?, finished_at = NULL, base_commit = NULL, head_commit = NULL WHERE item_id = ?",
-        .{ to, id },
-    );
-    const kind: items.EventKind = if (item.state == .closed) .reopened else if (state == .open) .readied else .drafted;
-    try items.addEvent(db, id, .{ .kind = kind }, by);
+    if (item.state != .open) return items.refuseState(db, item, "only an open proposal can be a draft or ready");
+    if ((item.mark == .draft) == is_draft) return items.refuseState(db, item, "nothing to change");
+    if (!is_draft and (try get(db, arena, id)).branch == null) return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
+    try db.run("UPDATE proposals SET is_draft = ? WHERE item_id = ?", .{ is_draft, id });
+    try items.addEvent(db, id, .{ .kind = if (is_draft) .drafted else .readied }, by);
     try items.touch(db, id, by);
 }
 
-/// Opens a closed proposal in the state it had before.
+/// Opens a closed proposal that was not merged; a draft again if it was one.
 pub fn reopen(db: *Db, arena: Allocator, id: u32, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
-    if (item.state != .closed) return items.refuseState(db, item, .open);
-    const Row = struct { before: ?items.State };
+    if (item.state != .closed or item.mark == .merged) {
+        return items.refuseState(db, item, "only a closed proposal that was not merged can be reopened");
+    }
+    const Row = struct { before: ?[]const u8 };
     const closed = try db.first(arena, Row, "SELECT detail FROM events WHERE item_id = ? AND kind = 'closed' ORDER BY id DESC LIMIT 1", .{id});
-    const was_draft = if (closed) |row| row.before == .draft else false;
-    try setState(db, arena, id, if (was_draft) .draft else .open, by);
+    const was_draft = if (closed) |row| std.mem.eql(u8, row.before orelse "", "draft") else false;
+    if ((try get(db, arena, id)).branch) |branch| {
+        try checkBranchIsFree(db, arena, branch, id);
+    } else if (!was_draft) {
+        return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
+    }
+    try db.run(
+        "UPDATE proposals SET state = 'open', is_draft = ?, finished_at = NULL, base_commit = NULL, head_commit = NULL WHERE item_id = ?",
+        .{ was_draft, id },
+    );
+    try items.addEvent(db, id, .{ .kind = .reopened }, by);
+    try items.touch(db, id, by);
 }
 
 // ---- Issues ----
 
 pub fn listIssues(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, s.status FROM proposal_issues l
+    return db.all(arena, items.Ref, issues.select_refs ++
+        \\FROM proposal_issues l
         \\JOIN items i ON i.id = l.issue_id JOIN issues s ON s.item_id = i.id
         \\WHERE l.proposal_id = ? AND i.is_deleted = 0 ORDER BY i.id
     , .{id});
@@ -192,9 +198,7 @@ pub const Judgement = struct {
 
 pub fn judge(db: *Db, arena: Allocator, id: u32, judgement: Judgement, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
-    if (item.state != .open) {
-        return db.refuse(error.InvalidState, "#{d} is {t}; only an open proposal gets a verdict", .{ id, item.state });
-    }
+    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft gets a verdict");
     if (judgement.verdict == .approved and judgement.requires_resolved) try checkResolved(db, arena, id);
     const kind: items.EventKind = switch (judgement.verdict) {
         .approved => .approved,
@@ -224,12 +228,17 @@ fn checkResolved(db: *Db, arena: Allocator, id: u32) !void {
     return db.refuse(error.UnresolvedComments, "unresolved comments:{s}", .{list_text.items});
 }
 
+/// Open and not a draft: it can get a verdict and be merged.
+pub fn isReady(item: items.Item) bool {
+    return item.state == .open and item.mark != .draft;
+}
+
 pub const MergeCheck = struct { head: []const u8, requires_resolved: bool };
 
 /// Refuses a merge that the state, the verdict or the comments do not allow.
 pub fn checkMergeable(db: *Db, arena: Allocator, id: u32, check: MergeCheck) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
-    if (item.state != .open) return items.refuseState(db, item, .merged);
+    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft can be merged");
     if (try verdictAt(db, arena, id, check.head) != .approved) {
         return db.refuse(error.NotApproved, "#{d} is not approved at its newest commit", .{id});
     }
@@ -239,22 +248,23 @@ pub fn checkMergeable(db: *Db, arena: Allocator, id: u32, check: MergeCheck) !vo
 /// Records a merge that git has done.
 pub fn recordMerge(db: *Db, id: u32, commits: items.Commits, merge_commit: []const u8, by: By) !void {
     try db.run(
-        "UPDATE proposals SET state = 'merged', finished_at = ?, base_commit = ?, head_commit = ?, merge_commit = ? WHERE item_id = ?",
+        "UPDATE proposals SET state = 'closed', finished_at = ?, base_commit = ?, head_commit = ?, merge_commit = ? WHERE item_id = ?",
         .{ by.at, commits.base, commits.head, merge_commit, id },
     );
     try items.addEvent(db, id, .{ .kind = .merged, .commit = commits.head }, by);
     try items.touch(db, id, by);
 }
 
-/// Closes the issues of a merged proposal that no open proposal needs. Returns their ids.
+/// Closes the issues of a merged proposal that no open proposal other than a
+/// draft needs. Returns their ids.
 pub fn closeFinishedIssues(db: *Db, arena: Allocator, id: u32, by: By) ![]u32 {
     const Row = struct { id: u32 };
     const rows = try db.all(arena, Row,
         \\SELECT s.item_id FROM proposal_issues l
         \\JOIN issues s ON s.item_id = l.issue_id JOIN items i ON i.id = s.item_id
-        \\WHERE l.proposal_id = ? AND s.status <> 'closed' AND i.is_deleted = 0 AND NOT EXISTS (
+        \\WHERE l.proposal_id = ? AND s.state = 'open' AND i.is_deleted = 0 AND NOT EXISTS (
         \\  SELECT 1 FROM proposal_issues o JOIN proposals p ON p.item_id = o.proposal_id
-        \\  WHERE o.issue_id = l.issue_id AND p.state = 'open'
+        \\  WHERE o.issue_id = l.issue_id AND p.state = 'open' AND p.is_draft = 0
         \\) ORDER BY s.item_id
     , .{id});
     const closed = try arena.alloc(u32, rows.len);

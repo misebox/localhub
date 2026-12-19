@@ -68,10 +68,11 @@ pub fn remove(app: *App, trigger: Trigger) !void {
 pub fn startOfProposal(app: *App, id: u32, event: Event, commit: ?[]const u8, is_forced: bool) ![]const []const u8 {
     const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
     const is_finished_event = event == .merged or event == .closed;
-    const occasion = if (item.state.isFinished() != is_finished_event) null else try proposalOccasion(app, id, event, commit);
+    const is_closed = item.state == .closed;
+    const occasion = if (is_closed != is_finished_event) null else try proposalOccasion(app, id, event, commit);
     const found = occasion orelse {
         if (!is_forced) return &.{};
-        if (item.state.isFinished()) return app.db.refuse(error.InvalidState, "#{d} is {t}", .{ id, item.state });
+        if (is_closed) return items.refuseState(&app.db, item, "it is closed");
         return app.db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     };
     try app.begin();
@@ -148,7 +149,7 @@ pub fn watchBranches(app: *App) !void {
     try app.commit();
     if (known.len == 0) return;
     for (moved.items) |head| {
-        const id = try proposals.findActive(&app.db, app.arena, head.name) orelse continue;
+        const id = try proposals.findOpen(&app.db, app.arena, head.name) orelse continue;
         if ((try items.get(&app.db, app.arena, id)).is_deleted) continue;
         _ = try startOfProposal(app, id, .proposal, null, false);
     }

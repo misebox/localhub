@@ -232,7 +232,7 @@ fn comment(app: *App, args: *Args) !void {
 
 fn warnUncommitted(app: *App, id: u32) !void {
     const item = try items.get(&app.db, app.arena, id);
-    if (item.kind == .issue or item.state.isFinished()) return;
+    if (item.kind == .issue or item.state == .closed) return;
     const proposal = try db_mod.proposals.get(&app.db, app.arena, id);
     if (proposal.branch) |branch| try app.warnUncommitted(branch);
 }
@@ -364,8 +364,8 @@ fn reopen(app: *App, id: u32) !void {
     const item = try items.get(&app.db, app.arena, id);
     switch (item.kind) {
         .issue => {
-            if (item.state == .blocked) app.fail("#{d} is blocked: use `lh issue unblock {d}`", .{ id, id });
-            try db_mod.issues.open(&app.db, app.arena, id, app.by);
+            if (item.mark == .blocked) app.fail("#{d} is blocked, not closed: use `lh issue unblock {d}`", .{ id, id });
+            try db_mod.issues.reopen(&app.db, app.arena, id, app.by);
         },
         .proposal => try db_mod.proposals.reopen(&app.db, app.arena, id, app.by),
     }

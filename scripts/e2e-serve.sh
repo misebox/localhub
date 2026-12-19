@@ -102,12 +102,13 @@ has '"name":"serve","userName":"e2e","settings":{"baseBranch":"main"'
 http 200 GET "$api/items?kind=issue&sort=title&dir=asc&perPage=1"
 has '"title":"First"'
 lacks '"title":"Second"'
-has '"total":2,"counts":{"all":2,"open":2}'
+has '"total":2,"counts":{"open":2,"closed":0,"all":2}'
 http 400 GET $api/items
 http 400 GET "$api/items?kind=issue&page=x"
+http 400 GET "$api/items?kind=issue&state=blocked"
 http 200 GET $api/items/1
 has '"bodyHtml":"<p>See <code>code</code> and <a href=\"/projects/serve/2\">#2</a></p>"'
-has '"dependents":[{"id":2,"title":"Second","state":"open"}]'
+has '"dependents":[{"id":2,"title":"Second","state":"open","mark":null}]'
 http 404 GET $api/items/99
 has '{"error":{"code":"not_found","message":"there is no #99"}}'
 http 404 GET $api/nothing
@@ -117,8 +118,8 @@ has '"title":"Renamed"'
 ok "$lh" show 1 --json
 has '"title":"Renamed"'
 ok "$lh" issue list --json
-has '"total":2,"counts":{"all":2,"open":2}'
-ok "$lh" pr list --all --json
+has '"total":2,"counts":{"open":2,"closed":0,"all":2}'
+ok "$lh" pr list --state all --json
 has '"items":[]'
 ok "$lh" show 1 --web --no-open
 has "/auth/$token?next=/projects/serve/1"
@@ -130,10 +131,16 @@ has '"code":"edit_conflict"'
 http 400 PATCH $api/items/1 '{"title":'
 http 200 GET $api/items/1/revisions
 has '"title":"First"'
-http 200 PUT $api/items/1/state '{"state":"blocked","reason":"waiting"}'
+http 200 PUT $api/items/1/blocked '{"blockedReason":"waiting"}'
+has '"state":"open"'
 has '"blockedReason":"waiting"'
-http 409 PUT $api/items/1/state '{"state":"draft"}'
-http 200 PUT $api/items/1/state '{"state":"open"}'
+http 200 GET "$api/items?kind=issue&state=open&perPage=all"
+has '"blockedReason":"waiting"'
+http 400 PUT $api/items/1/draft '{"isDraft":true}'
+http 409 PUT $api/items/1/state '{"state":"open"}'
+http 400 PUT $api/items/1/state '{"state":"blocked"}'
+http 200 PUT $api/items/1/blocked '{"blockedReason":null}'
+has '"blockedReason":null'
 http 409 DELETE $api/items/1
 has '"code":"has_dependents"'
 http 400 PUT $api/items/1/dependencies/2
@@ -305,7 +312,8 @@ http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"uncommitted_changes"'
 printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
 http 200 POST "$api/proposals/$id/merge" "$merge"
-has '"state":"merged"'
+has '"state":"closed"'
+has '"isMerged":true'
 has '"keptBranchReason":null'
 git rev-parse -q --verify refs/heads/work >/dev/null && fail "the merged branch is still there"
 [ "$(sed -n 3p list.txt)" = "BOTH" ] || fail "the merge did not update the files"
@@ -358,13 +366,20 @@ http 200 DELETE "$api/items/$issue/dependencies/2"
 ok "$lh" issue start "$issue"
 branch=$(git branch --show-current)
 http 200 GET $api/branches
-has "\"name\":\"$branch\",\"baseBranch\":\"main\",\"issue\":{\"id\":$issue,\"title\":\"Add a form\",\"state\":\"open\"},\"proposal\":null"
+has "\"name\":\"$branch\",\"baseBranch\":\"main\",\"issue\":{\"id\":$issue,\"title\":\"Add a form\",\"state\":\"open\",\"mark\":null},\"proposal\":null"
 http 400 POST $api/proposals "{\"branch\":\"$branch\"}"
 has "has no commits that main does not have"
 http 400 POST $api/proposals '{"title":"No branch"}'
 has "must be a draft"
 http 200 POST $api/proposals '{"title":"No branch","isDraft":true}'
-has '"state":"draft"'
+has '"state":"open"'
+has '"isDraft":true'
+draft=$(sed -n 's/^{"id":\([0-9]*\).*/\1/p' "$out")
+http 409 PUT "$api/items/$draft/draft" '{"isDraft":false}'
+has "has no branch"
+http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
+http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
+has '"isDraft":true'
 git commit -q --allow-empty -m "Make the form"
 http 200 POST $api/proposals "{\"branch\":\"$branch\"}"
 has '"title":"Add a form"'

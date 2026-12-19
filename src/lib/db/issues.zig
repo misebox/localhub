@@ -3,6 +3,7 @@
 const std = @import("std");
 const db_mod = @import("../db.zig");
 const items = @import("items.zig");
+const proposals = @import("proposals.zig");
 
 const Allocator = std.mem.Allocator;
 const By = db_mod.By;
@@ -41,6 +42,7 @@ pub const Summary = struct {
     id: u32,
     title: []const u8,
     state: items.State,
+    blocked_reason: ?[]const u8,
     issue_type: ?IssueType,
     comment_count: u32,
     unresolved_count: u32,
@@ -59,7 +61,7 @@ pub const New = struct {
 
 pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
     const id = try items.insert(db, .issue, new.title, new.body, by);
-    try db.run("INSERT INTO issues (item_id, status, slug, issue_type) VALUES (?, 'open', ?, ?)", .{ id, new.slug, new.issue_type });
+    try db.run("INSERT INTO issues (item_id, state, slug, issue_type) VALUES (?, 'open', ?, ?)", .{ id, new.slug, new.issue_type });
     try addDependencies(db, arena, id, new.depends_on);
     return id;
 }
@@ -81,7 +83,7 @@ pub fn setType(db: *Db, arena: Allocator, id: u32, issue_type: ?IssueType, by: B
 /// All issues that are not deleted, newest first.
 pub fn list(db: *Db, arena: Allocator) ![]Summary {
     return db.all(arena, Summary,
-        \\SELECT i.id, i.title, s.status, s.issue_type,
+        \\SELECT i.id, i.title, s.state, s.blocked_reason, s.issue_type,
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
         \\  i.created_at, i.updated_at
@@ -92,22 +94,30 @@ pub fn list(db: *Db, arena: Allocator) ![]Summary {
 
 // ---- State ----
 
+/// Marks an open issue as blocked, or changes the reason.
 pub fn block(db: *Db, arena: Allocator, id: u32, reason: []const u8, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .issue);
-    if (item.state != .open) return items.refuseState(db, item, .blocked);
+    if (item.state != .open) return items.refuseState(db, item, "only an open issue can be blocked");
     const trimmed = std.mem.trim(u8, reason, " \t\r\n");
     if (trimmed.len == 0) return db.refuse(error.InvalidRequest, "the reason is empty", .{});
-    try db.run("UPDATE issues SET status = 'blocked', blocked_reason = ? WHERE item_id = ?", .{ trimmed, id });
+    try db.run("UPDATE issues SET blocked_reason = ? WHERE item_id = ?", .{ trimmed, id });
     try items.addEvent(db, id, .{ .kind = .blocked, .detail = trimmed }, by);
     try items.touch(db, id, by);
 }
 
-/// Opens a blocked or closed issue.
-pub fn open(db: *Db, arena: Allocator, id: u32, by: By) !void {
+pub fn unblock(db: *Db, arena: Allocator, id: u32, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .issue);
-    if (item.state == .open) return items.refuseState(db, item, .open);
-    try db.run("UPDATE issues SET status = 'open', blocked_reason = NULL, closed_at = NULL WHERE item_id = ?", .{id});
-    try items.addEvent(db, id, .{ .kind = if (item.state == .closed) .reopened else .unblocked }, by);
+    if (item.mark != .blocked) return items.refuseState(db, item, "it is not blocked");
+    try db.run("UPDATE issues SET blocked_reason = NULL WHERE item_id = ?", .{id});
+    try items.addEvent(db, id, .{ .kind = .unblocked }, by);
+    try items.touch(db, id, by);
+}
+
+pub fn reopen(db: *Db, arena: Allocator, id: u32, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .issue);
+    if (item.state != .closed) return items.refuseState(db, item, "only a closed issue can be reopened");
+    try db.run("UPDATE issues SET state = 'open', closed_at = NULL WHERE item_id = ?", .{id});
+    try items.addEvent(db, id, .{ .kind = .reopened }, by);
     try items.touch(db, id, by);
 }
 
@@ -185,9 +195,12 @@ fn reaches(db: *Db, arena: Allocator, from: u32, target: u32) !bool {
     , .{ from, target }) != null;
 }
 
+/// Links to issues `i` `s`.
+pub const select_refs = "SELECT i.id, i.title, s.state, " ++ items.select_issue_mark ++ "\n";
+
 pub fn listDependencies(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, s.status FROM issue_dependencies d
+    return db.all(arena, items.Ref, select_refs ++
+        \\FROM issue_dependencies d
         \\JOIN items i ON i.id = d.depends_on_id JOIN issues s ON s.item_id = i.id
         \\WHERE d.issue_id = ? AND i.is_deleted = 0 ORDER BY i.id
     , .{id});
@@ -195,8 +208,8 @@ pub fn listDependencies(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
 
 /// The issues that depend on this one.
 pub fn listDependents(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, s.status FROM issue_dependencies d
+    return db.all(arena, items.Ref, select_refs ++
+        \\FROM issue_dependencies d
         \\JOIN items i ON i.id = d.issue_id JOIN issues s ON s.item_id = i.id
         \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY i.id
     , .{id});
@@ -226,8 +239,8 @@ pub fn unrelate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
 }
 
 pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, s.status FROM issue_relations r
+    return db.all(arena, items.Ref, select_refs ++
+        \\FROM issue_relations r
         \\JOIN items i ON i.id = CASE r.issue_id WHEN ?1 THEN r.related_id ELSE r.issue_id END
         \\JOIN issues s ON s.item_id = i.id
         \\WHERE (r.issue_id = ?1 OR r.related_id = ?1) AND i.is_deleted = 0 ORDER BY i.id
@@ -235,8 +248,8 @@ pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
 }
 
 pub fn listProposals(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref,
-        \\SELECT i.id, i.title, p.state FROM proposal_issues l
+    return db.all(arena, items.Ref, proposals.select_refs ++
+        \\FROM proposal_issues l
         \\JOIN items i ON i.id = l.proposal_id JOIN proposals p ON p.item_id = i.id
         \\WHERE l.issue_id = ? AND i.is_deleted = 0 ORDER BY i.id
     , .{id});

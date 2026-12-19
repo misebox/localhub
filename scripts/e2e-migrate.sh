@@ -125,7 +125,7 @@ has "Blocked: No server yet"
 has "Depends on: #1 Add login (closed)"
 lacks "describe the issue here"
 ok "$lh" show 6
-has "merged proposal, by claude-code"
+has "closed (merged) proposal, by claude-code"
 has "Issue: #1 Add login (closed)"
 has "claude-code [security] login.txt:2 (resolved)"
 has "Checked"
@@ -194,9 +194,66 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "6"
+    has "7"
     clean
 else
     echo "skipped the upgrade of a database before triggers: no sqlite3"
+fi
+
+# ── a database before marks ───────────────────────────────────────────
+# Version 6, where draft, merged and blocked were states: a draft becomes open
+# with the draft mark, a merged proposal closed with its merge commit, and a
+# blocked issue open with its reason.
+if command -v sqlite3 >/dev/null; then
+    new_repo old-states
+    ok "$lh" init
+    git branch feature/old
+    [ ! -e .localhub/lh.db ] || mv .localhub/lh.db "$work/discarded-states.db"
+    for version in 1 2 3 4 5 6; do cat "$root/src/lib/schema/$version.sql"; done | sqlite3 .localhub/lh.db
+    sqlite3 .localhub/lh.db <<'EOF'
+PRAGMA user_version = 6;
+INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES
+  ('issue', 'Waits', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+  ('proposal', 'Idea', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+  ('proposal', 'Done', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+  ('proposal', 'Dropped', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO issues (item_id, status, blocked_reason, slug) VALUES (1, 'blocked', 'No server yet', 'waits');
+INSERT INTO issue_branches (issue_id, branch, base_branch, created_at) VALUES (1, 'feature/old', 'main', '2026-01-01T00:00:00Z');
+INSERT INTO proposals (item_id, state, branch, base_branch, merge_commit, finished_at) VALUES
+  (2, 'draft', 'feature/old', 'main', NULL, NULL),
+  (3, 'merged', 'feature/old', 'main', 'abc123', '2026-01-02T00:00:00Z'),
+  (4, 'closed', 'feature/old', 'main', NULL, '2026-01-02T00:00:00Z');
+INSERT INTO proposal_issues (proposal_id, issue_id) VALUES (2, 1), (3, 1);
+INSERT INTO events (item_id, kind, detail, author_kind, author, created_at) VALUES
+  (4, 'closed', 'draft', 'human', 'user', '2026-01-02T00:00:00Z');
+EOF
+    ok "$lh" status
+    has "Issues: 1 open (1 blocked), 0 closed"
+    has "Proposals: 1 open (1 draft), 2 closed (1 merged)"
+    ok "$lh" issue list
+    has "open (blocked: No server yet) Waits"
+    ok "$lh" pr list --state all
+    has "open (draft)    Idea"
+    has "closed (merged) Done"
+    has "closed          Dropped"
+    ok "$lh" show 1
+    has "Branch: feature/old (from main)"
+    has "Proposals: #2 Idea (open (draft))"
+    ok "$lh" show 3 --json
+    has '"mergeCommit":"abc123"'
+    has '"isMerged":true'
+    ng "$lh" reopen 4
+    has "feature/old already has #2"
+    ok "$lh" close 2
+    ok "$lh" reopen 4
+    ok "$lh" show 4
+    has "open (draft) proposal"
+    ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+    [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
+    ok sqlite3 .localhub/lh.db "PRAGMA user_version"
+    has "7"
+    clean
+else
+    echo "skipped the upgrade of a database before marks: no sqlite3"
 fi
 cd "$p1" || exit 1

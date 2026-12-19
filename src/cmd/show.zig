@@ -40,7 +40,7 @@ pub fn show(app: *App, id: u32, visit: Visit) !void {
 
     try w.print("#{d} {s}\n", .{ id, item.title });
     try w.print("{s} {t}, by {s}, {s}{s}\n", .{
-        if (item.is_deleted) "deleted" else @tagName(item.state),
+        if (item.is_deleted) "deleted" else items.describe(item.state, item.mark),
         item.kind,
         item.author.name,
         &localTime(app, item.created_at),
@@ -139,7 +139,7 @@ fn writeIssue(app: *App, w: *Writer, item: items.Item) !void {
 }
 
 fn writeRefs(w: *Writer, label: []const u8, refs: []const items.Ref) !void {
-    for (refs) |ref| try w.print("{s}: #{d} {s} ({t})\n", .{ label, ref.id, ref.title, ref.state });
+    for (refs) |ref| try w.print("{s}: #{d} {s} ({s})\n", .{ label, ref.id, ref.title, items.describe(ref.state, ref.mark) });
 }
 
 fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayList(Entry)) !void {
@@ -156,7 +156,7 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
     if (proposal.merge_commit) |commit| try w.print("Merged: {s}\n", .{commit[0..short_hash]});
     try running.refreshStale(app);
     for (try jobs.listLatestOf(&app.db, app.arena, item.id)) |job| try writeJob(app, w, job, commits.head);
-    if (item.state.isFinished()) return;
+    if (item.state == .closed) return;
     if (try proposals.verdictAt(&app.db, app.arena, item.id, commits.head)) |verdict| {
         try w.print("Verdict: {s}\n", .{verdictText(verdict)});
     }
