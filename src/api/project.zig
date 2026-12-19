@@ -204,13 +204,20 @@ pub fn changePolicy(app: *App, body: PolicyBody) ![]const u8 {
 /// The learned patterns, newest first.
 pub fn listPatterns(app: *App) ![]const u8 {
     const found = try patterns.parse(app.arena, try patterns.read(app.arena, app.io));
-    const View = struct { id: []const u8, context: []const u8, pattern: []const u8, added_on: []const u8 };
-    const views = try app.arena.alloc(View, found.len);
-    for (found, 1..) |pattern, i| {
-        views[found.len - i] = .{ .id = pattern.id, .context = pattern.context, .pattern = pattern.pattern, .added_on = pattern.ts };
-    }
-    return json.text(app.arena, .{ .patterns = views });
+    std.mem.reverse(patterns.Pattern, found);
+    return json.text(app.arena, try viewPatterns(app.arena, found));
 }
+
+/// `{ "patterns": [...] }` of the API, in the order of `found`.
+pub fn viewPatterns(arena: std.mem.Allocator, found: []const patterns.Pattern) !struct { patterns: []const PatternView } {
+    const views = try arena.alloc(PatternView, found.len);
+    for (views, found) |*view, pattern| {
+        view.* = .{ .id = pattern.id, .context = pattern.context, .pattern = pattern.pattern, .added_on = pattern.ts };
+    }
+    return .{ .patterns = views };
+}
+
+pub const PatternView = struct { id: []const u8, context: []const u8, pattern: []const u8, added_on: []const u8 };
 
 /// What POST and PATCH /api/patterns take; PATCH changes only what is sent.
 pub const PatternBody = struct { pattern: ?[]const u8 = null, context: ?[]const u8 = null };

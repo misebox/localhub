@@ -700,8 +700,8 @@ lh policy
 lh policy set <text> | --file <path>
 lh memory add <pattern> [--context <ctx>]
 lh memory edit <id> [--pattern <text>] [--context <ctx>]
-lh memory search <query>
-lh memory list [--limit <n>]
+lh memory search <query> [--json]
+lh memory list [--limit <n>] [--json]
 lh memory forget <id>
 lh config get [<key>]
 lh config set <key> <value>
@@ -738,6 +738,7 @@ lh settings
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。状態の横に mark を `open (draft)`、`closed (merged)`、`open (blocked: <理由>)` の形で出す。
 - `lh status` は件数を `Issues: 3 open (1 blocked), 1 closed`、`Proposals: 2 open (1 draft), 4 closed (3 merged)` の形で出す。
+- `lh memory list` と `lh memory search` は、パターンを 1 件 1 行で `p001 [web] Solid 2 has no classList` の形（id、`[context]`、文）で出し、文の位置を揃える。`search` は文と context の一部に、大文字と小文字を区別せずに当たるものを出す。`--json` は `GET /api/patterns` と同じ形で、順は文字の出力と同じ。
 - `lh settings` は、Settings のタブの順に `Policy:`、`Memory:`、`Commands:`、`Triggers:`、`Labels:`、`General:` の見出しを付けて、`lh policy`、memory の件数と新しい 10 件、`lh command list`、`lh trigger list`、`lh label list`、`lh config get` と同じ内容を出す。
 - `lh issue list` は label を `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
 - `--json` は API と同じ形を出す。

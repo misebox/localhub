@@ -453,6 +453,8 @@ deletes them.
     lh memory edit p001 --pattern "Run zig fmt --check before committing"
     lh memory forget p001
 
+- list and search print one pattern a line: `p001 [zig] Run zig fmt before committing`.
+  `--json` prints them as the API of `lh serve` does.
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh session-start`.
 
