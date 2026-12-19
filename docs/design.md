@@ -1133,6 +1133,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
 | `/project/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
+| `/project/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイルを並べ、選んだものを出す。`file` がなければ最初のもの（README があれば README） |
 | `/project/settings` | 設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
 | `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
@@ -1144,7 +1145,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
+- 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Docs、Settings。
 
 - 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と印を出す。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。

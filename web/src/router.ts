@@ -27,6 +27,7 @@ import {
   ProposalFilesPage,
 } from "./pages/ItemPage.tsx";
 import { LabelsPage } from "./pages/LabelsPage.tsx";
+import { DocsPage } from "./pages/DocsPage.tsx";
 import { MemoryPage } from "./pages/MemoryPage.tsx";
 import { NewIssuePage } from "./pages/NewIssuePage.tsx";
 import { NewProposalPage } from "./pages/NewProposalPage.tsx";
@@ -63,6 +64,7 @@ export const Router = createRouter({
         { path: "/project/triggers/:name", component: TriggerPage },
         { path: "/project/triggers/:name/edit", component: EditTriggerPage },
         { path: "/project/labels", component: LabelsPage },
+        { path: "/project/docs", component: DocsPage },
         { path: "/branches", component: BranchesPage },
         { path: "/commits/*ref", component: BranchCommitsPage },
         { path: "/commit/:hash", component: CommitPage },
