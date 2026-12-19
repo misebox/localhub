@@ -262,6 +262,7 @@ fn toKey(value: anytype) ?Key {
     return switch (@typeInfo(@TypeOf(value))) {
         .optional => if (value) |some| toKey(some) else null,
         .int => .{ .number = value },
+        .bool => .{ .number = @intFromBool(value) },
         .@"enum" => .{ .text = @tagName(value) },
         // A label sorts by its name.
         .@"struct" => .{ .text = value.name },
