@@ -18,10 +18,7 @@ function cssOf(style: AnsiStyle): string {
 export function AnsiText(props: { text: string }) {
   return (
     <For each={parseAnsi(props.text)} keyed={false}>
-      {(segment) => {
-        const css = () => cssOf(segment().style);
-        return css() === "" ? segment().text : <span style={css()}>{segment().text}</span>;
-      }}
+      {(segment) => <span style={cssOf(segment().style)}>{segment().text}</span>}
     </For>
   );
 }
