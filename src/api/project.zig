@@ -4,9 +4,9 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const branches_mod = @import("../lib/branches.zig");
 const Commit = @import("repository.zig").Commit;
+const commits = @import("../lib/commits.zig");
 const config = @import("../lib/config.zig");
 const creating = @import("../lib/creating.zig");
-const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
 const json = @import("../lib/json.zig");
@@ -78,7 +78,7 @@ pub fn listBranches(app: *App) ![]const u8 {
     const db = &app.db;
     const arena = app.arena;
     const lines = try git.runOrFail(arena, app.io, &.{
-        "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)", "refs/heads",
+        "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(parent)%00%(contents:subject)", "refs/heads",
     });
     const base = try app.findBaseBranch();
     var list: std.ArrayList(Branch) = .empty;
@@ -88,6 +88,7 @@ pub fn listBranches(app: *App) ![]const u8 {
         const name = fields.first();
         const hash = fields.next() orelse continue;
         const time = std.fmt.parseInt(i64, fields.next() orelse "0", 10) catch 0;
+        const parents = fields.next() orelse "";
         const subject = fields.rest();
         const issue: ?items.Ref = if (try db_mod.issues.findByBranch(db, arena, name)) |id| try refOf(app, id) else null;
         const found = try proposals.listOfBranch(db, arena, name);
@@ -108,7 +109,7 @@ pub fn listBranches(app: *App) ![]const u8 {
             .base_branch = base_branch,
             .issue = issue,
             .proposal = try proposals.findOpen(db, arena, name),
-            .last_commit = .{ .hash = hash, .subject = subject, .committed_at = try arena.dupe(u8, &date.utc(time)) },
+            .last_commit = try .of(arena, .{ .hash = hash, .time = time, .subject = subject, .is_merge = commits.isMerge(parents) }, false),
             .proposals = proposal_refs,
             .issues = issue_refs.items,
             .is_base = if (base) |base_name| std.mem.eql(u8, base_name, name) else false,

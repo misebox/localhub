@@ -334,6 +334,9 @@ http 409 POST "$api/proposals/$id/conflicts/resolution" "$resolution"
 has '"code":"stale_commit"'
 
 head=$(git rev-parse work)
+http 200 GET "$api/items/$id"
+has '"isReplaced":false,"isMerge":false'
+has '"isReplaced":false,"isMerge":true'
 merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"not_approved"'

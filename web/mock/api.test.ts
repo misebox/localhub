@@ -280,6 +280,14 @@ test("a diff names renamed files and can start at any commit", async () => {
   expect(later.files.map((f) => f.path)).toEqual(["src/login.ts"]);
 });
 
+test("a merge of the base branch into a proposal is marked", async () => {
+  const handle = createMockApi();
+  const { commits, headCommit }: Proposal = (await send(handle, "GET", "items/118")).body;
+  expect(commits.map((c) => c.isMerge)).toEqual([false, true]);
+  const head = (await send(handle, "GET", `commits/${headCommit}`)).body;
+  expect([head.isMerge, head.parents.length]).toEqual([true, 2]);
+});
+
 test("a branch splits into its own commits and those of the base branch", async () => {
   const handle = createMockApi();
   const ref = encodeURIComponent("feature/issue-111-login");
