@@ -120,6 +120,7 @@ export class Commands {
     const command: CommandRecord = {
       id: this.nextId++,
       name: "",
+      description: "",
       line: "",
       dir: "",
       envFiles: [],
@@ -172,6 +173,10 @@ export class Commands {
     );
     if (other) throw invalid(`there is a command ${other.name} already`);
     if (line.trim() === "" || line.includes("\n")) throw invalid("a command is one line");
+    if (/[\r\n]/.test(command.description)) throw invalid("a description is one line");
+    if ([...command.description].length > 200) {
+      throw invalid("a description has up to 200 characters");
+    }
     for (const path of [dir, ...envFiles]) {
       if (path.startsWith("/") || path.split("/").includes("..")) {
         throw invalid(`${path} is outside the repository`);

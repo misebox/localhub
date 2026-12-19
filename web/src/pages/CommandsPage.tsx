@@ -37,6 +37,15 @@ const COLUMNS: Column<Command>[] = [
     nowrap: true,
     render: (_, { name }) => <a href={commandHref(name)}>{name}</a>,
   },
+  {
+    key: "description",
+    header: "Description",
+    render: (_, { description }) => (
+      <Show when={description} fallback={<span class="muted">none</span>}>
+        {description}
+      </Show>
+    ),
+  },
   { key: "line", header: "Command", render: (_, { line }) => <code>{line}</code> },
   {
     key: "triggers",
@@ -224,6 +233,12 @@ function DeleteCommandDialog(props: { name: string; open: boolean; onClose: () =
 function CommandView(props: { command: Command }) {
   return (
     <dl class="field-list">
+      <dt>Description</dt>
+      <dd>
+        <Show when={props.command.description} fallback={<None />}>
+          {props.command.description}
+        </Show>
+      </dd>
       <dt>Command</dt>
       <dd>
         <code>{props.command.line}</code>
@@ -322,6 +337,7 @@ interface CommandFormProps {
 
 function CommandForm(props: CommandFormProps) {
   const [name, setName] = createSignal(() => props.command?.name ?? "");
+  const [description, setDescription] = createSignal(() => props.command?.description ?? "");
   const [line, setLine] = createSignal(() => props.command?.line ?? "");
   const [dir, setDir] = createSignal(() => props.command?.dir ?? "");
   const [envFiles, setEnvFiles] = createSignal(() => (props.command?.envFiles ?? []).join("\n"));
@@ -338,6 +354,7 @@ function CommandForm(props: CommandFormProps) {
       onSubmit={() =>
         props.onSave({
           name: name().trim(),
+          description: description().trim(),
           line: line().trim(),
           dir: dir().trim(),
           envFiles: parseLines(envFiles()),
@@ -351,6 +368,12 @@ function CommandForm(props: CommandFormProps) {
         hint="Letters, digits, _, . and -, starting with a letter or a digit"
         value={name()}
         onInput={setName}
+      />
+      <TextField
+        label="Description"
+        hint="What it is for, in a line of up to 200 characters; it can be empty"
+        value={description()}
+        onInput={setDescription}
       />
       <TextField label="Command" hint="One line of shell" value={line()} onInput={setLine} />
       <TextField

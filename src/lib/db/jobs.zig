@@ -117,7 +117,7 @@ pub fn create(db: *Db, new: New, by: By) !u32 {
 
 /// What a job of a trigger runs, in order; the commands deleted since are left out.
 pub fn listCommands(db: *Db, arena: Allocator, id: u32) ![]commands.Command {
-    return db.all(arena, commands.Command, "SELECT c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at " ++
+    return db.all(arena, commands.Command, "SELECT " ++ commands.columns ++ " " ++
         "FROM job_commands j JOIN commands c ON c.id = j.command_id WHERE j.job_id = ? ORDER BY j.position", .{id});
 }
 

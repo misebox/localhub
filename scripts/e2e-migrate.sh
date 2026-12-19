@@ -191,10 +191,13 @@ EOF
     has "trigger proposal-check of #1 at c1"
     ok "$lh" show 1
     has "Trigger proposal-check on proposal (required): failed at c1"
+    ok "$lh" command show test
+    has "command:   true"
+    lacks "about:"
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "7"
+    has "8"
     clean
 else
     echo "skipped the upgrade of a database before triggers: no sqlite3"
@@ -251,7 +254,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "7"
+    has "8"
     clean
 else
     echo "skipped the upgrade of a database before marks: no sqlite3"

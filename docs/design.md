@@ -503,6 +503,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 項目 | 内容 |
 |---|---|
 | 名前 | `[A-Za-z0-9][A-Za-z0-9_.-]*`、64 文字まで。大文字と小文字を区別せずに一意。変えられる |
+| 説明 | 何のためのコマンドか。1 行、200 文字まで。省ける |
 | コマンド | 1 行。`sh -c` で実行するので `&&` も使える。リポジトリに commit したスクリプトを呼ぶ使い方を想定する |
 | 実行パス | worktree のルートからの相対パス。省くとルート |
 | env ファイル | リポジトリ本体のルートからの相対パス。0 個以上 |
@@ -681,8 +682,8 @@ lh config get [<key>]
 lh config set <key> <value>
 lh command list
 lh command show <name>
-lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
-lh command edit <name> [--name <new>] [--command <command>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <KEY=VALUE>]... [--no-env] [--shortcut|--no-shortcut]
+lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
+lh command edit <name> [--name <new>] [--command <command>] [--description <text>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <KEY=VALUE>]... [--no-env] [--shortcut|--no-shortcut]
 lh command remove <name>
 lh run <name>
 lh run list [<name>] [--all]
@@ -825,8 +826,8 @@ erDiagram
 | `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
 | `POST /api/branches` | `{ "name": "feature/login", "from": "main" }`。`from` のブランチの最新 commit にブランチを作る。どの worktree も切り替えない。`from` を省くとベースブランチ。名前が正しくないか、同じ名前があれば 400。応答は `GET /api/branches` と同じ |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
-| `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
-| `POST /api/commands` | `{ "name": "test", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
+| `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "description": "Run the unit tests", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
+| `POST /api/commands` | `{ "name": "test", "description": "", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
 | `GET /api/commands/test` | `{ "command": {…}, "runs": [ラン] }`。ランは新しい順に 50 件。名前は大文字と小文字を区別しない |
 | `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
 | `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |

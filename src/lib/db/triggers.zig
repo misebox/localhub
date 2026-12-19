@@ -150,7 +150,7 @@ pub fn listPatterns(db: *Db, arena: Allocator, id: u32, kind: PatternKind) ![]co
 
 /// Its commands, in the order they run.
 pub fn listCommands(db: *Db, arena: Allocator, id: u32) ![]Command {
-    return db.all(arena, Command, "SELECT c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at " ++
+    return db.all(arena, Command, "SELECT " ++ commands.columns ++ " " ++
         "FROM trigger_commands t JOIN commands c ON c.id = t.command_id WHERE t.trigger_id = ? ORDER BY t.position", .{id});
 }
 

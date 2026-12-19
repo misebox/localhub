@@ -146,7 +146,12 @@ export function createMockApi(
 
   /** Commands and triggers as a project has them, with the triggers run on the active proposals. */
   function seedCommands(): void {
-    commands.create({ name: "test", line: "bun test", isShortcut: true });
+    commands.create({
+      name: "test",
+      description: "Run the unit tests",
+      line: "bun test",
+      isShortcut: true,
+    });
     commands.create({ name: "lint", line: "bun run lint", dir: "web", isShortcut: true });
     commands.create({
       name: "build",
@@ -1065,7 +1070,7 @@ function readTriggerFields(body: Body): TriggerFields {
 /** The fields of a command that a body sets. */
 function readFields(body: Body): CommandFields {
   const fields: CommandFields = {};
-  for (const key of ["name", "line", "dir"] as const) {
+  for (const key of ["name", "description", "line", "dir"] as const) {
     if (typeof body[key] === "string") fields[key] = body[key];
   }
   if (Array.isArray(body.envFiles)) fields.envFiles = body.envFiles.map(String);

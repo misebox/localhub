@@ -44,7 +44,11 @@ mkdir -p sub
 printf '# note\nFROM_FILE=file\nexport BOTH="from file"\n' >vars.env
 ok "$lh" command add hello 'echo "hi $FROM_FILE $BOTH"; pwd' --dir sub --env-file vars.env --env BOTH=var --shortcut
 has "Added hello"
-ok "$lh" command add fail 'echo bad; exit 3'
+ok "$lh" command add fail 'echo bad; exit 3' --description 'Fails on purpose'
+ng "$lh" command add up 'true' --description "$(printf 'a\nb')"
+has "a description is one line"
+ng "$lh" command add up 'true' --description "$(printf 'x%.0s' $(seq 201))"
+has "up to 200 characters"
 ng "$lh" command add Hello 'true'
 has "already"
 ng "$lh" command add 'a b' 'true'
@@ -57,6 +61,13 @@ has "outside"
 ok "$lh" command list
 has "hello  echo"
 has "(shortcut)"
+has "       Fails on purpose"
+ok "$lh" command show fail
+has "about:     Fails on purpose"
+ok "$lh" command edit fail --description ''
+ok "$lh" command show fail
+lacks "about:"
+ok "$lh" command edit fail --description 'Fails on purpose'
 ok "$lh" command show HELLO
 has "env file:  vars.env"
 has "env:       BOTH=var"
@@ -286,6 +297,10 @@ has '"line":"echo from web"'
 http 400 POST $api/commands '{"name":"WEB","line":"true"}'
 has "there is a command web already"
 http 200 PATCH $api/commands/web '{"isShortcut":true}'
+has '"isShortcut":true'
+has '"description":""'
+http 200 PATCH $api/commands/web '{"description":"Say where it runs"}'
+has '"description":"Say where it runs"'
 has '"isShortcut":true'
 http 200 POST $api/commands/web/runs '{}'
 has '"origin":"shortcut"'
