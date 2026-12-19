@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
@@ -26,6 +26,8 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
+  const [header, setHeader] = createSignal<HTMLElement>();
+  const isScrolledPast = createScrolledPast(header);
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
   const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
   const bodyPage = () => itemHref(item.id);
@@ -41,7 +43,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
 
   return (
     <>
-      <header class="item-header">
+      <header class="item-header" ref={setHeader}>
         <PageTitle text={`${kindName()} #${item.id} ${item.title}`}>
           <Show
             when={shownDraft()}
@@ -86,6 +88,21 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
         </div>
         <AgentRequestLine />
       </header>
+      <Show when={isScrolledPast()}>
+        <div class="item-bar">
+          <div class="inner">
+            <span class="item-kind">{kindName()}</span>
+            <ItemStateLabel state={item.state} mark={markOf(item)} />
+            <span class="item-bar-title">
+              {item.title} <span class="id">#{item.id}</span>
+            </span>
+            <span class="actions">
+              <AskAgentButton />
+              {props.actions}
+            </span>
+          </div>
+        </div>
+      </Show>
       <ConfirmDialog
         open={isDeleting()}
         title={`Delete #${item.id}?`}
@@ -101,6 +118,34 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
       </ConfirmDialog>
     </>
   );
+}
+
+/** Height of the top bar, which covers the top of the page. */
+const TOP_BAR_PX = 57;
+
+/**
+ * Whether the element has gone up under the top bar.
+ * While it has, the page carries `data-item-bar`, so the parts that stick under the top bar move below the item bar.
+ */
+function createScrolledPast(element: () => HTMLElement | undefined): () => boolean {
+  const [isPast, setIsPast] = createSignal(false);
+  createEffect(element, (shown) => {
+    if (!shown) return;
+    const observer = new IntersectionObserver(
+      ([entry]) =>
+        setIsPast(
+          entry ? !entry.isIntersecting && entry.boundingClientRect.top < TOP_BAR_PX : false,
+        ),
+      { rootMargin: `-${TOP_BAR_PX}px 0px 0px 0px` },
+    );
+    observer.observe(shown);
+    return () => observer.disconnect();
+  });
+  createEffect(isPast, (past) => {
+    document.documentElement.toggleAttribute("data-item-bar", past);
+    return () => document.documentElement.removeAttribute("data-item-bar");
+  });
+  return isPast;
 }
 
 /** The text under the title, with its reactions. While it is edited, a field takes its place. */

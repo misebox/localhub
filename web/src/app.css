@@ -659,8 +659,49 @@ tbody a:not(.row-link) {
   padding-bottom: 16px;
   border-bottom: 1px solid var(--rule);
 }
-.item-header .id {
+.item-header .id,
+.item-bar .id {
   font-weight: 400;
+}
+/* Under the top bar once the header has scrolled away, so the title and the buttons stay. */
+.item-bar {
+  position: fixed;
+  top: 57px;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  background: var(--page);
+  border-bottom: 1px solid var(--rule);
+}
+.item-bar .inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1240px;
+  height: 48px;
+  margin: 0 auto;
+  padding: 0 24px;
+  font-size: 14px;
+}
+.item-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item-bar .actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+html[data-item-bar] .side {
+  top: 121px;
+}
+html[data-item-bar] .diff-file {
+  scroll-margin-top: 120px;
+}
+html[data-item-bar] .diff-file[open] > summary {
+  top: 105px;
 }
 .item-kind {
   padding: 1px 8px;
@@ -1767,8 +1808,19 @@ a.label-chip {
     padding-right: 16px;
     padding-left: 16px;
   }
-  .repo {
+  .repo,
+  .item-bar .item-kind {
     display: none;
+  }
+  /* The title on its own line, so the buttons leave it room. */
+  .item-bar .inner {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    height: auto;
+    padding: 6px 16px;
+  }
+  .item-bar-title {
+    flex: 1 1 60%;
   }
   header.top nav {
     gap: 0;
