@@ -4,6 +4,7 @@ import { createEffect, Errored, For, Loading, Show } from "solid-js";
 import { createRemote } from "./api/createRemote.ts";
 import { createRevision, RevisionContext } from "./api/revision.ts";
 import type { GlobalSettings, ProjectSummary, Repository } from "./api/types.ts";
+import { ImageViewer } from "./components/ImageViewer.tsx";
 import { PageError } from "./components/PageError.tsx";
 import { currentProject, followLocation, projectPath, to } from "./project.ts";
 import { Router } from "./router.ts";
@@ -28,7 +29,9 @@ export function App() {
                     lh serve is not running. The page updates when it is back.
                   </Alert>
                 </Show>
-                <Page>{props.children}</Page>
+                <ImageViewer>
+                  <Page>{props.children}</Page>
+                </ImageViewer>
               </main>
             </>
           );

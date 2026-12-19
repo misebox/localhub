@@ -1013,6 +1013,35 @@ a.label-chip {
   border: 1px solid var(--rule);
   border-radius: 8px;
 }
+.prose img,
+.preview img {
+  cursor: zoom-in;
+}
+:is(.prose, .preview) a img {
+  cursor: pointer;
+}
+/* The image fills the window, keeping its shape; the backdrop shows around it. */
+.image-viewer {
+  width: auto;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.image-viewer-close {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-out;
+}
+.image-viewer-close img {
+  display: block;
+  width: 96vw;
+  height: 92vh;
+  object-fit: contain;
+}
 .prose pre,
 .source,
 .revisions pre {
