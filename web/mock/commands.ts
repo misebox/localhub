@@ -18,7 +18,6 @@ import { USER } from "./data.ts";
 import { RequestError } from "./errors.ts";
 import { matches, matchesAny, problemOfList } from "./glob.ts";
 
-export const MAX_COMMANDS = 16;
 export const MAX_TRIGGERS = 16;
 /** How long a run of the mock runs. */
 export const RUN_MS = 2000;
@@ -114,12 +113,10 @@ export class Commands {
   }
 
   create(fields: CommandFields): Command {
-    if (this.commands.length >= MAX_COMMANDS) {
-      throw invalid(`a project can have ${MAX_COMMANDS} commands at most`);
-    }
     const command: CommandRecord = {
       id: this.nextId++,
       name: "",
+      description: "",
       line: "",
       dir: "",
       envFiles: [],
@@ -172,6 +169,10 @@ export class Commands {
     );
     if (other) throw invalid(`there is a command ${other.name} already`);
     if (line.trim() === "" || line.includes("\n")) throw invalid("a command is one line");
+    if (/[\r\n]/.test(command.description)) throw invalid("a description is one line");
+    if ([...command.description].length > 200) {
+      throw invalid("a description has up to 200 characters");
+    }
     for (const path of [dir, ...envFiles]) {
       if (path.startsWith("/") || path.split("/").includes("..")) {
         throw invalid(`${path} is outside the repository`);

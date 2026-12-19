@@ -18,7 +18,7 @@ import type {
   TriggerFields,
 } from "../src/api/types.ts";
 import { ISSUE_TYPES } from "../src/api/types.ts";
-import { Commands, MAX_COMMANDS, type Occasion } from "./commands.ts";
+import { Commands, type Occasion } from "./commands.ts";
 import { RequestError } from "./errors.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
@@ -146,7 +146,12 @@ export function createMockApi(
 
   /** Commands and triggers as a project has them, with the triggers run on the active proposals. */
   function seedCommands(): void {
-    commands.create({ name: "test", line: "bun test", isShortcut: true });
+    commands.create({
+      name: "test",
+      description: "Run the unit tests",
+      line: "bun test",
+      isShortcut: true,
+    });
     commands.create({ name: "lint", line: "bun run lint", dir: "web", isShortcut: true });
     commands.create({
       name: "build",
@@ -370,7 +375,7 @@ export function createMockApi(
     const readBody = async () => (await request.json()) as Body;
     switch (`${request.method} ${resource}${name ? " :name" : ""}${part ? ` ${part}` : ""}`) {
       case "GET commands":
-        return Response.json({ commands: commands.list(), maxCount: MAX_COMMANDS });
+        return Response.json({ commands: commands.list() });
       case "POST commands":
         return changes(commands.create(readFields(await readBody())));
       case "GET commands :name": {
@@ -381,7 +386,7 @@ export function createMockApi(
         return changes(commands.edit(name, readFields(await readBody())));
       case "DELETE commands :name":
         commands.delete(name);
-        return changes({ commands: commands.list(), maxCount: MAX_COMMANDS });
+        return changes({ commands: commands.list() });
       case "POST commands :name runs": {
         const command = commands.find(name);
         const body = await readBody();
@@ -1065,7 +1070,7 @@ function readTriggerFields(body: Body): TriggerFields {
 /** The fields of a command that a body sets. */
 function readFields(body: Body): CommandFields {
   const fields: CommandFields = {};
-  for (const key of ["name", "line", "dir"] as const) {
+  for (const key of ["name", "description", "line", "dir"] as const) {
     if (typeof body[key] === "string") fields[key] = body[key];
   }
   if (Array.isArray(body.envFiles)) fields.envFiles = body.envFiles.map(String);

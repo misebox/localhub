@@ -8,7 +8,6 @@ const Allocator = std.mem.Allocator;
 const By = db_mod.By;
 const Db = db_mod.Db;
 
-pub const max_count = 16;
 pub const max_name = 64;
 /// Words that `lh run` takes as its subcommands.
 const reserved_names = [_][]const u8{ "list", "show", "cancel" };
@@ -22,6 +21,8 @@ pub const Command = struct {
     is_shortcut: bool,
     created_at: []const u8,
     updated_at: []const u8,
+    /// What it is for, in a line; "" for none.
+    description: []const u8,
 };
 
 pub const EnvVar = struct { name: []const u8, value: []const u8 };
@@ -34,20 +35,21 @@ pub const Fields = struct {
     env_files: ?[]const []const u8 = null,
     env: ?[]const EnvVar = null,
     is_shortcut: ?bool = null,
+    description: ?[]const u8 = null,
 };
 
-const columns = "id, name, line, dir, is_shortcut, created_at, updated_at";
+pub const max_description = 200;
+
+/// The columns of `Command`, for a SELECT from `commands` named `c`.
+pub const columns = "c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at, c.description";
 
 pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
-    const Count = struct { count: u32 };
-    const count = (try db.first(arena, Count, "SELECT count(*) FROM commands", .{})) orelse Count{ .count = 0 };
-    if (count.count >= max_count) return db.refuse(error.InvalidRequest, "a project can have {d} commands at most", .{max_count});
     const name = fields.name orelse return db.refuse(error.InvalidRequest, "a command needs a name", .{});
     const line = fields.line orelse return db.refuse(error.InvalidRequest, "a command needs a line to run", .{});
     try checkFields(db, arena, fields, null);
     try db.run(
-        "INSERT INTO commands (name, line, dir, is_shortcut, created_at, updated_at) VALUES (?, ?, ?, ?, ?5, ?5)",
-        .{ name, line, fields.dir orelse "", fields.is_shortcut orelse false, by.at },
+        "INSERT INTO commands (name, line, dir, is_shortcut, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?6, ?6)",
+        .{ name, line, fields.dir orelse "", fields.is_shortcut orelse false, fields.description orelse "", by.at },
     );
     const id = try db.lastId();
     try setEnv(db, id, fields);
@@ -59,8 +61,8 @@ pub fn edit(db: *Db, arena: Allocator, id: u32, fields: Fields, by: By) !Command
     const old = try getById(db, arena, id);
     try checkFields(db, arena, fields, id);
     try db.run(
-        "UPDATE commands SET name = ?, line = ?, dir = ?, is_shortcut = ?, updated_at = ? WHERE id = ?",
-        .{ fields.name orelse old.name, fields.line orelse old.line, fields.dir orelse old.dir, fields.is_shortcut orelse old.is_shortcut, by.at, id },
+        "UPDATE commands SET name = ?, line = ?, dir = ?, is_shortcut = ?, description = ?, updated_at = ? WHERE id = ?",
+        .{ fields.name orelse old.name, fields.line orelse old.line, fields.dir orelse old.dir, fields.is_shortcut orelse old.is_shortcut, fields.description orelse old.description, by.at, id },
     );
     try setEnv(db, id, fields);
     return old;
@@ -79,7 +81,7 @@ pub fn delete(db: *Db, arena: Allocator, id: u32) !void {
 
 /// By its name, in any case.
 pub fn find(db: *Db, arena: Allocator, name: []const u8) !?Command {
-    return db.first(arena, Command, "SELECT " ++ columns ++ " FROM commands WHERE name = ?", .{name});
+    return db.first(arena, Command, "SELECT " ++ columns ++ " FROM commands c WHERE name = ?", .{name});
 }
 
 pub fn get(db: *Db, arena: Allocator, name: []const u8) !Command {
@@ -87,13 +89,13 @@ pub fn get(db: *Db, arena: Allocator, name: []const u8) !Command {
 }
 
 pub fn getById(db: *Db, arena: Allocator, id: u32) !Command {
-    const found = try db.first(arena, Command, "SELECT " ++ columns ++ " FROM commands WHERE id = ?", .{id});
+    const found = try db.first(arena, Command, "SELECT " ++ columns ++ " FROM commands c WHERE id = ?", .{id});
     return found orelse db.refuse(error.NotFound, "there is no command {d}", .{id});
 }
 
 /// In the order of their names.
 pub fn list(db: *Db, arena: Allocator) ![]Command {
-    return db.all(arena, Command, "SELECT " ++ columns ++ " FROM commands ORDER BY name COLLATE NOCASE", .{});
+    return db.all(arena, Command, "SELECT " ++ columns ++ " FROM commands c ORDER BY name COLLATE NOCASE", .{});
 }
 
 pub fn listEnvFiles(db: *Db, arena: Allocator, id: u32) ![]const []const u8 {
@@ -133,6 +135,11 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
     if (fields.line) |line| {
         if (std.mem.trim(u8, line, " \t").len == 0) return db.refuse(error.InvalidRequest, "the command is empty", .{});
         if (std.mem.findAny(u8, line, "\r\n\x00") != null) return db.refuse(error.InvalidRequest, "a command is one line", .{});
+    }
+    if (fields.description) |description| {
+        if (std.mem.findAny(u8, description, "\r\n\x00") != null) return db.refuse(error.InvalidRequest, "a description is one line", .{});
+        const length = std.unicode.utf8CountCodepoints(description) catch return db.refuse(error.InvalidRequest, "the description is not UTF-8", .{});
+        if (length > max_description) return db.refuse(error.InvalidRequest, "a description has up to {d} characters", .{max_description});
     }
     if (fields.dir) |dir| if (dir.len > 0) {
         if (problemOfPath(dir)) |problem| return db.refuse(error.InvalidRequest, "the directory {s}", .{problem});

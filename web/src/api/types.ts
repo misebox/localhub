@@ -494,6 +494,8 @@ export interface EnvVar {
 export interface Command {
   id: number;
   name: string;
+  /** What it is for, in a line; empty for none. */
+  description: string;
   line: string;
   /** Where it runs, from the root of the worktree; empty for the root. */
   dir: string;
@@ -510,7 +512,7 @@ export interface Command {
 
 /** What `PATCH /api/commands/<name>` and `POST /api/commands` take. */
 export type CommandFields = Partial<
-  Pick<Command, "name" | "line" | "dir" | "envFiles" | "env" | "isShortcut">
+  Pick<Command, "name" | "description" | "line" | "dir" | "envFiles" | "env" | "isShortcut">
 >;
 
 /** One run of a command. */

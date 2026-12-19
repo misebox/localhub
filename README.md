@@ -160,7 +160,7 @@ lh pr update <id>                  Merge the base branch into the branch, to sol
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them
 lh pr check <id>                   Run the triggers on proposal that match, on the newest commit
-lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
+lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>
 lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]...

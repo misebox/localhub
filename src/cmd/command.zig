@@ -19,17 +19,18 @@ pub const usage =
     \\
     \\  list                 The commands
     \\  show <name>          One command with its environment
-    \\  add <name> <command> [--dir <path>] [--env-file <path>]...
-    \\      [--env <NAME=value>]... [--shortcut]
+    \\  add <name> <command> [--description <text>] [--dir <path>]
+    \\      [--env-file <path>]... [--env <NAME=value>]... [--shortcut]
     \\                       Add a command. A name has letters, digits, _, . and -
-    \\                       and starts with a letter or a digit. --dir: where it
-    \\                       runs, from the root of the worktree. --env-file: read
-    \\                       before it runs, from the root of the repository.
-    \\                       --env: set for it, after the files. --shortcut: a
-    \\                       button on the overview page. 16 commands at most
-    \\  edit <name> [--name <new>] [--command <command>] [--dir <path>]
-    \\      [--env-file <path>]... [--no-env-files] [--env <NAME=value>]... [--no-env]
-    \\      [--shortcut | --no-shortcut]
+    \\                       and starts with a letter or a digit. --description:
+    \\                       what it is for, one line of up to 200 characters.
+    \\                       --dir: where it runs, from the root of the worktree.
+    \\                       --env-file: read before it runs, from the root of the
+    \\                       repository. --env: set for it, after the files.
+    \\                       --shortcut: a button on the overview page
+    \\  edit <name> [--name <new>] [--command <command>] [--description <text>]
+    \\      [--dir <path>] [--env-file <path>]... [--no-env-files]
+    \\      [--env <NAME=value>]... [--no-env] [--shortcut | --no-shortcut]
     \\                       Change a command. --env-file and --env replace the lists
     \\  remove <name>        Delete a command with its runs and logs. Take it out of
     \\                       the triggers first
@@ -45,8 +46,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .list => "lh command list",
         .show => "lh command show <name>",
-        .add => "lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <NAME=value>]... [--shortcut]",
-        .edit => "lh command edit <name> [--name <new>] [--command <command>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <NAME=value>]... [--no-env] [--shortcut | --no-shortcut]",
+        .add => "lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <NAME=value>]... [--shortcut]",
+        .edit => "lh command edit <name> [--name <new>] [--command <command>] [--description <text>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <NAME=value>]... [--no-env] [--shortcut | --no-shortcut]",
         .remove => "lh command remove <name>",
     } };
     switch (sub) {
@@ -87,11 +88,17 @@ fn list(app: *App) !void {
         }
         if (notes.items.len > 0) try app.print("  ({s})", .{try std.mem.join(app.arena, ", ", notes.items)});
         try app.print("\n", .{});
+        if (command.description.len > 0) {
+            for (0..width + 2) |_| try app.print(" ", .{});
+            try app.print("{s}\n", .{command.description});
+        }
     }
 }
 
 fn show(app: *App, command: commands.Command) !void {
-    try app.print("{s}\n  command:   {s}\n  directory: {s}\n", .{ command.name, command.line, if (command.dir.len > 0) command.dir else "." });
+    try app.print("{s}\n", .{command.name});
+    if (command.description.len > 0) try app.print("  about:     {s}\n", .{command.description});
+    try app.print("  command:   {s}\n  directory: {s}\n", .{ command.line, if (command.dir.len > 0) command.dir else "." });
     for (try commands.listEnvFiles(&app.db, app.arena, command.id)) |path| try app.print("  env file:  {s}\n", .{path});
     for (try commands.listEnv(&app.db, app.arena, command.id)) |variable| try app.print("  env:       {s}={s}\n", .{ variable.name, variable.value });
     if (command.is_shortcut) try app.print("  shortcut on the overview page\n", .{});
@@ -123,6 +130,8 @@ fn readOptions(app: *App, args: *Args) !commands.Fields {
             fields.name = value;
         } else if (args.option(arg, "--command")) |value| {
             fields.line = value;
+        } else if (args.option(arg, "--description")) |value| {
+            fields.description = value;
         } else if (args.option(arg, "--dir")) |value| {
             fields.dir = value;
         } else if (args.option(arg, "--env-file")) |value| {

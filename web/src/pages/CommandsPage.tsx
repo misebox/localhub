@@ -37,6 +37,15 @@ const COLUMNS: Column<Command>[] = [
     nowrap: true,
     render: (_, { name }) => <a href={commandHref(name)}>{name}</a>,
   },
+  {
+    key: "description",
+    header: "Description",
+    render: (_, { description }) => (
+      <Show when={description} fallback={<span class="muted">none</span>}>
+        {description}
+      </Show>
+    ),
+  },
   { key: "line", header: "Command", render: (_, { line }) => <code>{line}</code> },
   {
     key: "triggers",
@@ -60,7 +69,7 @@ const COLUMNS: Column<Command>[] = [
 ];
 
 export function CommandsPage() {
-  const list = createRemote<{ commands: Command[]; maxCount: number }>(() => "/api/commands");
+  const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
   return (
     <>
       <ProjectHeader tab="Commands" />
@@ -69,20 +78,12 @@ export function CommandsPage() {
         shortcut buttons of the overview, and the triggers. <code>lh run &lt;name&gt;</code> runs
         one in the current worktree.
       </p>
+      <p>
+        <a class="so-button so-button--primary so-button--md" href={to("/project/commands/new")}>
+          Add command
+        </a>
+      </p>
       <Loading fallback={<Skeleton height="16rem" />}>
-        <Show
-          when={list().commands.length < list().maxCount}
-          fallback={<p class="muted">A project can have {list().maxCount} commands at most.</p>}
-        >
-          <p>
-            <a
-              class="so-button so-button--primary so-button--md"
-              href={to("/project/commands/new")}
-            >
-              Add command
-            </a>
-          </p>
-        </Show>
         <Show when={list().commands.length > 0} fallback={<EmptyState title="No commands yet" />}>
           <Table aria-label="Commands" columns={COLUMNS} data={list().commands} />
         </Show>
@@ -224,6 +225,12 @@ function DeleteCommandDialog(props: { name: string; open: boolean; onClose: () =
 function CommandView(props: { command: Command }) {
   return (
     <dl class="field-list">
+      <dt>Description</dt>
+      <dd>
+        <Show when={props.command.description} fallback={<None />}>
+          {props.command.description}
+        </Show>
+      </dd>
       <dt>Command</dt>
       <dd>
         <code>{props.command.line}</code>
@@ -322,6 +329,7 @@ interface CommandFormProps {
 
 function CommandForm(props: CommandFormProps) {
   const [name, setName] = createSignal(() => props.command?.name ?? "");
+  const [description, setDescription] = createSignal(() => props.command?.description ?? "");
   const [line, setLine] = createSignal(() => props.command?.line ?? "");
   const [dir, setDir] = createSignal(() => props.command?.dir ?? "");
   const [envFiles, setEnvFiles] = createSignal(() => (props.command?.envFiles ?? []).join("\n"));
@@ -338,6 +346,7 @@ function CommandForm(props: CommandFormProps) {
       onSubmit={() =>
         props.onSave({
           name: name().trim(),
+          description: description().trim(),
           line: line().trim(),
           dir: dir().trim(),
           envFiles: parseLines(envFiles()),
@@ -351,6 +360,12 @@ function CommandForm(props: CommandFormProps) {
         hint="Letters, digits, _, . and -, starting with a letter or a digit"
         value={name()}
         onInput={setName}
+      />
+      <TextField
+        label="Description"
+        hint="What it is for, in a line of up to 200 characters; it can be empty"
+        value={description()}
+        onInput={setDescription}
       />
       <TextField label="Command" hint="One line of shell" value={line()} onInput={setLine} />
       <TextField

@@ -18,6 +18,7 @@ const listed_runs = 50;
 const CommandView = struct {
     id: u32,
     name: []const u8,
+    description: []const u8,
     line: []const u8,
     dir: []const u8,
     env_files: []const []const u8,
@@ -72,7 +73,7 @@ pub fn list(app: *App) ![]const u8 {
     const all = try commands.list(&app.db, app.arena);
     const views = try app.arena.alloc(CommandView, all.len);
     for (all, views) |command, *command_view| command_view.* = try viewCommand(app, command);
-    return json.text(app.arena, .{ .commands = views, .max_count = commands.max_count });
+    return json.text(app.arena, .{ .commands = views });
 }
 
 pub fn view(app: *App, name: []const u8) ![]const u8 {
@@ -89,6 +90,7 @@ fn viewCommand(app: *App, command: commands.Command) !CommandView {
     return .{
         .id = command.id,
         .name = command.name,
+        .description = command.description,
         .line = command.line,
         .dir = command.dir,
         .env_files = try commands.listEnvFiles(&app.db, app.arena, command.id),
@@ -154,11 +156,13 @@ pub const Body = struct {
     envFiles: ?[]const []const u8 = null,
     env: ?[]const commands.EnvVar = null,
     isShortcut: ?bool = null,
+    description: ?[]const u8 = null,
 };
 
 fn fieldsOf(body: Body) commands.Fields {
     return .{
         .name = body.name,
+        .description = body.description,
         .line = body.line,
         .dir = body.dir,
         .env_files = body.envFiles,
