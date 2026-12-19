@@ -78,6 +78,7 @@ src/
 │   ├── merging.zig     merging a proposal, for the CLI and the API
 │   ├── running.zig     running commands: jobs in their own process, worktrees, environment, logs
 │   ├── triggering.zig  which triggers an event starts, the jobs they replace or wait for, new branch heads
+│   ├── watch.zig       waiting for changes of files and folders: kqueue, inotify
 │   ├── glob.zig        branch and path patterns, as in the paths of GitHub Actions
 │   ├── conflicts.zig   conflicts of a merge, and its tree once they are resolved
 │   ├── cli.zig         stdout/stderr output, error exit
@@ -139,7 +140,8 @@ web/
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
 - Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
 - `lh wait` reads the database every second
-- `lh serve` looks at the branches every 2 seconds and keeps their heads in `branch_heads`. A head that moved starts the triggers on `proposal` for the branch's open or draft proposal. The first look, with no heads kept, only keeps them. The other events start triggers where they happen: `lh pr`, `lh close` and the API
+- `lh serve` has a watcher (`src/lib/watch.zig`: kqueue on macOS, inotify on Linux) on the global config, each project's `.localhub/` (the database, config, policy, `memory/`) and the branches in its git common dir (`refs/heads/` and the folders under it, `packed-refs`, `reftable/`). After a change it waits 0.2 seconds for more, watches everything again (new folders of branches included), and looks once: it compares the heads of the branches and makes the revision anew. It also looks every 60 seconds, and every 2 seconds at a project it cannot watch (another OS, the limit of open files)
+- A look keeps the heads in `branch_heads`. A head that moved starts the triggers on `proposal` for the branch's open or draft proposal. The first look, with no heads kept, only keeps them. A look that finds no moved head writes nothing, so it does not wake the watcher again. The other events start triggers where they happen: `lh pr`, `lh close` and the API
 - A trigger has one or more events (`trigger_events`); a job keeps the one event it ran on, and a proposal shows the newest job of each trigger and event
 - The triggers required to merge are chosen in the merge settings (`lh trigger require`, Project > Settings) but kept as `is_required` on each trigger, so a rename keeps it; a trigger whose events lose `proposal` loses it
 - A job keeps its own list of commands (`job_commands`), so a change to its trigger does not change a job that runs or waits. The paths of a trigger are matched against `git diff --name-only --no-renames`, so a renamed file counts by both names
@@ -148,5 +150,5 @@ web/
 - `$XDG_STATE_HOME/localhub/serve` (else `~/.local/state/localhub/serve`) holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart. A port that is taken falls back to a free one unless `--port` or `strict_port` asks for that port
 - Requests whose Host is not `127.0.0.1:<port>` or `localhost:<port>` get 403, against DNS rebinding. Unless `--no-auth`, they need the cookie `lh_<port>=<token>` (HttpOnly, SameSite=Strict; the port is in the name because browsers share cookies between ports). `/auth/<token>?next=<path>` sets it and redirects, and the URLs lh prints go through it. Requests that change something also need an Origin of this server and, if it is sent, `Sec-Fetch-Site: same-origin`
 - The pages have a Content-Security-Policy that allows scripts only from this server. Attached files are sent with `sandbox`, except PDFs, whose viewer does not work in it
-- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the global config and, for each project, of the size and time of the database, the config, the policy and the patterns, and of the branches
+- The pages ask `/api/revision` every 2 seconds and read their data again when it changes: a hash of the global config and, for each project, of the size and time of the database, the config, the policy and the patterns, and of the branches. Each look of the watcher makes it; a request only reads it
 - `.localhub/config` is read and rewritten only while holding `.localhub/tmp/config.lock` (config set, the settings page, update)

@@ -277,8 +277,8 @@ settle
 
 # ── the API ───────────────────────────────────────────────────────────
 start_serve
-# Its first look, after 2 seconds, notes the heads of the branches.
-sleep 3
+# Its first look, when it starts, notes the heads of the branches.
+sleep 1
 http 200 GET $api/commands
 has '"name":"greet"'
 has '"maxCount":16'

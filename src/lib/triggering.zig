@@ -124,26 +124,33 @@ pub fn checkRequired(app: *App, id: u32, commits: items.Commits) !void {
 /// What `lh serve` does when the branches may have moved: notes the heads, and
 /// starts `proposal` for the draft or open proposal of each branch whose head
 /// moved since it last looked. The first look only notes the heads.
+/// Writes nothing when no head moved, so that it does not wake the watcher of
+/// `lh serve` again.
 pub fn watchBranches(app: *App) !void {
     const heads = try listBranchHeads(app);
     const known = try triggers.listHeads(&app.db, app.arena);
-    try app.begin();
-    for (heads) |head| try triggers.setHead(&app.db, head.name, head.commit);
-    for (known) |old| {
-        for (heads) |head| {
-            if (std.mem.eql(u8, old.name, head.name)) break;
-        } else try triggers.deleteHead(&app.db, old.name);
-    }
-    try app.commit();
-    if (known.len == 0) return;
+    var moved: std.ArrayList(triggers.Head) = .empty;
     for (heads) |head| {
         for (known) |old| {
             if (std.mem.eql(u8, old.name, head.name) and std.mem.eql(u8, old.commit, head.commit)) break;
-        } else {
-            const id = try proposals.findActive(&app.db, app.arena, head.name) orelse continue;
-            if ((try items.get(&app.db, app.arena, id)).is_deleted) continue;
-            _ = try startOfProposal(app, id, .proposal, null, false);
-        }
+        } else try moved.append(app.arena, head);
+    }
+    var gone: std.ArrayList([]const u8) = .empty;
+    for (known) |old| {
+        for (heads) |head| {
+            if (std.mem.eql(u8, old.name, head.name)) break;
+        } else try gone.append(app.arena, old.name);
+    }
+    if (moved.items.len == 0 and gone.items.len == 0) return;
+    try app.begin();
+    for (moved.items) |head| try triggers.setHead(&app.db, head.name, head.commit);
+    for (gone.items) |name| try triggers.deleteHead(&app.db, name);
+    try app.commit();
+    if (known.len == 0) return;
+    for (moved.items) |head| {
+        const id = try proposals.findActive(&app.db, app.arena, head.name) orelse continue;
+        if ((try items.get(&app.db, app.arena, id)).is_deleted) continue;
+        _ = try startOfProposal(app, id, .proposal, null, false);
     }
 }
 

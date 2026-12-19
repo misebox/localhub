@@ -443,4 +443,5 @@ test {
     _ = @import("lib/glob.zig");
     _ = @import("lib/triggering.zig");
     _ = @import("lib/db/triggers.zig");
+    _ = @import("lib/watch.zig");
 }

@@ -31,6 +31,7 @@ const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
 const router = @import("../api/router.zig");
 const triggering = @import("../lib/triggering.zig");
+const watching = @import("../lib/watch.zig");
 const web = @import("../lib/web.zig");
 
 const Allocator = std.mem.Allocator;
@@ -40,8 +41,12 @@ const Range = db_mod.attachments.Range;
 const Status = std.http.Status;
 
 const syntax = "lh serve [--port <n>] [--no-open] [--no-auth]";
-/// How often it looks for new commits of proposals.
-const watch_seconds = 2;
+/// How long it waits after a change for more, to look once at all of them.
+const settle_ms = 200;
+/// How often it looks with no change, in case it missed one.
+const full_look_ms = 60 * 1000;
+/// How often it looks at what it cannot watch.
+const poll_ms = 2 * 1000;
 
 pub const usage =
     \\Usage: lh serve [--port <n>] [--no-open] [--no-auth]
@@ -49,7 +54,7 @@ pub const usage =
     \\Show the issues and proposals of every registered project in the browser,
     \\and change them there. `lh init` and `lh update` register a project. The
     \\pages follow changes made elsewhere. While it runs, it starts the triggers
-    \\when branches and proposals get new commits (`lh trigger`). Stop with Ctrl-C.
+    \\when proposals get new commits (`lh trigger`). Stop with Ctrl-C.
     \\
     \\It opens the overview of the project it is started in (or of `lh --root`),
     \\else the dashboard of all projects. If it runs already, it opens that page
@@ -241,6 +246,8 @@ const Server = struct {
     mutex: Io.Mutex = .init,
     /// What commands run with.
     environ: *const std.process.Environ.Map,
+    /// What /api/revision answers, made anew by `look`.
+    revision: u64 = 0,
 
     fn deinit(server: *Server) void {
         var caches = server.caches.iterator();
@@ -263,31 +270,71 @@ const Server = struct {
         return found.value_ptr;
     }
 
-    /// Starts the triggers of branches that moved, until it is cancelled.
+    /// Looks at the projects when their files change, and now and then, until it
+    /// is cancelled.
     fn watch(server: *Server) Io.Cancelable!void {
+        var watcher: ?watching.Watcher = watching.Watcher.init(server.gpa) catch null;
+        defer if (watcher) |*found| found.deinit();
+        var last_full: i64 = 0;
+        var is_changed = true;
         while (true) {
-            try server.io.sleep(.fromSeconds(watch_seconds), .awake);
-            try server.watchBranches();
+            const now = Io.Clock.awake.now(server.io).toMilliseconds();
+            const is_full = is_changed or now - last_full >= full_look_ms;
+            if (is_full) last_full = now;
+            const is_polling = try server.look(if (watcher) |*w| w else null, is_full);
+            const timeout: u32 = if (is_polling) poll_ms else @intCast(@max(0, full_look_ms - (now - last_full)));
+            const active = if (watcher) |*w| w else {
+                try server.io.sleep(.fromMilliseconds(timeout), .awake);
+                is_changed = false;
+                continue;
+            };
+            is_changed = active.wait(timeout);
+            if (!is_changed) continue;
+            try server.io.sleep(.fromMilliseconds(settle_ms), .awake);
+            _ = active.wait(0);
         }
     }
 
-    /// In each project that can be opened.
-    fn watchBranches(server: *Server) Io.Cancelable!void {
+    /// Watches again what may change, and looks at the projects: at all of them if
+    /// `is_full`, else at those it cannot watch. Starts the triggers of branches
+    /// that moved, and makes the revision anew. True if it cannot watch something.
+    fn look(server: *Server, watcher: ?*watching.Watcher, is_full: bool) Io.Cancelable!bool {
         var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         try server.mutex.lock(server.io);
         defer server.mutex.unlock(server.io);
-        const config = global_config.read(arena, server.io, server.dirs) catch return;
-        const at = date.utcNow(server.io);
+        const io = server.io;
+        if (watcher) |found| found.clear() catch {};
+        const config_path = server.dirs.configPath(arena) catch return true;
+        var is_polling = !watchAll(watcher, &.{ config_path, std.fs.path.dirname(config_path) orelse "." });
+        var hash: std.hash.Wyhash = .init(0);
+        hashStat(&hash, io, config_path);
+        const config = server.readConfig(arena) catch global_config.Config{};
+        const at = date.utcNow(io);
         for (config.projects) |project| {
-            var app = server.openProject(arena, &at, project) catch continue;
-            defer app.close();
-            triggering.watchBranches(&app) catch |err| switch (err) {
-                error.Canceled => return error.Canceled,
-                else => std.log.warn("triggers of new commits in {s}: {s}", .{ project.name, app.db.explain(err) orelse @errorName(err) }),
-            };
+            const is_watched = watchAll(watcher, listWatched(arena, io, project.path) catch &.{});
+            if (!is_watched) is_polling = true;
+            if (is_full or !is_watched) try server.startTriggers(arena, &at, project);
+            hash.update(project.path);
+            for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
+                hashStat(&hash, io, std.fs.path.join(arena, &.{ project.path, path }) catch continue);
+            }
+            const heads = git.run(arena, io, &.{ "-C", project.path, "for-each-ref", "refs/heads" }) catch continue;
+            hash.update(heads.stdout);
         }
+        server.revision = hash.final();
+        return is_polling;
+    }
+
+    /// Of the branches that moved in a project.
+    fn startTriggers(server: *Server, arena: Allocator, at: *const [20]u8, project: global_config.Project) Io.Cancelable!void {
+        var app = server.openProject(arena, at, project) catch return;
+        defer app.close();
+        triggering.watchBranches(&app) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => std.log.warn("triggers of new commits in {s}: {s}", .{ project.name, app.db.explain(err) orelse @errorName(err) }),
+        };
     }
 
     fn openApp(server: *Server, arena: Allocator, at: *const [20]u8) !App {
@@ -452,20 +499,44 @@ const Server = struct {
 
     /// A value that changes when the pages may show something else: in any project, or in the global config.
     fn readRevision(server: *Server, arena: Allocator) ![]const u8 {
-        var hash: std.hash.Wyhash = .init(0);
-        hashStat(&hash, server.io, try server.dirs.configPath(arena));
-        const config = server.readConfig(arena) catch global_config.Config{};
-        for (config.projects) |project| {
-            hash.update(project.path);
-            for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
-                hashStat(&hash, server.io, try std.fs.path.join(arena, &.{ project.path, path }));
-            }
-            const heads = git.run(arena, server.io, &.{ "-C", project.path, "for-each-ref", "refs/heads" }) catch continue;
-            hash.update(heads.stdout);
-        }
-        return std.fmt.allocPrint(arena, "{{\"revision\":\"{x}\"}}", .{hash.final()});
+        return std.fmt.allocPrint(arena, "{{\"revision\":\"{x}\"}}", .{server.revision});
     }
 };
+
+/// What may change what the pages show, or start triggers, in a project: its
+/// data, and the branches in its git folder, which worktrees share.
+fn listWatched(arena: Allocator, io: Io, root: []const u8) ![]const []const u8 {
+    var list: std.ArrayList([]const u8) = .empty;
+    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory", db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
+        try list.append(arena, try std.fs.path.join(arena, &.{ root, path }));
+    }
+    const result = try git.run(arena, io, &.{ "-C", root, "rev-parse", "--git-common-dir" });
+    if (!result.success()) return error.NotRepository;
+    const common = try std.fs.path.resolve(arena, &.{ root, std.mem.trimEnd(u8, result.stdout, "\n") });
+    const heads = try std.fs.path.join(arena, &.{ common, "refs", "heads" });
+    for ([_][]const u8{ "packed-refs", "reftable" }) |name| try list.append(arena, try std.fs.path.join(arena, &.{ common, name }));
+    try list.append(arena, heads);
+    var dir = Io.Dir.cwd().openDir(io, heads, .{ .iterate = true }) catch return list.items;
+    defer dir.close(io);
+    var walker = try dir.walk(arena);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind == .directory) try list.append(arena, try std.fs.path.join(arena, &.{ heads, entry.path }));
+    }
+    return list.items;
+}
+
+/// Watches those of `list` that exist. False without a watcher, or if it cannot
+/// watch one of them.
+fn watchAll(watcher: ?*watching.Watcher, list: []const []const u8) bool {
+    const found = watcher orelse return false;
+    var is_all = list.len > 0;
+    for (list) |path| found.add(path) catch |err| switch (err) {
+        error.NotFound => {},
+        else => is_all = false,
+    };
+    return is_all;
+}
 
 fn hashStat(hash: *std.hash.Wyhash, io: Io, path: []const u8) void {
     const stat = Io.Dir.cwd().statFile(io, path, .{}) catch return;

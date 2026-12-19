@@ -179,13 +179,33 @@ ok env LH_AGENT=helper "$lh" comment 1 "From an agent"
 http 403 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
 has '"code":"not_author"'
 
+# changes_revision <what> <command>...: the revision changes soon after the
+# command, when lh serve has seen its change of files.
+changes_revision() {
+    local what=$1 before
+    shift
+    sleep 0.5
+    send GET /api/revision ""
+    before=$(tail -n 1 "$out")
+    "$@" >/dev/null 2>&1 || fail "failed: $*"
+    for _ in $(seq 30); do
+        send GET /api/revision ""
+        if [ "$(tail -n 1 "$out")" != "$before" ]; then
+            passed=$((passed + 1))
+            return
+        fi
+        sleep 0.1
+    done
+    fail "the revision did not change with $what"
+}
 # The revision changes with the data and with the branches.
-http 200 GET /api/revision
-tail -n 1 "$out" >"$work/revision"
-git branch other
-http 200 GET /api/revision
-tail -n 1 "$out" | cmp -s - "$work/revision" && fail "the revision did not change"
-git branch -q -d other
+changes_revision "a comment" "$lh" comment 1 "Seen by the watcher"
+changes_revision "a new branch" git branch other
+changes_revision "a deleted branch" git branch -q -d other
+git switch -qc deeper/other
+changes_revision "a commit in a new folder of branches" git commit -q --allow-empty -m "Empty"
+git switch -q -
+changes_revision "a deleted branch in a folder" git update-ref -d refs/heads/deeper/other
 
 # ── attachments ───────────────────────────────────────────────────────
 http 200 POST "$api/items/1/attachments?name=a%20b.md" '# Title'
@@ -376,12 +396,8 @@ http 409 PUT $api/policy "{\"body\":\"- Other\",\"revision\":\"$revision\"}"
 has '"code":"edit_conflict"'
 ok "$lh" policy
 has "- Write **tests**"
-http 200 GET /api/revision
-tail -n 1 "$out" >"$work/revision"
 printf '# Rules\n' >"$work/rules.md"
-ok "$lh" policy set --file "$work/rules.md"
-http 200 GET /api/revision
-tail -n 1 "$out" | cmp -s - "$work/revision" && fail "the revision did not change with the policy"
+changes_revision "the policy" "$lh" policy set --file "$work/rules.md"
 http 200 GET $api/policy
 has '"body":"# Rules\n"'
 ng "$lh" policy set --file
