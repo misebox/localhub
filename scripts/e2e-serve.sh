@@ -23,6 +23,13 @@ start_serve() {
     cookie="lh_$port=$token"
     host="127.0.0.1:$port"
     origin="http://$host"
+    # Its first look, which notes the heads of the branches, makes the revision.
+    for _ in $(seq 50); do
+        send GET /api/revision ""
+        grep -qF '"revision":"0"' "$out" || return 0
+        sleep 0.05
+    done
+    fail "lh serve did not look at the projects"
 }
 # send <method> <path> [<body>]: the answer of the running server goes to $out.
 send() {
@@ -182,19 +189,25 @@ has '"code":"not_author"'
 # changes_revision <what> <command>...: the revision changes soon after the
 # command, when lh serve has seen its change of files.
 changes_revision() {
-    local what=$1 before
+    local what=$1 before now same=0
     shift
-    sleep 0.5
+    # Earlier changes are seen once the revision stays the same longer than lh serve settles.
     send GET /api/revision ""
     before=$(tail -n 1 "$out")
+    while [ "$same" -lt 3 ]; do
+        sleep 0.1
+        send GET /api/revision ""
+        now=$(tail -n 1 "$out")
+        if [ "$now" = "$before" ]; then same=$((same + 1)); else same=0 before=$now; fi
+    done
     "$@" >/dev/null 2>&1 || fail "failed: $*"
-    for _ in $(seq 30); do
+    for _ in $(seq 60); do
         send GET /api/revision ""
         if [ "$(tail -n 1 "$out")" != "$before" ]; then
             passed=$((passed + 1))
             return
         fi
-        sleep 0.1
+        sleep 0.05
     done
     fail "the revision did not change with $what"
 }
