@@ -69,7 +69,8 @@ const Renderer = struct {
         const info = std.mem.trim(u8, lines.next() orelse return, " \t\r`");
         const name = info[0 .. std.mem.findAny(u8, info, " \t{") orelse info.len];
         const language = highlight.languageOf(name);
-        try r.w.writeAll("<pre><code>");
+        // The pages draw a Mermaid block as a diagram; without them it stays code.
+        try r.w.writeAll(if (std.mem.eql(u8, name, "mermaid")) "<pre class=\"mermaid\"><code>" else "<pre><code>");
         while (lines.next()) |raw| {
             const line = std.mem.trimEnd(u8, raw, "\r");
             if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "```")) break;
@@ -369,6 +370,7 @@ test "blocks" {
         .{ "> a\n> > b\n>\n> c\nd", "<blockquote><p>a</p><blockquote><p>b</p></blockquote><p>c</p></blockquote><p>d</p>" },
         .{ "```zig x\nconst a\n\n# <\n```\nb", "<pre><code><span class=\"hl-keyword\">const</span> a\n\n# &lt;\n</code></pre><p>b</p>" },
         .{ "```\nopen", "<pre><code>open\n</code></pre>" },
+        .{ "```mermaid\ngraph LR\n  a --> b\n```", "<pre class=\"mermaid\"><code>graph LR\n  a --&gt; b\n</code></pre>" },
         .{ "    a\n\n    b\n\nc\n    d", "<pre><code>a\n\nb\n</code></pre><p>c<br>d</p>" },
         .{ "#no heading\n####### no", "<p>#no heading<br>####### no</p>" },
         .{ "a|b\n:-|-:\n`x\\|y`|\nend", "<table><thead><tr><th align=\"left\">a</th><th align=\"right\">b</th></tr></thead><tbody><tr><td align=\"left\"><code>x|y</code></td><td align=\"right\"></td></tr></tbody></table><p>end</p>" },

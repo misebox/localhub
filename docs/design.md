@@ -1110,6 +1110,12 @@ item を削除すると、`body` と `bodyHtml` が `null` になる。`title` �
 
 Markdown とリンク、シンタックスハイライト、diff の解析は Zig で行い、`bodyHtml` と解析済みの diff を返す。`bodyHtml` は生の HTML をエスケープしてある。時系列の並べ替えは画面の関数で行う。
 
+Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、画面が図にして出す。
+
+- Mermaid は CDN（jsDelivr）から、固定した版を読む。lh のバイナリには入れない。
+- CDN のコードは `/mermaid.html` の iframe の中だけで動かす。iframe は `sandbox="allow-scripts"`（allow-same-origin なし）で、lh の API には届かない。`/mermaid.html` は自分の CSP で CDN を許し、ページの CSP は `script-src 'self'` のまま。
+- 画面はブロックの文を postMessage で送り、図の高さを受け取って iframe の高さにする。描けるまで、また描けなければ（オフライン、図の誤り）ブロックをコードのまま出す。
+
 ## Web 画面
 
 `web/` に置く。Bun、TypeScript、Solid 2.0.5、soluid 0.3.0、Vite を使う。
