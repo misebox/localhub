@@ -17,9 +17,10 @@ const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
 const repository = @import("repository.zig");
-const running = @import("../lib/running.zig");
+const triggering = @import("../lib/triggering.zig");
 
 const Allocator = std.mem.Allocator;
+const App = @import("../lib/app.zig").App;
 const Status = std.http.Status;
 const comments = db_mod.comments;
 const items = db_mod.items;
@@ -200,14 +201,15 @@ fn changeCommands(context: Context, parts: Parts, request: Request) !?[]const u8
         return try commands_api.start(app, parts.all[1], try parse(context, commands_api.StartBody, request));
     }
     if (method == .POST and parts.match("runs/#/cancel")) return try commands_api.cancel(app, parts.number(1));
-    if (method == .PUT and parts.match("triggers/proposal-check")) {
-        return try commands_api.changeTrigger(app, .proposal_check, try parse(context, commands_api.TriggerBody, request));
+    if (method == .POST and parts.match("triggers")) {
+        return try commands_api.createTrigger(app, try parse(context, commands_api.TriggerBody, request));
     }
-    if (method == .PUT and parts.match("triggers/after-merge")) {
-        return try commands_api.changeTrigger(app, .after_merge, try parse(context, commands_api.TriggerBody, request));
+    if (method == .PATCH and parts.match("triggers/*")) {
+        return try commands_api.changeTrigger(app, parts.all[1], try parse(context, commands_api.TriggerBody, request));
     }
+    if (method == .DELETE and parts.match("triggers/*")) return try commands_api.deleteTrigger(app, parts.all[1]);
     if (method == .POST and parts.match("proposals/#/check")) {
-        _ = try running.startCheck(app, parts.number(1), true);
+        _ = try triggering.startOfProposal(app, parts.number(1), .proposal, null, true);
         return try items_view.view(context, parts.number(1), .{});
     }
     return null;
@@ -255,20 +257,34 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .POST and parts.match("proposals/#/merge")) {
         const result = try merge(context, id, request);
         try app.commit();
-        _ = running.startAfterMerge(app, id, result.commit, result.base_branch) catch |err| {
-            std.log.warn("After Merge of #{d} did not start: {t}", .{ id, err });
-        };
+        startTriggers(app, id, .merged, result.commit);
         return try items_view.view(context, id, .{ .kept_branch_reason = result.kept_branch_reason });
     }
-    const is_known = if (std.mem.eql(u8, parts.all[0], "items"))
+    const event = if (std.mem.eql(u8, parts.all[0], "items"))
         try changeItem(context, id, parts, request)
     else if (std.mem.eql(u8, parts.all[0], "proposals"))
         try changeProposal(context, id, parts, request)
     else
-        false;
-    if (!is_known) return null;
+        Change.unknown;
+    if (event == .unknown) return null;
     try app.commit();
+    switch (event) {
+        .approved => startTriggers(app, id, .approved, null),
+        .closed => startTriggers(app, id, .closed, null),
+        else => {},
+    }
     return try items_view.view(context, id, .{});
+}
+
+/// What a change of an item was, for the triggers that follow it.
+const Change = enum { unknown, other, approved, closed };
+
+/// Starts the triggers on `event` that match a proposal. A failure is only logged,
+/// as the change they follow is done.
+fn startTriggers(app: *App, id: u32, event: db_mod.triggers.Event, commit: ?[]const u8) void {
+    _ = triggering.startOfProposal(app, id, event, commit, false) catch |err| {
+        std.log.warn("the triggers on {t} of #{d} did not start: {s}", .{ event, id, app.db.explain(err) orelse @errorName(err) });
+    };
 }
 
 fn createIssue(context: Context, request: Request) ![]const u8 {
@@ -314,12 +330,12 @@ fn createProposal(context: Context, request: Request) ![]const u8 {
         .is_draft = body.isDraft,
     });
     try app.commit();
-    _ = running.startCheck(app, id, false) catch |err| std.log.warn("Proposal Check of #{d} did not start: {t}", .{ id, err });
+    startTriggers(app, id, .proposal, null);
     return items_view.view(context, id, .{});
 }
 
-/// False if there is no such request.
-fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
+/// `unknown` if there is no such request.
+fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change {
     const app = context.app;
     const db = &app.db;
     const arena = app.arena;
@@ -333,7 +349,7 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
             } else if (parts.match("items/#/comments/#")) {
                 const body = try parse(context, struct { body: []const u8, revision: u32 }, request);
                 try comments.edit(db, arena, id, parts.number(3), body.body, body.revision, by);
-            } else return false;
+            } else return .unknown;
         },
         .DELETE => {
             if (parts.match("items/#")) {
@@ -350,11 +366,11 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 try issues.unrelate(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
                 try proposals.unlink(db, arena, id, parts.number(3), by);
-            } else return false;
+            } else return .unknown;
         },
         .PUT => {
             if (parts.match("items/#/state")) {
-                try setState(context, id, request);
+                return try setState(context, id, request);
             } else if (parts.match("items/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);
@@ -373,7 +389,7 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 try issues.relate(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
                 try proposals.link(db, arena, id, parts.number(3), by);
-            } else return false;
+            } else return .unknown;
         },
         .POST => {
             if (parts.match("items/#/comments")) {
@@ -383,11 +399,11 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !bool {
                 try items.ask(db, arena, id, body.note, by);
             } else if (parts.match("items/#/attachments")) {
                 try attachments.add(app, id, try request.query.get(db, arena, "name") orelse "", request.body);
-            } else return false;
+            } else return .unknown;
         },
-        else => return false,
+        else => return .unknown,
     }
-    return true;
+    return .other;
 }
 
 fn readReaction(context: Context, parts: Parts) !items.ReactionKind {
@@ -396,22 +412,25 @@ fn readReaction(context: Context, parts: Parts) !items.ReactionKind {
         context.app.db.refuse(error.InvalidRequest, "there is no reaction {s}", .{name});
 }
 
-fn setState(context: Context, id: u32, request: Request) !void {
+fn setState(context: Context, id: u32, request: Request) !Change {
     const app = context.app;
     const db = &app.db;
     const body = try parse(context, struct { state: items.State, reason: []const u8 = "" }, request);
     const item = try items.getLive(db, app.arena, id);
     switch (body.state) {
-        .closed => return items.close(db, app.arena, id, try app.commitsOfItem(id), app.by),
-        .open => return switch (item.kind) {
+        .closed => {
+            try items.close(db, app.arena, id, try app.commitsOfItem(id), app.by);
+            return if (item.kind == .proposal) .closed else .other;
+        },
+        .open => try switch (item.kind) {
             .issue => issues.open(db, app.arena, id, app.by),
             .proposal => proposals.setState(db, app.arena, id, .open, app.by),
         },
-        .blocked => if (item.kind == .issue) return issues.block(db, app.arena, id, body.reason, app.by),
-        .draft => if (item.kind == .proposal) return proposals.setState(db, app.arena, id, .draft, app.by),
-        .merged => {},
+        .blocked => if (item.kind == .issue) try issues.block(db, app.arena, id, body.reason, app.by) else return items.refuseState(db, item, body.state),
+        .draft => if (item.kind == .proposal) try proposals.setState(db, app.arena, id, .draft, app.by) else return items.refuseState(db, item, body.state),
+        .merged => return items.refuseState(db, item, body.state),
     }
-    return items.refuseState(db, item, body.state);
+    return .other;
 }
 
 fn addComment(context: Context, id: u32, request: Request) !void {
@@ -436,14 +455,14 @@ fn addComment(context: Context, id: u32, request: Request) !void {
     _ = try comments.add(&app.db, app.arena, id, new, app.by);
 }
 
-fn changeProposal(context: Context, id: u32, parts: Parts, request: Request) !bool {
+fn changeProposal(context: Context, id: u32, parts: Parts, request: Request) !Change {
     const app = context.app;
-    if (request.method != .POST) return false;
+    if (request.method != .POST) return .unknown;
     if (parts.match("proposals/#/conflicts/resolution")) {
         try conflicts.resolve(context, id, try parse(context, conflicts.Body, request));
-        return true;
+        return .other;
     }
-    if (!parts.match("proposals/#/verdicts")) return false;
+    if (!parts.match("proposals/#/verdicts")) return .unknown;
     const body = try parse(context, struct { verdict: proposals.Verdict, commit: []const u8 }, request);
     const commits = try app.commitsOf(id) orelse return app.db.refuse(error.InvalidState, "#{d} has no commits", .{id});
     try merging.checkSeen(app, "the branch", body.commit, commits.head);
@@ -452,7 +471,7 @@ fn changeProposal(context: Context, id: u32, parts: Parts, request: Request) !bo
         .head = commits.head,
         .requires_resolved = app.config.require_resolved,
     }, app.by);
-    return true;
+    return if (body.verdict == .approved) .approved else .other;
 }
 
 fn merge(context: Context, id: u32, request: Request) !merging.Result {

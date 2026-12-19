@@ -334,15 +334,25 @@ branch is checked out. The Branches page runs any command the same way.
 
 Make them run on their own:
 
-    lh trigger check test lint --required   # Proposal Check
-    lh trigger after-merge build            # After Merge
+    lh trigger add check --on proposal --command test --command lint --required
+    lh trigger add web --on proposal --command lint --path 'web/**' --path '!web/**/*.md'
+    lh trigger add build --on merged --command build --branch main
 
-- Proposal Check runs on the newest commit of a proposal when it is made, on
-  new commits while `lh serve` runs, and on `lh pr check <id>`. With
-  `--required`, a proposal is merged only when its newest commit passed.
-- After Merge runs on the merge commit after each merge.
-- Both run in the background, in worktrees under `.localhub/worktrees/`.
-  `lh show <id>` shows how they went; `lh run show <run>` shows the output.
+- A trigger runs its commands in order when its event comes and both its
+  branch patterns and its path patterns match. Events: `pushed` (a branch
+  moved), `proposal` (made, or new commits), `approved`, `merged`, `closed`.
+- `--branch` matches the branch on `pushed`, else the base branch of the
+  proposal. `--path` matches the changed files. `*` is any text but `/`, `**`
+  any text, `?` one character, `!` excludes; the last line that matches
+  decides. No patterns match all.
+- `lh serve` sees new commits: of branches for `pushed`, of proposals for
+  `proposal`. `lh pr check <id>` runs the triggers on `proposal` again.
+- With `--required`, a proposal is merged only when each required trigger
+  that matches passed on its newest commit.
+- Jobs run in the background, each in its own worktree under
+  `.localhub/worktrees/`. `lh show <id>` shows how they went; `lh run show
+  <run>` shows the output. Commands get `LH_EVENT`, `LH_TRIGGER`,
+  `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
 - They run code an agent may have written: keep production keys out of them.
 
 ## settings: change settings

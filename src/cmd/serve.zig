@@ -30,7 +30,7 @@ const policy = @import("../lib/policy.zig");
 const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
 const router = @import("../api/router.zig");
-const running = @import("../lib/running.zig");
+const triggering = @import("../lib/triggering.zig");
 const web = @import("../lib/web.zig");
 
 const Allocator = std.mem.Allocator;
@@ -48,8 +48,8 @@ pub const usage =
     \\
     \\Show the issues and proposals of every registered project in the browser,
     \\and change them there. `lh init` and `lh update` register a project. The
-    \\pages follow changes made elsewhere. While it runs, Proposal Check runs on
-    \\new commits of proposals. Stop with Ctrl-C.
+    \\pages follow changes made elsewhere. While it runs, it starts the triggers
+    \\when branches and proposals get new commits (`lh trigger`). Stop with Ctrl-C.
     \\
     \\It opens the overview of the project it is started in (or of `lh --root`),
     \\else the dashboard of all projects. If it runs already, it opens that page
@@ -127,7 +127,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
 
     var connections: Io.Group = .init;
     defer connections.cancel(io);
-    connections.concurrent(io, Server.watch, .{&server}) catch cli.warn(io, "Proposal Check will not run on new commits", .{});
+    connections.concurrent(io, Server.watch, .{&server}) catch cli.warn(io, "triggers will not run on new commits", .{});
     while (true) {
         const connection = listener.accept(io) catch |err| switch (err) {
             error.Canceled => return,
@@ -263,16 +263,16 @@ const Server = struct {
         return found.value_ptr;
     }
 
-    /// Starts Proposal Check on new commits of proposals, until it is cancelled.
+    /// Starts the triggers of branches that moved, until it is cancelled.
     fn watch(server: *Server) Io.Cancelable!void {
         while (true) {
             try server.io.sleep(.fromSeconds(watch_seconds), .awake);
-            try server.checkNewCommits();
+            try server.watchBranches();
         }
     }
 
     /// In each project that can be opened.
-    fn checkNewCommits(server: *Server) Io.Cancelable!void {
+    fn watchBranches(server: *Server) Io.Cancelable!void {
         var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
@@ -283,9 +283,9 @@ const Server = struct {
         for (config.projects) |project| {
             var app = server.openProject(arena, &at, project) catch continue;
             defer app.close();
-            running.checkNewCommits(&app) catch |err| switch (err) {
+            triggering.watchBranches(&app) catch |err| switch (err) {
                 error.Canceled => return error.Canceled,
-                else => std.log.warn("Proposal Check of new commits in {s}: {t}", .{ project.name, err }),
+                else => std.log.warn("triggers of new commits in {s}: {s}", .{ project.name, app.db.explain(err) orelse @errorName(err) }),
             };
         }
     }

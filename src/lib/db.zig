@@ -14,6 +14,7 @@ pub const visits = @import("db/visits.zig");
 pub const commands = @import("db/commands.zig");
 pub const jobs = @import("db/jobs.zig");
 pub const labels = @import("db/labels.zig");
+pub const triggers = @import("db/triggers.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = sqbyte.Value;
@@ -22,7 +23,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -53,7 +54,7 @@ pub const RuleError = error{
     FileTooLarge,
     /// A trigger has the command, or it runs.
     CommandInUse,
-    /// A required Proposal Check did not succeed at the newest commit.
+    /// A required trigger did not succeed at the newest commit.
     CheckNotPassed,
 };
 
@@ -325,4 +326,80 @@ test "a database of the first version gets the newer tables and keeps its rows" 
     const count = try db.first(testing.allocator, Count, "SELECT (SELECT count(*) FROM items), (SELECT count(*) FROM issue_relations)", .{});
     try testing.expectEqual(Count{ .items = 1, .relations = 0 }, count.?);
     try testing.expectEqual(schemas.len, try db.version());
+}
+
+/// A database of version 5, before triggers, with `setup` run on it.
+fn openVersion5(path: []const u8, setup: []const u8) !Db {
+    {
+        const old: *sqbyte.Database = try .open(testing.allocator, path, .{});
+        defer old.close();
+        for (schemas[0..5]) |schema| try old.exec(schema);
+        try old.exec("PRAGMA user_version = 5");
+        try old.exec(setup);
+    }
+    return .open(testing.allocator, path);
+}
+
+test "Proposal Check and After Merge become triggers with their jobs and runs" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    var db = try openVersion5(path,
+        \\INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('proposal', 'P', 'human', 'user', '', '');
+        \\INSERT INTO proposals (item_id, state, branch, base_branch) VALUES (1, 'open', 'feature/x', 'main');
+        \\INSERT INTO commands (name, line, created_at, updated_at) VALUES ('test', 'true', '', ''), ('lint', 'true', '', ''), ('build', 'true', '', '');
+        \\INSERT INTO proposal_check_commands (position, command_id) VALUES (0, 2), (1, 1);
+        \\UPDATE proposal_check_settings SET is_required = 1;
+        \\INSERT INTO after_merge_commands (position, command_id) VALUES (0, 3);
+        \\INSERT INTO jobs (origin, proposal_id, branch, commit_hash, worktree, state, author_kind, author, created_at)
+        \\  VALUES ('proposal_check', 1, 'feature/x', 'c1', 'w', 'failed', 'human', 'user', ''),
+        \\         ('after_merge', 1, 'main', 'm1', 'w', 'waiting', 'human', 'user', '');
+        \\INSERT INTO jobs (origin, command_id, branch, worktree, state, author_kind, author, created_at)
+        \\  VALUES ('cli', 1, 'main', 'here', 'succeeded', 'human', 'user', '');
+        \\INSERT INTO runs (job_id, position, command_id, name, line, state, started_at) VALUES (1, 0, 2, 'lint', 'true', 'failed', ''), (3, 0, 1, 'test', 'true', 'succeeded', '');
+    );
+    defer db.close();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const all = try triggers.list(&db, a);
+    try testing.expectEqual(2, all.len);
+    try testing.expectEqualStrings("proposal-check", all[0].name);
+    try testing.expectEqual(.proposal, all[0].event);
+    try testing.expect(all[0].is_required);
+    try testing.expectEqualStrings("after-merge", all[1].name);
+    try testing.expectEqual(.merged, all[1].event);
+    const checked = try triggers.listCommands(&db, a, all[0].id);
+    try testing.expectEqual(2, checked.len);
+    try testing.expectEqualStrings("lint", checked[0].name);
+    try testing.expectEqualStrings("test", checked[1].name);
+
+    const check = try jobs.get(&db, a, 1);
+    try testing.expectEqual(.trigger, check.origin);
+    try testing.expectEqual(all[0].id, check.trigger_id.?);
+    try testing.expectEqualStrings("proposal-check", check.trigger_name.?);
+    try testing.expectEqual(.proposal, check.event.?);
+    const after = try jobs.get(&db, a, 2);
+    try testing.expectEqual(.merged, after.event.?);
+    try testing.expectEqualStrings("feature/x", after.branch.?);
+    try testing.expectEqual(1, (try jobs.listCommands(&db, a, after.id)).len);
+    try testing.expectEqual(.cli, (try jobs.get(&db, a, 3)).origin);
+    try testing.expectEqual(2, (try jobs.listRunsOf(&db, a, null, 10)).len);
+    try testing.expectEqualStrings("proposal-check", (try jobs.getRunEntry(&db, a, 1)).trigger_name.?);
+
+    const next = try jobs.create(&db, .{ .origin = .cli, .command_id = 1, .worktree = "here" }, .{ .author = .{ .kind = .human, .name = "user" }, .at = test_time });
+    try testing.expectEqual(4, next);
+    try testing.expectError(error.CommandInUse, commands.delete(&db, a, 3));
+}
+
+test "Proposal Check and After Merge without commands become no triggers" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    var db = try openVersion5(path, "UPDATE proposal_check_settings SET is_required = 1");
+    defer db.close();
+    try testing.expectEqual(0, (try triggers.list(&db, testing.allocator)).len);
 }

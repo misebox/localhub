@@ -155,8 +155,7 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
     }
     if (proposal.merge_commit) |commit| try w.print("Merged: {s}\n", .{commit[0..short_hash]});
     try running.refreshStale(app);
-    try writeJob(app, w, "Proposal Check", try jobs.latestOf(&app.db, app.arena, item.id, .proposal_check), commits.head);
-    try writeJob(app, w, "After Merge", try jobs.latestOf(&app.db, app.arena, item.id, .after_merge), null);
+    for (try jobs.listLatestOf(&app.db, app.arena, item.id)) |job| try writeJob(app, w, job, commits.head);
     if (item.state.isFinished()) return;
     if (try proposals.verdictAt(&app.db, app.arena, item.id, commits.head)) |verdict| {
         try w.print("Verdict: {s}\n", .{verdictText(verdict)});
@@ -170,13 +169,15 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
     }
 }
 
-/// "Proposal Check: failed at a1b2c3d (test failed: run 12)". `head` marks a job of
-/// an older commit.
-fn writeJob(app: *App, w: *Writer, label: []const u8, found: ?jobs.Job, head: ?[]const u8) !void {
-    const job = found orelse return;
+/// "Trigger check (required): failed at a1b2c3d4e5; test failed: `lh run show 12`".
+/// A job on `proposal` or `approved` of an older commit than `head` says so.
+fn writeJob(app: *App, w: *Writer, job: jobs.Job, head: []const u8) !void {
     const commit = job.commit orelse "";
-    try w.print("{s}: {t} at {s}", .{ label, job.state, commit[0..@min(commit.len, short_hash)] });
-    if (head) |newest| if (!std.mem.eql(u8, newest, commit)) try w.writeAll(", not the newest commit");
+    const trigger = if (job.trigger_id) |id| try db_mod.triggers.getById(&app.db, app.arena, id) else null;
+    const is_required = if (trigger) |found| found.is_required else false;
+    try w.print("Trigger {s}{s}: {t} at {s}", .{ job.trigger_name orelse "", if (is_required) " (required)" else "", job.state, commit[0..@min(commit.len, short_hash)] });
+    const is_on_head = job.event == .proposal or job.event == .approved;
+    if (is_on_head and !std.mem.eql(u8, head, commit)) try w.writeAll(", not the newest commit");
     if (job.note) |note| try w.print(" ({s})", .{note});
     for (try jobs.listRuns(&app.db, app.arena, job.id)) |run| {
         if (run.state != .succeeded) try w.print("; {s} {t}: `lh run show {d}`", .{ run.name, run.state, run.id });

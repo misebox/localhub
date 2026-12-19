@@ -15,7 +15,7 @@ pub const usage =
     \\
     \\A command is one line of shell with a name, such as `bun test` named test.
     \\`lh run <name>` runs it here; the pages of `lh serve` run it on a branch,
-    \\and Proposal Check and After Merge run it in order (`lh trigger`).
+    \\and triggers run it on events, in order with others (`lh trigger`).
     \\
     \\  list                 The commands
     \\  show <name>          One command with its environment
@@ -76,24 +76,18 @@ fn list(app: *App) !void {
     if (all.len == 0) return app.print("No commands. Add one with `lh command add <name> <command>`\n", .{});
     var width: usize = 0;
     for (all) |command| width = @max(width, command.name.len);
-    const checked = try commands.listTrigger(&app.db, app.arena, .proposal_check);
-    const after = try commands.listTrigger(&app.db, app.arena, .after_merge);
     for (all) |command| {
         try app.print("{s}", .{command.name});
         for (0..width - command.name.len + 2) |_| try app.print(" ", .{});
         try app.print("{s}", .{command.line});
         var notes: std.ArrayList([]const u8) = .empty;
         if (command.is_shortcut) try notes.append(app.arena, "shortcut");
-        if (contains(checked, command.id)) try notes.append(app.arena, "Proposal Check");
-        if (contains(after, command.id)) try notes.append(app.arena, "After Merge");
+        for (try db_mod.triggers.listNamesWith(&app.db, app.arena, command.id)) |name| {
+            try notes.append(app.arena, try std.fmt.allocPrint(app.arena, "trigger {s}", .{name}));
+        }
         if (notes.items.len > 0) try app.print("  ({s})", .{try std.mem.join(app.arena, ", ", notes.items)});
         try app.print("\n", .{});
     }
-}
-
-fn contains(list_of: []const commands.Command, id: u32) bool {
-    for (list_of) |command| if (command.id == id) return true;
-    return false;
 }
 
 fn show(app: *App, command: commands.Command) !void {

@@ -9,6 +9,7 @@ const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
+const proposal_mod = @import("proposal.zig");
 const show_mod = @import("show.zig");
 const visit_mod = @import("../lib/visit.zig");
 const web = @import("../lib/web.zig");
@@ -355,6 +356,7 @@ fn close(app: *App, id: u32) !void {
     try items.close(&app.db, app.arena, id, try app.commitsOfItem(id), app.by);
     try app.commit();
     try app.print("Closed #{d}\n", .{id});
+    if ((try items.get(&app.db, app.arena, id)).kind == .proposal) proposal_mod.startTriggers(app, id, .closed, null);
 }
 
 fn reopen(app: *App, id: u32) !void {

@@ -75,83 +75,6 @@ pub fn startCommand(app: *App, command: Command, origin: jobs.Origin, branch: []
     return run_id;
 }
 
-/// Starts Proposal Check on the newest commit of a proposal and cancels the one
-/// that runs. Null if it has no commands or the proposal no branch; with `must`,
-/// that is refused.
-pub fn startCheck(app: *App, proposal_id: u32, must: bool) !?u32 {
-    try app.begin();
-    try refreshStale(app);
-    const item = try db_mod.items.getLiveOf(&app.db, app.arena, proposal_id, .proposal);
-    const proposal = try proposals.get(&app.db, app.arena, proposal_id);
-    const list = try commands.listTrigger(&app.db, app.arena, .proposal_check);
-    const branch = proposal.branch orelse "";
-    const commit = if (item.state.isFinished() or list.len == 0 or branch.len == 0) null else try branches.tip(app.arena, app.io, branch);
-    const head = commit orelse {
-        app.db.rollback();
-        app.releaseLock();
-        if (!must) return null;
-        if (item.state.isFinished()) return app.db.refuse(error.InvalidState, "#{d} is {t}", .{ proposal_id, item.state });
-        if (list.len == 0) return app.db.refuse(error.InvalidState, "Proposal Check has no commands: run `lh trigger check <name>...`", .{});
-        return app.db.refuse(error.InvalidState, "#{d} has no branch", .{proposal_id});
-    };
-    var stopped: std.ArrayList(i32) = .empty;
-    for (try jobs.listActiveOf(&app.db, app.arena, .proposal_check, proposal_id)) |old| {
-        try stopped.appendSlice(app.arena, try jobs.cancel(&app.db, app.arena, old.id, app.by.at));
-    }
-    const job_id = try jobs.create(&app.db, .{
-        .origin = .proposal_check,
-        .proposal_id = proposal_id,
-        .branch = branch,
-        .commit = head,
-        .worktree = try freeWorktree(app),
-    }, app.by);
-    try app.commit();
-    for (stopped.items) |pid| stop(pid);
-    try launch(app, job_id);
-    return job_id;
-}
-
-/// Starts Proposal Check of each draft or open proposal whose newest commit it has
-/// not run on. What `lh serve` does every few seconds.
-pub fn checkNewCommits(app: *App) !void {
-    if ((try commands.listTrigger(&app.db, app.arena, .proposal_check)).len == 0) return;
-    for (try proposals.list(&app.db, app.arena)) |proposal| {
-        if (proposal.state.isFinished()) continue;
-        const head = try branches.tip(app.arena, app.io, proposal.branch orelse continue) orelse continue;
-        if (try jobs.latestOf(&app.db, app.arena, proposal.id, .proposal_check)) |job| {
-            if (std.mem.eql(u8, job.commit orelse "", head)) continue;
-        }
-        _ = try startCheck(app, proposal.id, false);
-    }
-}
-
-/// Starts After Merge on a merge commit, or lets it wait for the one that runs; a
-/// job that waited for it already gives way. Null if it has no commands.
-pub fn startAfterMerge(app: *App, proposal_id: u32, commit: []const u8, base_branch: []const u8) !?u32 {
-    try app.begin();
-    try refreshStale(app);
-    if ((try commands.listTrigger(&app.db, app.arena, .after_merge)).len == 0) {
-        app.db.rollback();
-        app.releaseLock();
-        return null;
-    }
-    var is_busy = false;
-    for (try jobs.listActiveOf(&app.db, app.arena, .after_merge, null)) |other| switch (other.state) {
-        .waiting => _ = try jobs.cancel(&app.db, app.arena, other.id, app.by.at),
-        else => is_busy = true,
-    };
-    const job_id = try jobs.create(&app.db, .{
-        .origin = .after_merge,
-        .proposal_id = proposal_id,
-        .branch = base_branch,
-        .commit = commit,
-        .worktree = try freeWorktree(app),
-    }, app.by);
-    try app.commit();
-    if (!is_busy) try launch(app, job_id);
-    return job_id;
-}
-
 /// Runs a command in the worktree that lh was started in, as it is, writing its
 /// output to the terminal too. Returns the exit code.
 pub fn runHere(app: *App, command: Command) !u8 {
@@ -167,7 +90,7 @@ pub fn runHere(app: *App, command: Command) !u8 {
     _ = try jobs.start(&app.db, app.arena, job_id, processId());
     _ = try jobs.addRun(&app.db, app.arena, job_id, 0, command, app.by.at);
     try app.commit();
-    const state = try execute(app, job_id, .terminal);
+    const state = try execute(app, try jobs.get(&app.db, app.arena, job_id), .terminal);
     const run = (try jobs.listRuns(&app.db, app.arena, job_id))[0];
     return switch (state) {
         .succeeded => 0,
@@ -175,8 +98,8 @@ pub fn runHere(app: *App, command: Command) !u8 {
     };
 }
 
-/// What `lh run-job` does: runs a job that waits, then the After Merge that waits
-/// for it.
+/// What `lh run-job` does: runs a job that waits, then the job of the same trigger
+/// on `merged` that waits for it.
 pub fn runJob(app: *App, first_id: u32) !void {
     var next: ?u32 = first_id;
     while (next) |job_id| {
@@ -185,14 +108,15 @@ pub fn runJob(app: *App, first_id: u32) !void {
         try app.commit();
         if (!is_mine) return;
         const job = try jobs.get(&app.db, app.arena, job_id);
-        _ = try execute(app, job_id, .background);
-        if (job.origin != .after_merge) return;
-        next = if (try jobs.nextWaiting(&app.db, app.arena, .after_merge)) |waiting| waiting.id else null;
+        _ = try execute(app, job, .background);
+        if (job.event != .merged) return;
+        const trigger_id = job.trigger_id orelse return;
+        next = if (try jobs.nextWaiting(&app.db, app.arena, trigger_id)) |waiting| waiting.id else null;
     }
 }
 
 /// Starts `lh run-job <id>` in a process of its own that outlives this one.
-fn launch(app: *App, job_id: u32) !void {
+pub fn launch(app: *App, job_id: u32) !void {
     const lh = try std.process.executablePathAlloc(app.io, app.arena);
     const id = try std.fmt.allocPrint(app.arena, "{d}", .{job_id});
     var child = try std.process.spawn(app.io, .{
@@ -207,7 +131,7 @@ fn launch(app: *App, job_id: u32) !void {
 }
 
 /// A worktree of lh that no waiting or running job has.
-fn freeWorktree(app: *App) ![]const u8 {
+pub fn freeWorktree(app: *App) ![]const u8 {
     const root = try std.process.currentPathAlloc(app.io, app.arena);
     const busy = try jobs.listBusyWorktrees(&app.db, app.arena);
     var number: u32 = 1;
@@ -233,19 +157,20 @@ pub fn cancelRun(app: *App, run_id: u32) !void {
 }
 
 /// Stops the process group of a command, or the process alone if it leads none.
-fn stop(pid: i32) void {
+pub fn stop(pid: i32) void {
     if (pid <= 0) return;
     std.posix.kill(-pid, .TERM) catch std.posix.kill(pid, .TERM) catch {};
 }
 
-/// Marks jobs whose process is gone as interrupted, and starts an After Merge that
-/// waits for nothing. Outside a transaction, it takes one when there is such a job.
+/// Marks jobs whose process is gone as interrupted, and starts a job on `merged`
+/// that waits for nothing. Outside a transaction, it takes one when there is such
+/// a job.
 pub fn refreshStale(app: *App) !void {
     if (app.lock != null) return markStale(app);
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         const is_stale = switch (job.state) {
             .running => if (job.pid) |pid| !isAlive(pid) else false,
-            else => job.origin == .after_merge or neverStarted(app, job),
+            else => job.event == .merged or neverStarted(app, job),
         };
         if (is_stale) break;
     } else return;
@@ -255,25 +180,30 @@ pub fn refreshStale(app: *App) !void {
 }
 
 fn markStale(app: *App) !void {
-    var is_after_merge_running = false;
-    var waiting_after_merge: ?u32 = null;
+    // The triggers on `merged` that run a job, and the first job of each that waits.
+    var busy: std.ArrayList(?u32) = .empty;
+    var waiting: std.ArrayList(jobs.Job) = .empty;
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         if (job.state == .running) {
             const pid = job.pid orelse continue;
             if (!isAlive(pid)) {
                 try jobs.interrupt(&app.db, app.arena, job.id, app.by.at);
-            } else if (job.origin == .after_merge) is_after_merge_running = true;
-        } else if (job.origin == .after_merge) {
-            if (waiting_after_merge == null) waiting_after_merge = job.id;
+            } else if (job.event == .merged) try busy.append(app.arena, job.trigger_id);
+        } else if (job.event == .merged) {
+            for (waiting.items) |other| {
+                if (other.trigger_id == job.trigger_id) break;
+            } else try waiting.append(app.arena, job);
         } else if (neverStarted(app, job)) {
             try jobs.finish(&app.db, job.id, .interrupted, "it did not start", app.by.at);
         }
     }
-    if (!is_after_merge_running) if (waiting_after_merge) |id| try launch(app, id);
+    for (waiting.items) |job| {
+        if (std.mem.findScalar(?u32, busy.items, job.trigger_id) == null) try launch(app, job.id);
+    }
 }
 
-/// How long a job may wait for its process to take it. Only an After Merge waits
-/// for another job; the others wait only for `lh run-job` to start.
+/// How long a job may wait for its process to take it. Only a job on `merged`
+/// waits for another job; the others wait only for `lh run-job` to start.
 const start_timeout_seconds = 60;
 
 fn neverStarted(app: *App, job: jobs.Job) bool {
@@ -281,7 +211,7 @@ fn neverStarted(app: *App, job: jobs.Job) bool {
 }
 
 fn isPastStart(job: jobs.Job, now_text: []const u8) bool {
-    if (job.state != .waiting or job.origin == .after_merge) return false;
+    if (job.state != .waiting or job.event == .merged) return false;
     const created = date.parseUtc(job.created_at) orelse return false;
     const now = date.parseUtc(now_text) orelse return false;
     return now - created > start_timeout_seconds;
@@ -292,6 +222,9 @@ test isPastStart {
         .id = 1,
         .origin = .shortcut,
         .command_id = 1,
+        .trigger_id = null,
+        .trigger_name = null,
+        .event = null,
         .proposal_id = null,
         .branch = "main",
         .commit = null,
@@ -305,9 +238,10 @@ test isPastStart {
     };
     try std.testing.expect(!isPastStart(job, "2026-12-18T08:01:00Z"));
     try std.testing.expect(isPastStart(job, "2026-12-18T08:01:01Z"));
-    var after_merge = job;
-    after_merge.origin = .after_merge;
-    try std.testing.expect(!isPastStart(after_merge, "2026-12-18T09:00:00Z"));
+    var merged = job;
+    merged.origin = .trigger;
+    merged.event = .merged;
+    try std.testing.expect(!isPastStart(merged, "2026-12-18T09:00:00Z"));
     var running = job;
     running.state = .running;
     try std.testing.expect(!isPastStart(running, "2026-12-18T09:00:00Z"));
@@ -328,12 +262,12 @@ const Output = enum { background, terminal };
 
 /// Runs the commands of a job in order and stops at the first that does not
 /// succeed. Returns how the job ended.
-fn execute(app: *App, job_id: u32, output: Output) !jobs.JobState {
-    const job = try jobs.get(&app.db, app.arena, job_id);
+fn execute(app: *App, job: jobs.Job, output: Output) !jobs.JobState {
+    const job_id = job.id;
     const list: []const Command = if (job.command_id) |id|
         &.{try commands.getById(&app.db, app.arena, id)}
     else
-        try commands.listTrigger(&app.db, app.arena, if (job.origin == .after_merge) .after_merge else .proposal_check);
+        try jobs.listCommands(&app.db, app.arena, job_id);
     if (job.commit) |commit| {
         if (try prepareWorktree(app, job.worktree, commit)) |problem| return finish(app, job_id, .failed, problem);
     }
@@ -345,7 +279,7 @@ fn execute(app: *App, job_id: u32, output: Output) !jobs.JobState {
         }
         const run_id = try jobs.addRun(&app.db, app.arena, job_id, @intCast(position), command, app.by.at);
         try app.commit();
-        const result = try runCommand(app, job.worktree, command, run_id, output);
+        const result = try runCommand(app, job, command, run_id, output);
         try app.begin();
         const state = try jobs.finishRun(&app.db, app.arena, run_id, result.state, result.exit_code, nowText(app));
         try app.commit();
@@ -396,7 +330,8 @@ fn describe(arena: Allocator, what: []const u8, result: git.GitResult) ![]const 
 const Result = struct { state: jobs.RunState, exit_code: ?i32 = null };
 
 /// Runs one command with `sh -c`, its output going to its log.
-fn runCommand(app: *App, worktree: []const u8, command: Command, run_id: u32, output: Output) !Result {
+fn runCommand(app: *App, job: jobs.Job, command: Command, run_id: u32, output: Output) !Result {
+    const worktree = job.worktree;
     const arena = app.arena;
     const log_path = try logPath(arena, command.name, run_id);
     try Io.Dir.cwd().createDirPath(app.io, std.fs.path.dirname(log_path) orelse logs_dir);
@@ -409,7 +344,7 @@ fn runCommand(app: *App, worktree: []const u8, command: Command, run_id: u32, ou
         sink.say(arena, "the directory {s} {s}", .{ if (command.dir.len > 0) command.dir else ".", explain(err) });
         return .{ .state = .failed };
     };
-    var env = buildEnv(app, command) catch |err| switch (err) {
+    var env = buildEnv(app, job, command) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
             sink.say(arena, "{s}", .{app.db.refusal});
@@ -494,9 +429,9 @@ fn resolveInside(arena: Allocator, io: Io, root: []const u8, relative: []const u
     return real;
 }
 
-/// The environment of lh, then the env files, then the variables of the command.
-/// A problem is in `app.db.refusal`.
-fn buildEnv(app: *App, command: Command) !std.process.Environ.Map {
+/// The environment of lh, then the env files, then the variables of the command,
+/// then those of a job of a trigger. A problem is in `app.db.refusal`.
+fn buildEnv(app: *App, job: jobs.Job, command: Command) !std.process.Environ.Map {
     var env: std.process.Environ.Map = if (app.environ) |inherited| try inherited.clone(app.gpa) else .init(app.gpa);
     errdefer env.deinit();
     const root = try std.process.currentPathAlloc(app.io, app.arena);
@@ -511,6 +446,15 @@ fn buildEnv(app: *App, command: Command) !std.process.Environ.Map {
         while (pairs.next()) |pair| try env.put(pair.name, pair.value);
     }
     for (try commands.listEnv(&app.db, app.arena, command.id)) |variable| try env.put(variable.name, variable.value);
+    if (job.event) |event| {
+        const base_branch = if (job.proposal_id) |id| (try proposals.get(&app.db, app.arena, id)).base_branch else try app.findBaseBranch() orelse "";
+        try env.put("LH_EVENT", @tagName(event));
+        try env.put("LH_TRIGGER", job.trigger_name orelse "");
+        try env.put("LH_BRANCH", job.branch orelse "");
+        try env.put("LH_BASE_BRANCH", base_branch);
+        try env.put("LH_COMMIT", job.commit orelse "");
+        try env.put("LH_PROPOSAL", if (job.proposal_id) |id| try std.fmt.allocPrint(app.arena, "{d}", .{id}) else "");
+    }
     return env;
 }
 

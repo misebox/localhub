@@ -161,4 +161,42 @@ mv .localhub/issues "$work/other-issues"
 ok "$lh" show 1
 has "Add login"
 clean
+
+# ── a database before triggers ────────────────────────────────────────
+# Version 5, written by sqlite3 from the schema files: Proposal Check and
+# After Merge become triggers.
+if command -v sqlite3 >/dev/null; then
+    new_repo old-triggers
+    ok "$lh" init
+    git branch feature/old
+    [ ! -e .localhub/lh.db ] || mv .localhub/lh.db "$work/discarded.db"
+    for version in 1 2 3 4 5; do cat "$root/src/lib/schema/$version.sql"; done | sqlite3 .localhub/lh.db
+    sqlite3 .localhub/lh.db <<'EOF'
+PRAGMA user_version = 5;
+INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('proposal', 'Old', 'human', 'user', '', '');
+INSERT INTO proposals (item_id, state, branch, base_branch) VALUES (1, 'open', 'feature/old', 'main');
+INSERT INTO commands (name, line, created_at, updated_at) VALUES ('test', 'true', '', ''), ('lint', 'true', '', ''), ('build', 'true', '', '');
+INSERT INTO proposal_check_commands (position, command_id) VALUES (0, 1), (1, 2);
+UPDATE proposal_check_settings SET is_required = 1;
+INSERT INTO after_merge_commands (position, command_id) VALUES (0, 3);
+INSERT INTO jobs (origin, proposal_id, branch, commit_hash, worktree, state, author_kind, author, created_at, finished_at)
+  VALUES ('proposal_check', 1, 'feature/old', 'c1', 'w', 'failed', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z');
+INSERT INTO runs (job_id, position, command_id, name, line, state, exit_code, started_at, finished_at)
+  VALUES (1, 0, 1, 'test', 'true', 'failed', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z');
+EOF
+    ok "$lh" trigger list
+    has "proposal-check  on proposal: test, lint (required)"
+    has "after-merge     on merged: build"
+    ok "$lh" run list
+    has "trigger proposal-check of #1 at c1"
+    ok "$lh" show 1
+    has "Trigger proposal-check (required): failed at c1"
+    ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+    [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
+    ok sqlite3 .localhub/lh.db "PRAGMA user_version"
+    has "6"
+    clean
+else
+    echo "skipped the upgrade of a database before triggers: no sqlite3"
+fi
 cd "$p1" || exit 1

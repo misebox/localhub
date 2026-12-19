@@ -120,12 +120,8 @@ const ProposalPart = struct {
     verdict: ?proposals.Verdict,
     approve_blockers: []const []const u8,
     mergeability: MergeView,
-    /// The newest Proposal Check; null if there was none.
-    check: ?commands_api.JobView,
-    /// Whether the newest commit must pass Proposal Check to be merged.
-    is_check_required: bool,
-    /// The newest After Merge of this proposal.
-    after_merge: ?commands_api.JobView,
+    /// The newest job of each trigger.
+    jobs: []const commands_api.JobView,
 };
 
 fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !ProposalPart {
@@ -134,13 +130,11 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
     const proposal = try proposals.get(db, app.arena, item.id);
     const is_unresolved = app.config.require_resolved and (try proposals.listUnresolved(db, app.arena, item.id)).len > 0;
     try running.refreshStale(app);
-    const check = try jobs.latestOf(db, app.arena, item.id, .proposal_check);
-    const after_merge = try jobs.latestOf(db, app.arena, item.id, .after_merge);
+    const latest = try jobs.listLatestOf(db, app.arena, item.id);
+    const job_views = try app.arena.alloc(commands_api.JobView, latest.len);
+    for (latest, job_views) |job, *job_view| job_view.* = try commands_api.viewJob(app, job);
     return .{
-        .check = if (check) |job| try commands_api.viewJob(app, job) else null,
-        .is_check_required = try db_mod.commands.isCheckRequired(db, app.arena) and
-            (try db_mod.commands.listTrigger(db, app.arena, .proposal_check)).len > 0,
-        .after_merge = if (after_merge) |job| try commands_api.viewJob(app, job) else null,
+        .jobs = job_views,
         .branch = proposal.branch,
         .base_branch = proposal.base_branch,
         .head_commit = if (commits) |found| found.head else null,

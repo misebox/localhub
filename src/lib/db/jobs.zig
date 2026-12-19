@@ -4,8 +4,10 @@
 const std = @import("std");
 const commands = @import("commands.zig");
 const db_mod = @import("../db.zig");
+const triggers = @import("triggers.zig");
 
 const Allocator = std.mem.Allocator;
+const Event = triggers.Event;
 const Author = db_mod.Author;
 const By = db_mod.By;
 const Db = db_mod.Db;
@@ -17,16 +19,11 @@ pub const Origin = enum {
     shortcut,
     /// A button of the branch list.
     branch,
-    proposal_check,
-    after_merge,
-
-    pub fn isTrigger(origin: Origin) bool {
-        return origin == .proposal_check or origin == .after_merge;
-    }
+    trigger,
 };
 
 pub const JobState = enum {
-    /// Not started: an After Merge waits for the one before it.
+    /// Not started: a job on `merged` waits for the one of its trigger before it.
     waiting,
     running,
     succeeded,
@@ -52,6 +49,11 @@ pub const Job = struct {
     origin: Origin,
     /// The command of a job that runs one.
     command_id: ?u32,
+    /// The trigger of a job of one; null once it is deleted.
+    trigger_id: ?u32,
+    /// The name of the trigger and its event when it started.
+    trigger_name: ?[]const u8,
+    event: ?Event,
     proposal_id: ?u32,
     branch: ?[]const u8,
     /// What a worktree of lh checks out; null when it runs in a worktree as it is.
@@ -82,6 +84,9 @@ pub const Run = struct {
 pub const New = struct {
     origin: Origin,
     command_id: ?u32 = null,
+    trigger: ?triggers.Trigger = null,
+    /// What a job of a trigger runs, in order.
+    command_ids: []const u32 = &.{},
     proposal_id: ?u32 = null,
     branch: ?[]const u8 = null,
     commit: ?[]const u8 = null,
@@ -89,15 +94,30 @@ pub const New = struct {
     state: JobState = .waiting,
 };
 
-const job_columns = "id, origin, command_id, proposal_id, branch, commit_hash, worktree, state, note, pid, author_kind, author, created_at, finished_at";
+const job_columns = "id, origin, command_id, trigger_id, trigger_name, event, proposal_id, branch, commit_hash, worktree, state, note, pid, author_kind, author, created_at, finished_at";
 const run_columns = "id, job_id, position, command_id, name, line, state, exit_code, pid, started_at, finished_at";
 
 pub fn create(db: *Db, new: New, by: By) !u32 {
+    const trigger = new.trigger;
     try db.run(
-        \\INSERT INTO jobs (origin, command_id, proposal_id, branch, commit_hash, worktree, state, author_kind, author, created_at)
-        \\VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    , .{ new.origin, new.command_id, new.proposal_id, new.branch, new.commit, new.worktree, new.state, by.author.kind, by.author.name, by.at });
-    return db.lastId();
+        \\INSERT INTO jobs (origin, command_id, trigger_id, trigger_name, event, proposal_id, branch, commit_hash, worktree, state, author_kind, author, created_at)
+        \\VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    , .{
+        new.origin,      new.command_id, if (trigger) |t| t.id else null, if (trigger) |t| t.name else null, if (trigger) |t| t.event else null,
+        new.proposal_id, new.branch,     new.commit,                      new.worktree,                      new.state,
+        by.author.kind,  by.author.name, by.at,
+    });
+    const id = try db.lastId();
+    for (new.command_ids, 0..) |command_id, position| {
+        try db.run("INSERT INTO job_commands (job_id, position, command_id) VALUES (?, ?, ?)", .{ id, position, command_id });
+    }
+    return id;
+}
+
+/// What a job of a trigger runs, in order; the commands deleted since are left out.
+pub fn listCommands(db: *Db, arena: Allocator, id: u32) ![]commands.Command {
+    return db.all(arena, commands.Command, "SELECT c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at " ++
+        "FROM job_commands j JOIN commands c ON c.id = j.command_id WHERE j.job_id = ? ORDER BY j.position", .{id});
 }
 
 pub fn get(db: *Db, arena: Allocator, id: u32) !Job {
@@ -188,30 +208,38 @@ pub fn listBusyWorktrees(db: *Db, arena: Allocator) ![]const []const u8 {
 }
 
 /// The newest job of a trigger for a proposal.
-pub fn latestOf(db: *Db, arena: Allocator, proposal_id: u32, origin: Origin) !?Job {
-    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE proposal_id = ? AND origin = ? ORDER BY id DESC LIMIT 1", .{ proposal_id, origin });
+pub fn latestOf(db: *Db, arena: Allocator, trigger_id: u32, proposal_id: u32) !?Job {
+    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ? AND proposal_id = ? ORDER BY id DESC LIMIT 1", .{ trigger_id, proposal_id });
 }
 
-/// The newest job of a trigger for any proposal.
-pub fn latest(db: *Db, arena: Allocator, origin: Origin) !?Job {
-    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE origin = ? ORDER BY id DESC LIMIT 1", .{origin});
+/// The newest job of each trigger for a proposal, also of triggers deleted since.
+pub fn listLatestOf(db: *Db, arena: Allocator, proposal_id: u32) ![]Job {
+    return db.all(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE id IN (SELECT max(id) FROM jobs WHERE proposal_id = ?1 AND origin = 'trigger' " ++
+        "GROUP BY coalesce(CAST(trigger_id AS TEXT), 'name:' || trigger_name)) ORDER BY id", .{proposal_id});
 }
 
-/// Waiting and running jobs of a trigger for a proposal, or for any if null.
-pub fn listActiveOf(db: *Db, arena: Allocator, origin: Origin, proposal_id: ?u32) ![]Job {
-    return db.all(arena, Job, "SELECT " ++ job_columns ++
-        " FROM jobs WHERE origin = ? AND (?2 IS NULL OR proposal_id = ?2) AND state IN ('waiting', 'running') ORDER BY id", .{ origin, proposal_id });
+/// The newest job of a trigger on `pushed` or `merged` on the base branch.
+pub fn latestOnBase(db: *Db, arena: Allocator, trigger_id: u32, base_branch: []const u8) !?Job {
+    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs j WHERE trigger_id = ?1 AND ((event = 'pushed' AND branch = ?2) OR " ++
+        "(event = 'merged' AND EXISTS (SELECT 1 FROM proposals p WHERE p.item_id = j.proposal_id AND p.base_branch = ?2))) ORDER BY id DESC LIMIT 1", .{ trigger_id, base_branch });
 }
 
-/// The oldest After Merge that waits, to run after the one that ends.
-pub fn nextWaiting(db: *Db, arena: Allocator, origin: Origin) !?Job {
-    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE origin = ? AND state = 'waiting' ORDER BY id LIMIT 1", .{origin});
+/// Waiting and running jobs of a trigger, for a proposal or a branch if not null.
+pub fn listActiveOf(db: *Db, arena: Allocator, trigger_id: u32, proposal_id: ?u32, branch: ?[]const u8) ![]Job {
+    return db.all(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ?1 AND (?2 IS NULL OR proposal_id = ?2) " ++
+        "AND (?3 IS NULL OR branch = ?3) AND state IN ('waiting', 'running') ORDER BY id", .{ trigger_id, proposal_id, branch });
+}
+
+/// The oldest job of a trigger that waits, to run after the one that ends.
+pub fn nextWaiting(db: *Db, arena: Allocator, trigger_id: u32) !?Job {
+    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ? AND state = 'waiting' ORDER BY id LIMIT 1", .{trigger_id});
 }
 
 /// A run with what its job tells about where it ran.
 pub const RunEntry = struct {
     run: Run,
     origin: Origin,
+    trigger_name: ?[]const u8,
     branch: ?[]const u8,
     commit: ?[]const u8,
     proposal_id: ?u32,
@@ -220,27 +248,13 @@ pub const RunEntry = struct {
 
 /// The runs of a command, or of all if null, newest first.
 pub fn listRunsOf(db: *Db, arena: Allocator, command_id: ?u32, limit: u32) ![]RunEntry {
-    return db.all(arena, RunEntry, "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, r.state, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
-        "j.origin, j.branch, j.commit_hash, j.proposal_id, j.author_kind, j.author FROM runs r JOIN jobs j ON j.id = r.job_id " ++
-        "WHERE ?1 IS NULL OR r.command_id = ?1 ORDER BY r.id DESC LIMIT ?2", .{ command_id, limit });
+    return db.all(arena, RunEntry, select_entries ++ "WHERE ?1 IS NULL OR r.command_id = ?1 ORDER BY r.id DESC LIMIT ?2", .{ command_id, limit });
 }
 
 pub fn getRunEntry(db: *Db, arena: Allocator, id: u32) !RunEntry {
-    const found = try db.first(arena, RunEntry, "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, r.state, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
-        "j.origin, j.branch, j.commit_hash, j.proposal_id, j.author_kind, j.author FROM runs r JOIN jobs j ON j.id = r.job_id WHERE r.id = ?", .{id});
+    const found = try db.first(arena, RunEntry, select_entries ++ "WHERE r.id = ?", .{id});
     return found orelse db.refuse(error.NotFound, "there is no run {d}", .{id});
 }
 
-/// Refuses to merge unless Proposal Check succeeded at `head`, when it is required
-/// and has commands.
-pub fn checkPassed(db: *Db, arena: Allocator, proposal_id: u32, head: []const u8) !void {
-    if (!try commands.isCheckRequired(db, arena)) return;
-    if ((try commands.listTrigger(db, arena, .proposal_check)).len == 0) return;
-    const why: []const u8 = if (try latestOf(db, arena, proposal_id, .proposal_check)) |job| blk: {
-        const is_at_head = if (job.commit) |commit| std.mem.eql(u8, commit, head) else false;
-        if (!is_at_head) break :blk "not run at the newest commit";
-        if (job.state == .succeeded) return;
-        break :blk @tagName(job.state);
-    } else "not run";
-    return db.refuse(error.CheckNotPassed, "#{d}: Proposal Check is required and is {s}", .{ proposal_id, why });
-}
+const select_entries = "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, r.state, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
+    "j.origin, j.trigger_name, j.branch, j.commit_hash, j.proposal_id, j.author_kind, j.author FROM runs r JOIN jobs j ON j.id = r.job_id ";

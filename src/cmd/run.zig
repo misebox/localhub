@@ -96,14 +96,16 @@ fn list(app: *App, args: *Args) !void {
     }
 }
 
-/// "on main at a1b2c3d4e5", "Proposal Check of #3", ...
+/// "on main at a1b2c3d4e5", "trigger check of #3 at a1b2c3d4e5", ...
 pub fn describeWhere(app: *App, entry: jobs.RunEntry) ![]const u8 {
     const commit = if (entry.commit) |hash| hash[0..@min(hash.len, 10)] else "";
     return switch (entry.origin) {
         .cli => std.fmt.allocPrint(app.arena, "here on {s}", .{entry.branch orelse "a detached HEAD"}),
         .shortcut, .branch => std.fmt.allocPrint(app.arena, "on {s} at {s}", .{ entry.branch orelse "", commit }),
-        .proposal_check => std.fmt.allocPrint(app.arena, "Proposal Check of #{d} at {s}", .{ entry.proposal_id orelse 0, commit }),
-        .after_merge => std.fmt.allocPrint(app.arena, "After Merge of #{d} at {s}", .{ entry.proposal_id orelse 0, commit }),
+        .trigger => if (entry.proposal_id) |id|
+            std.fmt.allocPrint(app.arena, "trigger {s} of #{d} at {s}", .{ entry.trigger_name orelse "", id, commit })
+        else
+            std.fmt.allocPrint(app.arena, "trigger {s} on {s} at {s}", .{ entry.trigger_name orelse "", entry.branch orelse "", commit }),
     };
 }
 

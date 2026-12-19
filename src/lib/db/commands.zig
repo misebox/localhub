@@ -1,8 +1,8 @@
-//! Commands: a name for one line of shell, with its directory and environment, and
-//! the lists of commands that Proposal Check and After Merge run.
+//! Commands: a name for one line of shell, with its directory and environment.
 
 const std = @import("std");
 const db_mod = @import("../db.zig");
+const triggers = @import("triggers.zig");
 
 const Allocator = std.mem.Allocator;
 const By = db_mod.By;
@@ -36,26 +36,6 @@ pub const Fields = struct {
     is_shortcut: ?bool = null,
 };
 
-pub const Trigger = enum {
-    proposal_check,
-    after_merge,
-
-    fn table(trigger: Trigger) []const u8 {
-        return switch (trigger) {
-            .proposal_check => "proposal_check_commands",
-            .after_merge => "after_merge_commands",
-        };
-    }
-
-    /// As in messages: "Proposal Check".
-    pub fn label(trigger: Trigger) []const u8 {
-        return switch (trigger) {
-            .proposal_check => "Proposal Check",
-            .after_merge => "After Merge",
-        };
-    }
-};
-
 const columns = "id, name, line, dir, is_shortcut, created_at, updated_at";
 
 pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
@@ -86,14 +66,12 @@ pub fn edit(db: *Db, arena: Allocator, id: u32, fields: Fields, by: By) !Command
     return old;
 }
 
-/// Refuses while Proposal Check or After Merge has it, or while it runs. Its runs go
-/// with it, but not those of the triggers, which keep its name.
+/// Refuses while a trigger has it, or while it runs. Its runs go with it, but not
+/// those of the triggers, which keep its name.
 pub fn delete(db: *Db, arena: Allocator, id: u32) !void {
     const command = try getById(db, arena, id);
-    for (std.enums.values(Trigger)) |trigger| {
-        if (try isInTrigger(db, arena, trigger, id)) {
-            return db.refuse(error.CommandInUse, "{s} runs {s}: take it out of {s} first", .{ trigger.label(), command.name, trigger.label() });
-        }
+    for (try triggers.listNamesWith(db, arena, id)) |name| {
+        return db.refuse(error.CommandInUse, "the trigger {s} runs {s}: take it out of {s} first", .{ name, command.name, name });
     }
     if (try isRunning(db, arena, id)) return db.refuse(error.CommandInUse, "{s} is running: wait or cancel it first", .{command.name});
     try db.run("DELETE FROM commands WHERE id = ?", .{id});
@@ -171,14 +149,20 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
 
 /// Why `name` cannot name a command, or null.
 pub fn problemOfName(name: []const u8) ?[]const u8 {
-    if (name.len == 0) return "a command needs a name";
+    if (problemOfBareName(name)) |problem| return problem;
+    for (reserved_names) |word| {
+        if (std.ascii.eqlIgnoreCase(name, word)) return "list, show and cancel are words of `lh run`";
+    }
+    return null;
+}
+
+/// Why `name` cannot name a command or a trigger, words of `lh run` aside.
+pub fn problemOfBareName(name: []const u8) ?[]const u8 {
+    if (name.len == 0) return "a name is empty";
     if (name.len > max_name) return "a name has 64 characters at most";
     if (!std.ascii.isAlphanumeric(name[0])) return "a name starts with a letter or a digit";
     for (name) |c| {
         if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '.' and c != '-') return "a name has only letters, digits, _, . and -";
-    }
-    for (reserved_names) |word| {
-        if (std.ascii.eqlIgnoreCase(name, word)) return "list, show and cancel are words of `lh run`";
     }
     return null;
 }
@@ -201,55 +185,14 @@ pub fn isEnvName(name: []const u8) bool {
     return true;
 }
 
-// ---- Triggers ----
-
-/// The commands of a trigger, in the order they run.
-pub fn listTrigger(db: *Db, arena: Allocator, trigger: Trigger) ![]Command {
-    return switch (trigger) {
-        inline else => |known| db.all(arena, Command, "SELECT c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at FROM " ++
-            comptime known.table() ++ " t JOIN commands c ON c.id = t.command_id ORDER BY t.position", .{}),
-    };
-}
-
-/// Replaces the commands of a trigger.
-pub fn setTrigger(db: *Db, arena: Allocator, trigger: Trigger, ids: []const u32) !void {
-    for (ids, 0..) |id, i| {
-        _ = try getById(db, arena, id);
-        if (std.mem.findScalar(u32, ids[0..i], id) != null) {
-            return db.refuse(error.InvalidRequest, "{s} has a command twice", .{trigger.label()});
-        }
-    }
-    switch (trigger) {
-        inline else => |known| {
-            const table = comptime known.table();
-            try db.run("DELETE FROM " ++ table, .{});
-            for (ids, 0..) |id, position| try db.run("INSERT INTO " ++ table ++ " (position, command_id) VALUES (?, ?)", .{ position, id });
-        },
-    }
-}
-
-fn isInTrigger(db: *Db, arena: Allocator, trigger: Trigger, id: u32) !bool {
-    const Row = struct { one: u32 };
-    return switch (trigger) {
-        inline else => |known| try db.first(arena, Row, "SELECT 1 FROM " ++ comptime known.table() ++ " WHERE command_id = ?", .{id}) != null,
-    };
-}
-
-pub fn isCheckRequired(db: *Db, arena: Allocator) !bool {
-    const Row = struct { is_required: bool };
-    const row = try db.first(arena, Row, "SELECT is_required FROM proposal_check_settings WHERE id = 1", .{});
-    return if (row) |found| found.is_required else false;
-}
-
-pub fn setCheckRequired(db: *Db, is_required: bool) !void {
-    try db.run("UPDATE proposal_check_settings SET is_required = ? WHERE id = 1", .{is_required});
-}
-
+/// Whether a job that waits or runs has it.
 fn isRunning(db: *Db, arena: Allocator, id: u32) !bool {
     const Row = struct { one: u32 };
     return try db.first(arena, Row,
         \\SELECT 1 FROM jobs WHERE command_id = ?1 AND state IN ('waiting', 'running')
         \\UNION ALL SELECT 1 FROM runs WHERE command_id = ?1 AND state = 'running'
+        \\UNION ALL SELECT 1 FROM job_commands c JOIN jobs j ON j.id = c.job_id
+        \\  WHERE c.command_id = ?1 AND j.state IN ('waiting', 'running')
     , .{id}) != null;
 }
 

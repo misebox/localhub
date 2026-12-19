@@ -10,8 +10,8 @@ const lists = @import("../api/lists.zig");
 const merging = @import("../lib/merging.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
-const running = @import("../lib/running.zig");
 const show_mod = @import("show.zig");
+const triggering = @import("../lib/triggering.zig");
 const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
@@ -19,6 +19,7 @@ const Writer = std.Io.Writer;
 const issues = db_mod.issues;
 const items = db_mod.items;
 const proposals = db_mod.proposals;
+const triggers = db_mod.triggers;
 
 pub const usage =
     \\Usage: lh proposal <subcommand> [args]   (short: lh pr)
@@ -48,9 +49,10 @@ pub const usage =
     \\                       branch's history. --keep-open: leave the issues open
     \\  link <id> <issue>... Connect issues to the proposal
     \\  unlink <id> <issue>...
-    \\  check <id>           Run Proposal Check on the newest commit, in the
-    \\                       background. It also runs when a proposal is made, and
-    \\                       on new commits while `lh serve` runs
+    \\  check <id>           Run the triggers on proposal that match it again, on the
+    \\                       newest commit, in the background. They also run when a
+    \\                       proposal is made, and on new commits while `lh serve`
+    \\                       runs (`lh trigger`)
     \\
     \\show, edit, comment, resolve, close and delete work on issues and proposals
     \\alike: lh show 13, lh comment 13 "..." --at src/a.zig:12, ...
@@ -107,18 +109,21 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
 }
 
 fn check(app: *App, id: u32) !void {
-    _ = try running.startCheck(app, id, true);
+    const names = try triggering.startOfProposal(app, id, .proposal, null, true);
     const commits = try app.commitsOf(id) orelse app.fail("#{d} has no branch", .{id});
-    try app.print("Proposal Check of #{d} started at {s}; `lh show {d}` shows how it ends\n", .{ id, commits.head[0..10], id });
+    try app.print("Started {s} on #{d} at {s}; `lh show {d}` shows how they end\n", .{ try std.mem.join(app.arena, ", ", names), id, commits.head[0..10], id });
 }
 
-/// Starts Proposal Check of a new proposal, if it has commands.
-fn startCheck(app: *App, id: u32) void {
-    _ = running.startCheck(app, id, false) catch |err| {
-        cli.warn(app.io, "Proposal Check did not start: {s}", .{app.db.explain(err) orelse @errorName(err)});
+/// Starts the triggers on `event` that match a proposal. A failure only warns, as
+/// the change they follow is done.
+pub fn startTriggers(app: *App, id: u32, event: triggers.Event, commit: ?[]const u8) void {
+    const names = triggering.startOfProposal(app, id, event, commit, false) catch |err| {
+        cli.warn(app.io, "the triggers on {t} did not start: {s}", .{ event, app.db.explain(err) orelse @errorName(err) });
         return;
-    } orelse return;
-    cli.print(app.io, "Proposal Check started\n", .{}) catch {};
+    };
+    if (names.len == 0) return;
+    const joined = std.mem.join(app.arena, ", ", names) catch return;
+    cli.print(app.io, "Started {s}; `lh show {d}` shows how they end\n", .{ joined, id }) catch {};
 }
 
 fn nextId(args: *Args) ?u32 {
@@ -189,7 +194,7 @@ fn create(app: *App, args: *Args) !void {
         try app.print("{s} into {s}\n", .{ name, base });
         try app.warnUncommitted(name);
     }
-    startCheck(app, id);
+    startTriggers(app, id, .proposal, null);
 }
 
 fn readText(app: *App, path: []const u8) ![]const u8 {
@@ -298,6 +303,7 @@ fn judge(app: *App, id: u32, verdict: proposals.Verdict) !void {
     if (verdict == .approved and unresolved.len > 0) cli.warn(app.io, "{d} comments are unresolved", .{unresolved.len});
     const proposal = try proposals.get(&app.db, app.arena, id);
     if (proposal.branch) |branch| try app.warnUncommitted(branch);
+    if (verdict == .approved) startTriggers(app, id, .approved, null);
 }
 
 fn link(app: *App, args: *Args, is_linked: bool) !void {
@@ -360,7 +366,5 @@ fn merge(app: *App, args: *Args) !void {
     if (result.kept_branch_reason) |reason| {
         cli.warn(app.io, "kept {s}: {s}", .{ result.branch, reason });
     } else if (deletes_branch) try app.print("Deleted the branch {s}\n", .{result.branch});
-    if (running.startAfterMerge(app, id, result.commit, result.base_branch)) |job| {
-        if (job != null) try app.print("After Merge started; `lh show {d}` shows how it ends\n", .{id});
-    } else |err| cli.warn(app.io, "After Merge did not start: {s}", .{app.db.explain(err) orelse @errorName(err)});
+    startTriggers(app, id, .merged, result.commit);
 }

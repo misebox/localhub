@@ -5,11 +5,12 @@ const App = @import("../lib/app.zig").App;
 const db_mod = @import("../lib/db.zig");
 const json = @import("../lib/json.zig");
 const running = @import("../lib/running.zig");
+const triggering = @import("../lib/triggering.zig");
 
-const Allocator = std.mem.Allocator;
 const Author = db_mod.Author;
 const commands = db_mod.commands;
 const jobs = db_mod.jobs;
+const triggers = db_mod.triggers;
 
 /// Runs a command page lists.
 const listed_runs = 50;
@@ -22,8 +23,8 @@ const CommandView = struct {
     env_files: []const []const u8,
     env: []const commands.EnvVar,
     is_shortcut: bool,
-    /// The triggers that run it.
-    triggers: []const commands.Trigger,
+    /// The names of the triggers that run it.
+    triggers: []const []const u8,
     last_run: ?RunView,
 };
 
@@ -36,6 +37,8 @@ pub const RunView = struct {
     state: jobs.RunState,
     exit_code: ?i32,
     origin: jobs.Origin,
+    /// The name of the trigger when it ran, if it is of one.
+    trigger: ?[]const u8,
     branch: ?[]const u8,
     commit: ?[]const u8,
     proposal: ?u32,
@@ -47,8 +50,14 @@ pub const RunView = struct {
 /// A job of a trigger, as a proposal and the overview show it.
 pub const JobView = struct {
     id: u32,
+    /// The name of the trigger when it ran.
+    trigger: []const u8,
+    event: ?triggers.Event,
+    /// Whether the trigger is required now; false once it is deleted.
+    is_required: bool,
     state: jobs.JobState,
     proposal: ?u32,
+    branch: ?[]const u8,
     commit: ?[]const u8,
     /// Why it stopped before its commands.
     note: ?[]const u8,
@@ -75,12 +84,6 @@ pub fn view(app: *App, name: []const u8) ![]const u8 {
 }
 
 fn viewCommand(app: *App, command: commands.Command) !CommandView {
-    var triggers: std.ArrayList(commands.Trigger) = .empty;
-    for (std.enums.values(commands.Trigger)) |trigger| {
-        for (try commands.listTrigger(&app.db, app.arena, trigger)) |other| {
-            if (other.id == command.id) try triggers.append(app.arena, trigger);
-        }
-    }
     const last = try jobs.listRunsOf(&app.db, app.arena, command.id, 1);
     return .{
         .id = command.id,
@@ -90,7 +93,7 @@ fn viewCommand(app: *App, command: commands.Command) !CommandView {
         .env_files = try commands.listEnvFiles(&app.db, app.arena, command.id),
         .env = try commands.listEnv(&app.db, app.arena, command.id),
         .is_shortcut = command.is_shortcut,
-        .triggers = triggers.items,
+        .triggers = try triggers.listNamesWith(&app.db, app.arena, command.id),
         .last_run = if (last.len > 0) try viewRun(app, last[0]) else null,
     };
 }
@@ -105,6 +108,7 @@ fn viewRun(app: *App, entry: jobs.RunEntry) !RunView {
         .state = entry.run.state,
         .exit_code = entry.run.exit_code,
         .origin = entry.origin,
+        .trigger = entry.trigger_name,
         .branch = entry.branch,
         .commit = entry.commit,
         .proposal = entry.proposal_id,
@@ -118,10 +122,15 @@ pub fn viewJob(app: *App, job: jobs.Job) !JobView {
     const runs = try jobs.listRuns(&app.db, app.arena, job.id);
     const views = try app.arena.alloc(std.meta.Elem(@FieldType(JobView, "runs")), runs.len);
     for (runs, views) |run, *run_view| run_view.* = .{ .id = run.id, .name = run.name, .state = run.state, .exit_code = run.exit_code };
+    const trigger = if (job.trigger_id) |id| try triggers.getById(&app.db, app.arena, id) else null;
     return .{
         .id = job.id,
+        .trigger = job.trigger_name orelse "",
+        .event = job.event,
+        .is_required = if (trigger) |found| found.is_required else false,
         .state = job.state,
         .proposal = job.proposal_id,
+        .branch = job.branch,
         .commit = job.commit,
         .note = job.note,
         .runs = views,
@@ -188,41 +197,79 @@ pub fn cancel(app: *App, id: u32) ![]const u8 {
     return viewRunWithLog(app, id);
 }
 
+const TriggerView = struct {
+    id: u32,
+    name: []const u8,
+    event: triggers.Event,
+    branches: []const []const u8,
+    paths: []const []const u8,
+    commands: []const []const u8,
+    is_required: bool,
+};
+
 pub fn viewTriggers(app: *App) ![]const u8 {
     try running.refreshStale(app);
-    const latest = try jobs.latest(&app.db, app.arena, .after_merge);
-    return json.text(app.arena, .{
-        .proposal_check = .{
-            .commands = try namesOf(app, .proposal_check),
-            .is_required = try commands.isCheckRequired(&app.db, app.arena),
-        },
-        .after_merge = .{
-            .commands = try namesOf(app, .after_merge),
-            .latest = if (latest) |job| try viewJob(app, job) else null,
-        },
-    });
+    const all = try triggers.list(&app.db, app.arena);
+    const views = try app.arena.alloc(TriggerView, all.len);
+    var base_jobs: std.ArrayList(JobView) = .empty;
+    const base = try app.findBaseBranch();
+    for (all, views) |trigger, *trigger_view| {
+        const list_of = try triggers.listCommands(&app.db, app.arena, trigger.id);
+        const names = try app.arena.alloc([]const u8, list_of.len);
+        for (list_of, names) |command, *name| name.* = command.name;
+        trigger_view.* = .{
+            .id = trigger.id,
+            .name = trigger.name,
+            .event = trigger.event,
+            .branches = try triggers.listPatterns(&app.db, app.arena, trigger.id, .branch),
+            .paths = try triggers.listPatterns(&app.db, app.arena, trigger.id, .path),
+            .commands = names,
+            .is_required = trigger.is_required,
+        };
+        if (trigger.event != .pushed and trigger.event != .merged) continue;
+        const name = base orelse continue;
+        if (try jobs.latestOnBase(&app.db, app.arena, trigger.id, name)) |job| try base_jobs.append(app.arena, try viewJob(app, job));
+    }
+    return json.text(app.arena, .{ .triggers = views, .base_jobs = base_jobs.items, .max_count = triggers.max_count });
 }
 
-fn namesOf(app: *App, trigger: commands.Trigger) ![]const []const u8 {
-    const list_of = try commands.listTrigger(&app.db, app.arena, trigger);
-    const names = try app.arena.alloc([]const u8, list_of.len);
-    for (list_of, names) |command, *name| name.* = command.name;
-    return names;
+pub const TriggerBody = struct {
+    name: ?[]const u8 = null,
+    event: ?triggers.Event = null,
+    branches: ?[]const []const u8 = null,
+    paths: ?[]const []const u8 = null,
+    commands: ?[]const []const u8 = null,
+    isRequired: ?bool = null,
+};
+
+fn triggerFieldsOf(app: *App, body: TriggerBody) !triggers.Fields {
+    const ids = if (body.commands) |names| blk: {
+        const found = try app.arena.alloc(u32, names.len);
+        for (names, found) |name, *id| id.* = (try commands.get(&app.db, app.arena, name)).id;
+        break :blk found;
+    } else null;
+    return .{
+        .name = body.name,
+        .event = body.event,
+        .branches = body.branches,
+        .paths = body.paths,
+        .command_ids = ids,
+        .is_required = body.isRequired,
+    };
 }
 
-pub const TriggerBody = struct { commands: ?[]const []const u8 = null, isRequired: ?bool = null };
+pub fn createTrigger(app: *App, body: TriggerBody) ![]const u8 {
+    _ = try triggering.save(app, null, try triggerFieldsOf(app, body));
+    return viewTriggers(app);
+}
 
-pub fn changeTrigger(app: *App, trigger: commands.Trigger, body: TriggerBody) ![]const u8 {
-    try app.begin();
-    if (body.commands) |names| {
-        const ids = try app.arena.alloc(u32, names.len);
-        for (names, ids) |name, *id| id.* = (try commands.get(&app.db, app.arena, name)).id;
-        try commands.setTrigger(&app.db, app.arena, trigger, ids);
-    }
-    if (body.isRequired) |value| {
-        if (trigger != .proposal_check) return app.db.refuse(error.InvalidRequest, "only Proposal Check can be required", .{});
-        try commands.setCheckRequired(&app.db, value);
-    }
-    try app.commit();
+pub fn changeTrigger(app: *App, name: []const u8, body: TriggerBody) ![]const u8 {
+    const trigger = try triggers.get(&app.db, app.arena, name);
+    _ = try triggering.save(app, trigger, try triggerFieldsOf(app, body));
+    return viewTriggers(app);
+}
+
+pub fn deleteTrigger(app: *App, name: []const u8) ![]const u8 {
+    try triggering.remove(app, try triggers.get(&app.db, app.arena, name));
     return viewTriggers(app);
 }
