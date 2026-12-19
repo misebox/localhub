@@ -15,8 +15,8 @@
 | 判定 | proposal への `approve` または `request-changes` |
 | コマンド | 名前を付けて登録した 1 行のシェルコマンド |
 | ラン | コマンドの 1 回の実行 |
-| Proposal Check | proposal に commit が増えるたびに実行するコマンドの並び |
-| After Merge | マージのあとに実行するコマンドの並び |
+| トリガー | 契機とブランチと変更範囲に当たったときに実行する、順番付きのコマンドの並び |
+| ジョブ | トリガーの 1 回の実行 |
 
 ## 番号
 
@@ -482,7 +482,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - 1 プロジェクトに 16 個まで。
 - 環境変数は、lh を起動した環境、env ファイル、個別の環境変数の順に重ね、後のものを優先する。
 - 実行パスと env ファイルは、`..` やシンボリックリンクで、それぞれのルートの外に出るものを、登録時と実行時に断る。コマンドの中身は制限しない。
-- Proposal Check か After Merge に入っているコマンドと、実行中のコマンドは削除できない。削除すると、そのランとログも消える。
+- トリガーに入っているコマンドと、実行中のコマンドは削除できない。削除すると、そのランとログも消える。
 
 ### 実行する場所
 
@@ -491,8 +491,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `lh run <name>` | 今いる worktree | 未 commit の変更を含む |
 | `/` のショートカット | 専用の worktree | ベースブランチの最新 commit |
 | `/branches` の実行ボタン、ブランチのページのショートカット | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
-| Proposal Check | 専用の worktree | proposal の最新 commit |
-| After Merge | 専用の worktree | マージでできた commit |
+| トリガー | 専用の worktree。ジョブごとに 1 つ | 契機ごとに決まる commit（「トリガー」） |
 
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
@@ -504,22 +503,60 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<ラン番号>.log` に置く。1 コマンドにつき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 時間の制限はない。中止はプロセスグループごと止める。
 
-### Proposal Check
+### トリガー
 
-- 設定: 順番付きのコマンドと、必須かどうか。
-- proposal を作ったとき、ブランチに新しい commit が増えたとき、`lh pr check <id>` と画面のボタンで実行する。commit が増えたことは、動いている `lh serve` が見つける。draft も対象。
-- 実行中に commit が増えたら、そのランを中止して最新の commit で実行し直す。
-- 順に実行し、失敗したところで止める。
-- 結果は commit ごとに記録し、proposal の画面と `lh show` に出す。コマンドを削除しても、名前と成否は残る。
-- 必須なら、最新の commit で成功していない proposal はマージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
-- AI が書いたコードが自動で動くので、本番用の値を持つコマンドは入れない。画面でそう案内する。
+| 項目 | 内容 |
+|---|---|
+| 名前 | `[A-Za-z0-9][A-Za-z0-9_.-]*`、64 文字まで。大文字と小文字を区別せずに一意。変えられる |
+| 契機 | `pushed`、`proposal`、`approved`、`merged`、`closed` のどれか 1 つ |
+| ブランチ | パターンを 1 行に 1 つ。空ならすべて |
+| 変更範囲 | パターンを 1 行に 1 つ。空ならすべて |
+| コマンド | 順番付きのコマンドの並び。1 つ以上 |
+| 必須 | 契機が `proposal` のときだけ。オンなら、成功するまでマージできない |
 
-### After Merge
+- `.localhub/lh.db` に保存する。1 プロジェクトに 16 個まで。
+- 契機とブランチと変更範囲のすべてに当たったときに実行する。
 
-- 設定: 順番付きのコマンド。
-- `lh pr merge` と画面のマージのあとに、バックグラウンドで実行する。順に実行し、失敗したところで止める。
-- 失敗してもマージは戻さない。proposal と `/` に失敗を出す。
-- 実行中に次のマージがあれば、終わるのを待ち、最新のマージの commit だけを実行する。自動では中止しない。
+| 契機 | いつ | ブランチの判定 | 実行する commit | 変更ファイル |
+|---|---|---|---|---|
+| `pushed` | ブランチの先頭が新しい commit に変わったとき。ローカルの commit、マージも含む | そのブランチ | ブランチの先頭 | 前の先頭から今の先頭まで。新しいブランチなら、ベースブランチとの分岐点から |
+| `proposal` | proposal を作ったとき、ブランチに commit が増えたとき。draft も含む | マージ先 | proposal の最新 commit | proposal の変更全体（分岐点から最新 commit まで） |
+| `approved` | 最新の commit が approve されたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
+| `merged` | `lh pr merge` と画面のマージのあと | マージ先 | マージでできた commit | proposal の変更全体 |
+| `closed` | マージせずに閉じたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
+
+- ブランチの先頭と proposal の commit が変わったことは、動いている `lh serve` が見つける。止まっている間に変わった分は、次に起動したときに 1 回だけ実行する。
+- マージでベースブランチの先頭も進むので、`merged` と、ベースブランチに当たる `pushed` の両方が動く。
+
+#### パターン
+
+GitHub Actions の `paths` と同じ書き方。ブランチと変更範囲で共通。
+
+- `*` は `/` 以外の 0 文字以上、`**` は `/` を含む 0 文字以上、`?` は `/` 以外の 1 文字。
+- 先頭に `!` を付けると除外。名前ごとに、当たった行のうち一番下の行で、対象か除外かが決まる。どの行にも当たらなければ対象外。
+- 変更範囲は、変更ファイルのどれか 1 つでも対象なら当たり。ブランチは、その名前が対象なら当たり。
+- 除外の行だけのものは保存を断る。
+- 変更範囲の入力欄の下に、次の説明を出す。「`*` はそのフォルダ直下、`**` は配下すべて。先頭に `!` で除外。下の行ほど優先。」と、例 `src/**` / `!src/**/*.test.ts`（2 行）。
+
+#### 実行
+
+- 当たったトリガーは同時に実行する。ジョブごとに専用の worktree を使う。
+- 1 つのジョブの中では、コマンドを順に実行し、失敗したところで止める。
+- 実行中に同じトリガーの次の契機が来たとき:
+  - `pushed` は同じブランチの、`proposal` は同じ proposal の、実行中のジョブを中止して最新の commit で実行し直す。
+  - `merged` は終わるのを待ち、最新のマージの commit だけを実行する。自動では中止しない。
+  - `approved` と `closed` は毎回実行する。
+- `lh pr check <id>` と proposal の画面のボタンは、契機が `proposal` で当たるトリガーを、最新の commit で実行し直す。
+- コマンドには次の環境変数を足す。`LH_EVENT`（契機）、`LH_TRIGGER`（トリガーの名前）、`LH_BRANCH`（`pushed` はそのブランチ、ほかは proposal のブランチ）、`LH_BASE_BRANCH`（`pushed` はベースブランチ、ほかはマージ先）、`LH_COMMIT`（実行する commit）、`LH_PROPOSAL`（proposal の番号。`pushed` では空）。
+- 結果はジョブごとに記録する。proposal の画面と `lh show` には、その proposal のジョブをトリガーごとに最新のものだけ出す。`/` には、ベースブランチに当たった `pushed` と `merged` の最新のジョブを出す。コマンドやトリガーを削除しても、名前と成否は残る。
+- 失敗してもマージは戻さない。
+
+#### 必須
+
+- 契機が `proposal` で必須のトリガーのうち、ブランチと変更範囲に当たるものが、すべて最新の commit で成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
+- 当たらないトリガーは、マージの条件に数えない。
+
+AI が書いたコードが自動で動くので、本番用の値を持つコマンドは入れない。画面でそう案内する。
 
 ### ブランチ
 
@@ -615,9 +652,11 @@ lh command remove <name>
 lh run <name>
 lh run list [<name>] [--all]
 lh run show <run> / cancel <run>
-lh trigger show
-lh trigger check <name>... | --none [--required|--optional]
-lh trigger after-merge <name>... | --none
+lh trigger list
+lh trigger show <name>
+lh trigger add <name> --on <event> --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]
+lh trigger edit <name> [--name <new>] [--on <event>] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required|--optional]
+lh trigger remove <name>
 lh pr check <id>
 lh label list
 lh label rename <name> <new>
@@ -628,7 +667,7 @@ lh label delete <name>
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
 - `list`、`show`、`cancel` はコマンドの名前に使えない。
 - `lh run list` は新しい 20 件を出す。`--all` で全件。
-- `lh trigger check` に名前を渡さず `--required` か `--optional` だけを付けると、必須かどうかだけを変える。`--none` は一覧を空にする。
+- `lh trigger edit` の `--command`、`--branch`、`--path` は一覧を置き換える。`--no-branches` と `--no-paths` は空にする。`--required` は契機が `proposal` のときだけ使える。契機を `proposal` 以外に変えると、必須は外れる。
 - `lh run <name>` は出力を端末にも出し、コマンドの終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
@@ -645,6 +684,7 @@ lh label delete <name>
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
+- トリガーを持たないバージョンの DB を最新にするとき、Proposal Check の設定はトリガー `proposal-check`（契機 `proposal`、必須かどうかを引き継ぐ）に、After Merge の設定はトリガー `after-merge`（契機 `merged`）にする。コマンドがない設定は移さない。過去のジョブとランは、これらのトリガーのものにする。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
 - `config`、`policy.md`、`memory/` はファイルのまま。ランのログは `logs/` にファイルで置く。
 
@@ -739,18 +779,19 @@ erDiagram
 | `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。応答は `GET /api/repository` と同じ |
 | `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は draft か open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
-| `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["proposal_check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
+| `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
 | `POST /api/commands` | `{ "name": "test", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
 | `GET /api/commands/test` | `{ "command": {…}, "runs": [ラン] }`。ランは新しい順に 50 件。名前は大文字と小文字を区別しない |
 | `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
 | `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
 | `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
-| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`proposal_check`、`after_merge` |
-| `POST /api/runs/7/cancel` | ランと、トリガーなら後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
-| `GET /api/triggers` | `{ "proposalCheck": { "commands": ["test", "lint"], "isRequired": true }, "afterMerge": { "commands": ["build"], "latest": ジョブ } }`。`latest` は最後の After Merge で、なければ `null` |
-| `PUT /api/triggers/proposal-check` | `{ "commands": ["test", "lint"], "isRequired": true }`。変えるものだけを送る。応答は `GET /api/triggers` と同じ |
-| `PUT /api/triggers/after-merge` | `{ "commands": ["build"] }`。応答は `GET /api/triggers` と同じ |
-| `POST /api/proposals/13/check` | Proposal Check を最新の commit で実行する。実行中のものは中止する。コマンドがなければ 409 `invalid_state`。応答は item |
+| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときのトリガーの名前（実行したときのもの） |
+| `POST /api/runs/7/cancel` | ランと、トリガーなら同じジョブの後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
+| `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "event": "proposal", "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [ジョブ], "maxCount": 16 }`。作った順。`baseJobs` は、契機が `pushed` か `merged` のトリガーごとの、ベースブランチでの最新のジョブ |
+| `POST /api/triggers` | `{ "name": "check", "event": "proposal", "branches": [], "paths": [], "commands": ["test"], "isRequired": false }`。`name`、`event`、`commands` 以外は省ける。パターンが正しくなければ 400、除外だけなら 400。応答は `GET /api/triggers` と同じ |
+| `PATCH /api/triggers/check` | 変えるものだけを送る。`branches`、`paths`、`commands` は一覧を置き換える。応答は `GET /api/triggers` と同じ |
+| `DELETE /api/triggers/check` | 削除する。実行中のジョブは最後まで動かす。応答は `GET /api/triggers` と同じ |
+| `POST /api/proposals/13/check` | 契機が `proposal` で当たるトリガーを、最新の commit で実行する。実行中のものは中止する。当たるトリガーがなければ 409 `invalid_state`。応答は item |
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
@@ -857,18 +898,22 @@ proposal の応答:
   "verdict": null,
   "approveBlockers": ["unresolved_comments"],
   "mergeability": { "status": "conflicting", "paths": ["login.ts"] },
-  "check": {
-    "id": 4,
-    "state": "failed",
-    "proposal": 13,
-    "commit": "d4e5f6…",
-    "note": null,
-    "runs": [{ "id": 7, "name": "test", "state": "failed", "exitCode": 1 }],
-    "createdAt": "2026-01-31T09:16:00Z",
-    "finishedAt": "2026-01-31T09:17:00Z"
-  },
-  "isCheckRequired": true,
-  "afterMerge": null,
+  "jobs": [
+    {
+      "id": 4,
+      "trigger": "check",
+      "event": "proposal",
+      "isRequired": true,
+      "state": "failed",
+      "proposal": 13,
+      "branch": "feature/issue-3-login",
+      "commit": "d4e5f6…",
+      "note": null,
+      "runs": [{ "id": 7, "name": "test", "state": "failed", "exitCode": 1 }],
+      "createdAt": "2026-01-31T09:16:00Z",
+      "finishedAt": "2026-01-31T09:17:00Z"
+    }
+  ],
   "commits": [
     { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
   ],
@@ -906,12 +951,12 @@ proposal の応答:
 
 - `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
 - `approveBlockers` は approve を止めている理由のエラーコード。
-- `check` は最後の Proposal Check、`afterMerge` は最後の After Merge で、なければ `null`。この形をジョブと呼ぶ。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。`isCheckRequired` は、Proposal Check が必須でコマンドがあるとき `true`。
+- `jobs` は、この proposal のジョブを、トリガーごとに最新のものだけ並べたもの。この形をジョブと呼ぶ。`trigger` は実行したときのトリガーの名前。`isRequired` は今の設定で、トリガーが消えていれば `false`。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
 
-issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`check`、`isCheckRequired`、`afterMerge`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
+issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`jobs`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
 ```json
 {
@@ -1003,7 +1048,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/commands` | コマンドの一覧と登録 |
 | `/project/commands/<name>` | コマンドの編集とランの一覧 |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
-| `/project/triggers` | Proposal Check と After Merge の設定 |
+| `/project/triggers` | トリガーの一覧と、追加、編集、削除。必須の欄は契機が `proposal` のときだけ出す |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更 |
 | `/13` | item。`/13#2` はコメント 2 |
