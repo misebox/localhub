@@ -211,6 +211,9 @@ const Reply = struct {
     body: []const u8 = "",
     /// Sent instead of `body`.
     file: ?struct { attachment: db_mod.attachments.Attachment, range: Range, db_path: []const u8 } = null,
+    /// The root of a project whose .localhub/ is measured for `body`, without
+    /// the lock: walking a big one takes a while, and reads only files.
+    size_of: ?[]const u8 = null,
     headers: []const Header = &.{},
 };
 
@@ -461,7 +464,7 @@ const Server = struct {
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         var request = try readHead(arena, &incoming);
-        const reply = try checkAccess(arena, request, server.state) orelse blk: {
+        var reply = try checkAccess(arena, request, server.state) orelse blk: {
             if (incoming.head.method.requestHasBody()) {
                 request.body = try readBody(arena, &incoming) orelse
                     break :blk try apiRefusal(arena, .payload_too_large, "file_too_large", "a file can be 100 MB at most");
@@ -470,6 +473,7 @@ const Server = struct {
             defer server.mutex.unlock(server.io);
             break :blk try server.replyTo(arena, request);
         };
+        if (reply.size_of) |root| reply.body = try json.text(arena, disk_usage.ofProject(arena, server.io, root));
         const options: std.http.Server.Request.RespondOptions = .{
             .status = reply.status,
             .keep_alive = false,
@@ -549,7 +553,7 @@ const Server = struct {
             if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "the size can only be read");
             const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
             const index = config.findByUrlName(at.url_name) orelse return noProject(arena, at.url_name);
-            return .{ .body = try json.text(arena, disk_usage.ofProject(arena, server.io, config.projects[index].path)) };
+            return .{ .size_of = config.projects[index].path };
         }
 
         const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
