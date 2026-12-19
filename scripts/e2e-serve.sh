@@ -548,14 +548,14 @@ has '"outdated":[],"restarts":false}'
 # again, with the script, which runs this lh.
 sed 's/^version = .*/version = 0.1.0/' .localhub/config >"$work/config" && mv "$work/config" .localhub/config
 stop_serve
-mkdir -p "$work/bin" && cp "$lh" "$work/bin/lh"
+mkdir -p "$work/installed" && cp "$lh" "$work/installed/lh"
 built_lh=$lh
-lh="$work/bin/lh"
+lh="$work/installed/lh"
 start_serve
 lh=$built_lh
 # shellcheck disable=SC2016 # the script expands them
 printf '#!/bin/sh\n[ "$1" = version ] && { echo "lh 99.0.0"; exit 0; }\nexec "%s" "$@"\n' "$lh" >"$work/lh.new"
-chmod +x "$work/lh.new" && mv "$work/lh.new" "$work/bin/lh"
+chmod +x "$work/lh.new" && mv "$work/lh.new" "$work/installed/lh"
 http 200 GET /api/update
 has '"installedVersion":"99.0.0"'
 has ',"restarts":true}'
