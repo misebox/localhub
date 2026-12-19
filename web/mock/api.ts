@@ -755,7 +755,8 @@ export function createMockApi(
     if (text === undefined) throw new RequestError(404, "not_found", `${ref} has no ${path}`);
     const isBinaryFile = isBinary(text);
     const lines = isBinaryFile ? [] : splitLines(text).map(highlight);
-    return { ref, path, size: new Blob([text]).size, isBinary: isBinaryFile, lines };
+    const html = !isBinaryFile && /\.(md|markdown)$/i.test(path) ? renderMarkdown(text) : null;
+    return { ref, path, size: new Blob([text]).size, isBinary: isBinaryFile, lines, html };
   }
 
   function viewConflicts(item: ItemRecord) {

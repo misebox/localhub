@@ -2,6 +2,7 @@ import { createMemo, createSignal, Errored, For, Loading, Match, Show, Switch } 
 import { errorMessage, getJson } from "../api/client.ts";
 import type { Attachment, AttachmentPreview } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
+import { MARKDOWN_VIEWS } from "../components/markdownViews.ts";
 import { formatSize } from "../format.ts";
 import { Button, SegmentedControl, Skeleton } from "../ui";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -9,11 +10,6 @@ import { createTask } from "./createTask.ts";
 import { FileButton } from "./FileButton.tsx";
 import { useItem } from "./ItemContext.ts";
 import { previewKind } from "./previewKind.ts";
-
-const MARKDOWN_VIEWS = [
-  { value: "formatted", label: "Formatted" },
-  { value: "source", label: "Source" },
-];
 
 export function Attachments() {
   const { item, attach } = useItem();

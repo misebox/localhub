@@ -9,6 +9,7 @@ const diffs = @import("diffs.zig");
 const git = @import("../lib/git.zig");
 const highlight = @import("../lib/highlight.zig");
 const json = @import("../lib/json.zig");
+const markdown = @import("../lib/markdown.zig");
 const query_mod = @import("query.zig");
 
 const Allocator = std.mem.Allocator;
@@ -151,13 +152,21 @@ pub fn viewFile(context: Context, query: query_mod.Query) ![]const u8 {
     const place = try splitPlace(context, query);
     const text = try context.readFile(place.commit, place.path) orelse return refuseMissing(context, place);
     const is_binary = std.mem.findScalar(u8, text[0..@min(text.len, binary_check_size)], 0) != null;
+    const is_markdown = !is_binary and isMarkdown(place.path);
     return json.text(arena, .{
         .ref = place.ref,
         .path = place.path,
         .size = text.len,
         .is_binary = is_binary,
         .lines = try highlightLines(arena, if (is_binary) "" else text, highlight.languageOfPath(place.path)),
+        .html = if (is_markdown) try markdown.render(arena, text, .{ .at = place.ref, .db = &context.app.db, .base = context.app.base }) else null,
     });
+}
+
+/// Whether the file at `path` is Markdown, which the pages show formatted.
+pub fn isMarkdown(path: []const u8) bool {
+    const extension = std.fs.path.extension(path);
+    return std.ascii.eqlIgnoreCase(extension, ".md") or std.ascii.eqlIgnoreCase(extension, ".markdown");
 }
 
 fn refuseMissing(context: Context, place: Place) error{ OutOfMemory, NotFound } {
