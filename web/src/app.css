@@ -3,6 +3,8 @@
 
 :root {
   color-scheme: light dark;
+  /* The height of the top bar with its border: what sticks under it starts here. */
+  --top-bar: 57px;
   --page: light-dark(#fff, #12141c);
   --soft: light-dark(#f5f6fa, #1a1d28);
   --ink: light-dark(#161a2b, #e6e8f0);
@@ -375,6 +377,7 @@ main > .so-alert {
 }
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -610,6 +613,7 @@ a.so-button:hover {
 time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 /* The title's link covers its row; other links stay above it. */
 tbody .so-table__row {
@@ -757,7 +761,7 @@ tbody a:not(.row-link) {
 .item-header {
   --shrink: 0;
   position: sticky;
-  top: 57px;
+  top: var(--top-bar);
   z-index: 4;
   margin-bottom: 24px;
   padding-bottom: calc(16px * (1 - var(--shrink)));
@@ -811,13 +815,13 @@ html[data-item-bar] .item-header:not(.is-editing) h1 {
   flex-wrap: nowrap;
 }
 html[data-item-bar] .side {
-  top: calc(73px + var(--item-head));
+  top: calc(var(--top-bar) + 16px + var(--item-head));
 }
 html[data-item-bar] .diff-file {
-  scroll-margin-top: calc(72px + var(--item-head));
+  scroll-margin-top: calc(var(--top-bar) + 15px + var(--item-head));
 }
 html[data-item-bar] .diff-file[open] > summary {
-  top: calc(57px + var(--item-head));
+  top: calc(var(--top-bar) + var(--item-head));
 }
 .item-kind {
   padding: 1px 8px;
@@ -1027,7 +1031,7 @@ a.label-chip {
 }
 .side {
   position: sticky;
-  top: 88px;
+  top: calc(var(--top-bar) + 31px);
   font-size: 14px;
 }
 .side h2 {
@@ -1642,7 +1646,7 @@ a.label-chip {
   margin-top: 16px;
   border: 1px solid var(--edge);
   border-radius: 10px;
-  scroll-margin-top: 72px;
+  scroll-margin-top: calc(var(--top-bar) + 15px);
 }
 .diff-file > summary {
   display: flex;
@@ -1657,7 +1661,7 @@ a.label-chip {
 /* Under the top bar, so the name stays while its changes scroll. */
 .diff-file[open] > summary {
   position: sticky;
-  top: 57px;
+  top: var(--top-bar);
   z-index: 3;
   border-radius: 10px 10px 0 0;
 }
@@ -2074,14 +2078,49 @@ a.label-chip {
     display: none;
   }
   .item-header h1 {
+    padding-right: 0;
     font-size: calc(25px - 10px * var(--shrink));
   }
+  /* The buttons go under the meta line, and out of sight as the header shrinks to the title. */
+  .item-header .item-meta {
+    padding-right: 0;
+  }
+  .item-state-actions {
+    position: static;
+    flex-wrap: wrap;
+    justify-content: start;
+    margin-top: 10px;
+    opacity: max(0, 1 - 2 * var(--shrink));
+  }
+  /* The menu takes a second line of 36px under one of 48px, so the project name keeps its room. */
+  :root {
+    --top-bar: 85px;
+  }
+  header.top .inner {
+    flex-wrap: wrap;
+    row-gap: 0;
+    height: 84px;
+  }
+  header.top .brand {
+    height: 48px;
+  }
   header.top nav {
+    order: 1;
+    flex: 1 0 100%;
+    align-items: start;
     gap: 0;
+    height: 36px;
+    margin: 0 -7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  header.top .gear {
+    margin-left: auto;
   }
   header.top nav a {
     padding: 5px 7px;
     font-size: 14px;
+    white-space: nowrap;
   }
   main {
     padding-top: 28px;
@@ -2147,6 +2186,5 @@ a.label-chip {
   }
   .review-bar .panel-buttons {
     flex: 1;
-    flex-wrap: nowrap;
   }
 }
