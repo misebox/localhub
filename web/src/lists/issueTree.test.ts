@@ -30,16 +30,16 @@ function draw(issues: IssueSummary[]): string[] {
   });
 }
 
-test("issues are under the one they depend on, in the order of the list", () => {
+test("issues are under the ones that depend on them, in the order of the list", () => {
   const issues = [issue(5), issue(4, [2]), issue(3, [1]), issue(2, [1]), issue(1)];
-  expect(draw(issues)).toEqual(["5", "1", "+ 3", "L 2", "  L 4"]);
+  expect(draw(issues)).toEqual(["5", "4", "L 2", "  L 1", "3", "L 1*"]);
 });
 
-test("an issue with two dependencies is under both, and what follows it only once", () => {
+test("an issue that two depend on is under both, and what it depends on only once", () => {
   const issues = [issue(1), issue(2, [1]), issue(3, [1]), issue(4, [2, 3]), issue(5, [4])];
-  expect(draw(issues)).toEqual(["1", "+ 2", "| L 4", "|   L 5", "L 3", "  L 4*"]);
+  expect(draw(issues)).toEqual(["5", "L 4", "  + 2", "  | L 1", "  L 3", "    L 1*"]);
 });
 
-test("an issue whose dependency is not in the list is a root", () => {
-  expect(draw([issue(2, [1])])).toEqual(["2"]);
+test("an issue that only hidden issues depend on is a root", () => {
+  expect(draw([issue(1)])).toEqual(["1"]);
 });
