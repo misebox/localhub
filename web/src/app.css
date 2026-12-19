@@ -1517,6 +1517,21 @@ a.label-chip {
 .file-list .is-directory {
   font-weight: 620;
 }
+/* The README of a folder, under its file list. */
+.readme {
+  margin-top: 24px;
+  padding: 16px 24px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.readme > h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.readme-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
 .path-links {
   overflow-wrap: anywhere;
 }

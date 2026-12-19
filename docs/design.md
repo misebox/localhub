@@ -1140,7 +1140,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/13/commits` | proposal の commit 履歴 |
 | `/commits/<branch>` | ブランチの commit 履歴。ベースブランチにないものを先に分けて出す。ブランチ名のリンク先 |
 | `/commit/<hash>` | commit のメッセージと、展開した diff |
-| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目。Markdown のファイルは整形して出し、「Formatted」と「Source」で切り替える。`#L12` があれば Source で開く |
+| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目。Markdown のファイルは整形して出し、「Formatted」と「Source」で切り替える。`#L12` があれば Source で開く。フォルダに README（README.md、README.markdown、README.txt、README の順、大文字小文字は問わない）があれば、ファイル一覧の下に出す |
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
