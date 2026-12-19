@@ -823,6 +823,7 @@ erDiagram
 | `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] } }`。`requiredTriggers` はマージ前に成功が必要なトリガーの名前。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
 | `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。`requiredTriggers` は一覧を置き換え、契機に `proposal` を含まないトリガーやないトリガーなら 400。応答は `GET /api/repository` と同じ |
 | `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
+| `POST /api/branches` | `{ "name": "feature/login", "from": "main" }`。`from` のブランチの最新 commit にブランチを作る。どの worktree も切り替えない。`from` を省くとベースブランチ。名前が正しくないか、同じ名前があれば 400。応答は `GET /api/branches` と同じ |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
 | `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
 | `POST /api/commands` | `{ "name": "test", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
@@ -1099,7 +1100,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/` | open の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
 | `/issues`、`/proposals` | 一覧。状態（Open と Closed。それぞれの件数を出す）、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
-| `/branches` | ブランチの一覧。上部メニューの Branches |
+| `/branches` | ブランチの一覧。上部メニューの Branches。Add branch でブランチを作る。各行の Delete は、削除できるブランチでだけ押せる |
 | `/project` | 方針。表示と編集 |
 | `/project/memory` | メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
 | `/project/commands` | コマンドの一覧と登録 |

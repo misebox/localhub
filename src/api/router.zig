@@ -189,6 +189,7 @@ fn changeLabels(context: Context, parts: Parts, request: Request) !?[]const u8 {
 fn changeCommands(context: Context, parts: Parts, request: Request) !?[]const u8 {
     const app = context.app;
     const method = request.method;
+    if (method == .POST and parts.match("branches")) return try project.createBranch(app, try parse(context, project.NewBranch, request));
     if (method == .DELETE and parts.match("branches")) {
         const name = try request.query.get(&app.db, app.arena, "name") orelse
             return app.db.refuse(error.InvalidRequest, "the name of the branch is missing", .{});

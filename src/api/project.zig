@@ -145,6 +145,20 @@ fn deleteBlocker(app: *App, name: []const u8, base_branch: []const u8, head: []c
     return null;
 }
 
+/// A branch to make, and the branch it starts from; without one, the base branch.
+pub const NewBranch = struct { name: []const u8, from: ?[]const u8 = null };
+
+/// Makes a branch at the newest commit of another, without switching to it.
+pub fn createBranch(app: *App, new: NewBranch) ![]const u8 {
+    if (!try git.isValidBranchName(app.arena, app.io, new.name)) return app.db.refuse(error.InvalidRequest, "{s} is not a valid branch name", .{new.name});
+    if (try branches_mod.tip(app.arena, app.io, new.name) != null) return app.db.refuse(error.InvalidRequest, "there is a branch {s} already", .{new.name});
+    const from = new.from orelse try app.findBaseBranch() orelse
+        return app.db.refuse(error.InvalidRequest, "name the branch to start from: there is no base branch", .{});
+    const start = try branches_mod.tip(app.arena, app.io, from) orelse return app.db.refuse(error.NotFound, "there is no branch {s}", .{from});
+    _ = try git.runOrFail(app.arena, app.io, &.{ "branch", new.name, start });
+    return listBranches(app);
+}
+
 /// Deletes a merged branch, with its worktree if lh made it.
 pub fn deleteBranch(app: *App, name: []const u8) ![]const u8 {
     const head = try branches_mod.tip(app.arena, app.io, name) orelse return app.db.refuse(error.NotFound, "there is no branch {s}", .{name});

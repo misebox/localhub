@@ -333,6 +333,22 @@ export function createMockApi(
     return issue && issue.state !== "closed" ? `#${issue.id} is not closed` : null;
   }
 
+  /** As the server checks it, but a name only needs to have no spaces. */
+  function createBranch(body: Body): Response {
+    const name = String(body.name ?? "");
+    const from = typeof body.from === "string" ? body.from : BASE_BRANCH;
+    if (name === "" || /\s/.test(name)) {
+      throw new RequestError(400, "invalid_request", `${name} is not a valid branch name`);
+    }
+    if (repository.branches.has(name)) {
+      throw new RequestError(400, "invalid_request", `there is a branch ${name} already`);
+    }
+    const start = repository.branches.get(from);
+    if (start === undefined) throw new RequestError(404, "not_found", `there is no branch ${from}`);
+    repository.branches.set(name, start);
+    return changes({ branches: listBranches() });
+  }
+
   function deleteBranch(name: string): Response {
     if (!repository.branches.has(name)) {
       throw new RequestError(404, "not_found", `there is no branch ${name}`);
@@ -390,6 +406,8 @@ export function createMockApi(
       case "DELETE triggers :name":
         commands.deleteTrigger(name);
         return changes(commands.viewTriggers(BASE_BRANCH));
+      case "POST branches":
+        return createBranch(await readBody());
       case "DELETE branches": {
         const url = new URL(request.url);
         return deleteBranch(url.searchParams.get("name") ?? "");

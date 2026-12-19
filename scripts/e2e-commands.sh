@@ -390,6 +390,20 @@ http 200 DELETE "$api/branches?name=done-work"
 lacks '"name":"done-work"'
 ok git branch --list open-work
 has "open-work"
+http 200 POST $api/branches '{"name":"from-open","from":"open-work"}'
+has '"name":"from-open"'
+ok git rev-parse from-open open-work
+[ "$(uniq "$out" | wc -l | tr -d ' ')" = 1 ] || fail "from-open starts at open-work"
+http 200 POST $api/branches '{"name":"next-work"}'
+ok git rev-parse next-work main
+[ "$(uniq "$out" | wc -l | tr -d ' ')" = 1 ] || fail "next-work starts at main"
+http 400 POST $api/branches '{"name":"next-work"}'
+has "there is a branch next-work already"
+http 400 POST $api/branches '{"name":"bad name"}'
+has "is not a valid branch name"
+http 404 POST $api/branches '{"name":"other","from":"none"}'
+ok git branch --show-current
+has "main"
 stop_serve
 settle
 cd "$p1" || exit 1
