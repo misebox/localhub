@@ -70,6 +70,16 @@ has "$work/commands/sub"
 ng "$lh" run fail
 has "bad"
 has "fail exited with 3"
+# Programs see that they may print colors, unless NO_COLOR says otherwise.
+ok "$lh" command add colors 'echo "force=$FORCE_COLOR clicolor=$CLICOLOR_FORCE"'
+no_color=(env -u NO_COLOR -u FORCE_COLOR -u CLICOLOR_FORCE)
+ok "${no_color[@]}" "$lh" run colors
+has "force=1 clicolor=1"
+ok "${no_color[@]}" NO_COLOR=1 "$lh" run colors
+has "force= clicolor="
+ok "${no_color[@]}" FORCE_COLOR=0 "$lh" run colors
+has "force=0 clicolor=1"
+ok "$lh" command remove colors
 ok "$lh" run list
 has "failed      fail  here on main"
 # When the reader of the output goes away, lh stops quietly.

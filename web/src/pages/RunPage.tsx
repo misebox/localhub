@@ -3,6 +3,7 @@ import { createSignal, Loading, onCleanup, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { RunWithLog } from "../api/types.ts";
+import { AnsiText } from "../commands/AnsiText.tsx";
 import { commandHref, describeOrigin } from "../commands/runs.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { CommitLink } from "../components/CommitLink.tsx";
@@ -81,7 +82,7 @@ export function RunPage() {
           <ErrorText message={cancel.error()} />
         </Show>
         <pre class="run-log" aria-label="Output">
-          {run().log === "" ? "No output" : run().log}
+          {run().log === "" ? "No output" : <AnsiText text={run().log} />}
         </pre>
       </Loading>
     </>

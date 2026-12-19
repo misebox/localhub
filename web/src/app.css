@@ -14,6 +14,22 @@
   --blocked: light-dark(#b0530c, #e3954a);
   --closed: light-dark(#6d4fc4, #a993ff);
   --danger: light-dark(#c0362c, #ff7b72);
+  --ansi-0: light-dark(#1d2030, #5a6075);
+  --ansi-1: light-dark(#c0362c, #ff7b72);
+  --ansi-2: light-dark(#17794a, #4cc38a);
+  --ansi-3: light-dark(#8a6100, #e3b341);
+  --ansi-4: light-dark(#2f5bd3, #79a6ff);
+  --ansi-5: light-dark(#a3369e, #e08ae0);
+  --ansi-6: light-dark(#0d7a85, #5fd0d6);
+  --ansi-7: light-dark(#6b7080, #d6d9e3);
+  --ansi-8: light-dark(#4a4f63, #8088a0);
+  --ansi-9: light-dark(#e0453a, #ffa198);
+  --ansi-10: light-dark(#1f9a5e, #7ee2a8);
+  --ansi-11: light-dark(#a87800, #f2cc60);
+  --ansi-12: light-dark(#4a72ea, #a5c4ff);
+  --ansi-13: light-dark(#c24bbd, #f0b0f0);
+  --ansi-14: light-dark(#12949f, #8ee6ea);
+  --ansi-15: light-dark(#8a8f9e, #ffffff);
   --ui: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 

@@ -434,6 +434,11 @@ fn resolveInside(arena: Allocator, io: Io, root: []const u8, relative: []const u
 fn buildEnv(app: *App, job: jobs.Job, command: Command) !std.process.Environ.Map {
     var env: std.process.Environ.Map = if (app.environ) |inherited| try inherited.clone(app.gpa) else .init(app.gpa);
     errdefer env.deinit();
+    // The output goes to a pipe, where many programs leave out their colors.
+    if (!env.contains("NO_COLOR")) {
+        if (!env.contains("FORCE_COLOR")) try env.put("FORCE_COLOR", "1");
+        if (!env.contains("CLICOLOR_FORCE")) try env.put("CLICOLOR_FORCE", "1");
+    }
     const root = try std.process.currentPathAlloc(app.io, app.arena);
     for (try commands.listEnvFiles(&app.db, app.arena, command.id)) |relative| {
         const path = resolveInside(app.arena, app.io, root, relative) catch |err| {
