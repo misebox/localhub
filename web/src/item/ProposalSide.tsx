@@ -30,13 +30,13 @@ const isOnHead = (job: Job) => job.event === "proposal" || job.event === "approv
 /** The newest job of each trigger, and a button that runs the triggers on proposal again. */
 function TriggerSection(props: { proposal: Proposal }) {
   const task = createTask();
-  const isActive = () => props.proposal.state === "open" || props.proposal.state === "draft";
+  const canRun = () => props.proposal.state === "open" && props.proposal.branch !== null;
   return (
     <Section
       title="Triggers"
-      isShown={props.proposal.jobs.length > 0 || (isActive() && props.proposal.branch !== null)}
+      isShown={props.proposal.jobs.length > 0 || canRun()}
       action={
-        <Show when={isActive() && props.proposal.branch !== null}>
+        <Show when={canRun()}>
           <Button
             size="sm"
             variant="ghost"

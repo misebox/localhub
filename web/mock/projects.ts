@@ -45,7 +45,7 @@ export function createMockServer(): Handle {
       (await (await project.handle(new Request(`http://localhost/api/${path}`))).json()) as T;
     const repository = await read<{ name: string }>("repository");
     const issues = await read<ItemList<IssueSummary>>("items?kind=issue&state=open");
-    const proposals = await read<ItemList<ProposalSummary>>("items?kind=proposal&state=active");
+    const proposals = await read<ItemList<ProposalSummary>>("items?kind=proposal&state=open");
     const latest = await read<ItemList<IssueSummary>>(
       "items?kind=issue&state=all&sort=updatedAt&dir=desc&perPage=1",
     );

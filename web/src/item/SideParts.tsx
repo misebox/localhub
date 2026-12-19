@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import type { ItemRef } from "../api/types.ts";
-import { StateLabel } from "../components/StateLabel.tsx";
+import { ItemStateLabel } from "../components/StateLabel.tsx";
 import { itemHref } from "../paths.ts";
 
 interface SectionProps {
@@ -44,7 +44,7 @@ export function ItemRefs(props: ItemRefsProps) {
               #{item.id} {item.title}
             </a>
             <div class="item-ref-bar">
-              <StateLabel state={item.state} />
+              <ItemStateLabel state={item.state} mark={item.mark} />
               {props.action?.(item)}
             </div>
           </li>

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Job, Proposal } from "../api/types.ts";
-import { listApproveProblems, listMergeProblems, stateBeforeClose } from "./proposal.ts";
-import { testComment, testEvent } from "./testData.ts";
+import { listApproveProblems, listMergeProblems } from "./proposal.ts";
+import { testComment } from "./testData.ts";
 
 const proposal: Proposal = {
   kind: "proposal",
@@ -10,6 +10,8 @@ const proposal: Proposal = {
   body: "",
   bodyHtml: "",
   state: "open",
+  isDraft: false,
+  isMerged: false,
   branch: "login",
   baseBranch: "main",
   headCommit: "a",
@@ -72,10 +74,4 @@ test("a required trigger stops a merge until the newest commit passes", () => {
   expect(problems({ commit: "b" })).toEqual(["check has not run on the newest commit"]);
   expect(problems({ state: "running" })).toEqual(["check is running"]);
   expect(problems({ state: "succeeded" })).toEqual([]);
-});
-
-test("a proposal reopens to the state before its last close", () => {
-  const events = [testEvent(1, { detail: "open" }), testEvent(2, { detail: "draft" })];
-  expect(stateBeforeClose(events)).toBe("draft");
-  expect(stateBeforeClose(events.slice(0, 1))).toBe("open");
 });

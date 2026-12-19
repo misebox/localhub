@@ -16,7 +16,7 @@ const orders = { issue: createOrder("issue"), proposal: createOrder("proposal") 
 function createOrder(kind: ItemKind) {
   return createSignal<ListQuery>({
     ...parseListQuery(kind, ""),
-    state: "active",
+    state: "open",
     sort: "updatedAt",
   });
 }

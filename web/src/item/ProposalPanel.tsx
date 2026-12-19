@@ -24,10 +24,10 @@ export function ProposalPanel(props: ProposalPanelProps) {
   const [keptBranchReason, setKeptBranchReason] = createSignal<string | null>(null);
   return (
     <Show when={!props.proposal.isDeleted}>
-      <Show when={props.proposal.state === "draft"}>
+      <Show when={props.proposal.state === "open" && props.proposal.isDraft}>
         <DraftPanel proposal={props.proposal} />
       </Show>
-      <Show when={props.proposal.state === "open"}>
+      <Show when={props.proposal.state === "open" && !props.proposal.isDraft}>
         <OpenPanel
           proposal={props.proposal}
           isCompact={props.isCompact ?? false}
@@ -55,7 +55,7 @@ function DraftPanel(props: { proposal: Proposal }) {
     <section class="panel">
       <p>
         {props.proposal.branch === null
-          ? "A draft without a branch. It needs one before it can be opened."
+          ? "A draft without a branch. It needs one before it is ready for review."
           : "A draft cannot be approved or merged."}
       </p>
       <ErrorText message={change.error()} />
@@ -64,7 +64,7 @@ function DraftPanel(props: { proposal: Proposal }) {
           <Button
             variant="primary"
             loading={change.isBusy()}
-            onClick={() => void change.run(() => send("PUT", "/state", { state: "open" }))}
+            onClick={() => void change.run(() => send("PUT", "/draft", { isDraft: false }))}
           >
             Ready for review
           </Button>

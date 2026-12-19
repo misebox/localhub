@@ -3,7 +3,8 @@ import type { IssueSummary, ProposalSummary } from "../api/types.ts";
 import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { LabelChips } from "../components/LabelChip.tsx";
-import { StateLabel } from "../components/StateLabel.tsx";
+import { ItemStateLabel, StateLabel } from "../components/StateLabel.tsx";
+import { markOf } from "../marks.ts";
 import type { Column } from "../ui";
 import type { IssueRow, TreePlace } from "./issueTree.ts";
 import { nextStep } from "./nextStep.ts";
@@ -113,7 +114,11 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
       </div>
     ),
   },
-  { key: "state", header: "State", render: (_, issue) => <StateLabel state={issue.state} /> },
+  {
+    key: "state",
+    header: "State",
+    render: (_, issue) => <ItemStateLabel state={issue.state} mark={markOf(issue)} />,
+  },
   {
     key: "issueType",
     header: "Type",
@@ -158,7 +163,7 @@ const issuesColumn: Column<ProposalSummary> = {
   render: (_, proposal) => <ItemLinks ids={proposal.issues} />,
 };
 
-/** Those of the overview, which only has active proposals. */
+/** Those of the overview, which only has open proposals. */
 export const ACTIVE_PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
   idColumn,
   {
@@ -167,7 +172,7 @@ export const ACTIVE_PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
     render: (_, proposal) => (
       <>
         <TitleLink item={proposal} />
-        <Show when={proposal.state === "draft"}>
+        <Show when={proposal.isDraft}>
           {" "}
           <StateLabel state="draft" />
         </Show>
@@ -197,7 +202,7 @@ export const PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
   {
     key: "state",
     header: "State",
-    render: (_, proposal) => <StateLabel state={proposal.state} />,
+    render: (_, proposal) => <ItemStateLabel state={proposal.state} mark={markOf(proposal)} />,
   },
   {
     key: "verdict",

@@ -14,10 +14,9 @@ import { ConflictFileView } from "./ConflictFileView.tsx";
 import { resolveAll, resolveFile, type Choice, type Choices } from "./resolution.ts";
 
 export function ConflictsView(props: { proposal: Proposal }) {
-  const isActive = () => props.proposal.state === "draft" || props.proposal.state === "open";
   return (
     <Show
-      when={isActive() && props.proposal.branch}
+      when={props.proposal.state === "open" && props.proposal.branch}
       fallback={<p class="muted">There is nothing to merge.</p>}
     >
       {(branch) => (

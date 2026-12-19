@@ -8,7 +8,7 @@ import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { CommitLink } from "../components/CommitLink.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
-import { StateLabel } from "../components/StateLabel.tsx";
+import { ItemStateLabel } from "../components/StateLabel.tsx";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { Button, EmptyState, Skeleton, Table, type Column } from "../ui";
 
@@ -107,7 +107,7 @@ function Refs(props: { items: readonly ItemRef[] }) {
       <For each={props.items}>
         {(item) => (
           <a href={itemHref(item.id)} title={item.title}>
-            #{item.id} <StateLabel state={item.state} />
+            #{item.id} <ItemStateLabel state={item.state} mark={item.mark} />
           </a>
         )}
       </For>

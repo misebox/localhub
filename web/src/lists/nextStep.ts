@@ -7,13 +7,13 @@ export interface NextStep {
   href: string | null;
 }
 
-/** What an active proposal needs before anything else. */
+/** What an open proposal needs before anything else. */
 export function nextStep(proposal: ProposalSummary): NextStep {
-  const { id, state, verdict, mergeability, unresolvedCount } = proposal;
-  if (state === "open" && verdict === "changes_requested") {
+  const { id, isDraft, verdict, mergeability, unresolvedCount } = proposal;
+  if (!isDraft && verdict === "changes_requested") {
     return { label: "Waiting for changes", href: null };
   }
-  if (state === "open" && mergeability === "conflicting") {
+  if (!isDraft && mergeability === "conflicting") {
     return { label: "Resolve conflicts", href: `/${id}/conflicts` };
   }
   if (unresolvedCount > 0) {
@@ -22,7 +22,7 @@ export function nextStep(proposal: ProposalSummary): NextStep {
       href: `/${id}#unresolved`,
     };
   }
-  if (state === "draft") return { label: "Finish the draft", href: `/${id}` };
+  if (isDraft) return { label: "Finish the draft", href: `/${id}` };
   return verdict === "approved"
     ? { label: "Merge", href: `/${id}` }
     : { label: "Review", href: `/${id}/files` };

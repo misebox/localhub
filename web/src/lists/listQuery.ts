@@ -18,9 +18,11 @@ export interface ListQuery {
   view: ListView;
 }
 
+/** The states that a list filters by; "all" in the URL shows both. */
+export const STATES = ["open", "closed"] as const;
+
 interface ListConfig {
   path: string;
-  states: readonly string[];
   verdicts: readonly string[];
   types: readonly string[];
   /** The direction a column sorts in when it is first chosen. */
@@ -30,7 +32,6 @@ interface ListConfig {
 export const LISTS: Readonly<Record<ItemKind, ListConfig>> = {
   issue: {
     path: "/issues",
-    states: ["open", "blocked", "closed", "all"],
     verdicts: [],
     types: [...ISSUE_TYPES, "none"],
     sorts: {
@@ -45,7 +46,6 @@ export const LISTS: Readonly<Record<ItemKind, ListConfig>> = {
   },
   proposal: {
     path: "/proposals",
-    states: ["open", "draft", "merged", "closed", "all"],
     verdicts: ["approved", "changes_requested", "none"],
     types: [],
     sorts: {
@@ -73,10 +73,10 @@ const DEFAULT_QUERY: ListQuery = {
 
 export function parseListQuery(kind: ItemKind, search: string): ListQuery {
   const params = new URLSearchParams(search);
-  const { states, verdicts, types, sorts } = LISTS[kind];
+  const { verdicts, types, sorts } = LISTS[kind];
   const sort = oneOf(params.get("sort"), Object.keys(sorts), DEFAULT_QUERY.sort);
   return {
-    state: oneOf(params.get("state"), states, DEFAULT_QUERY.state),
+    state: oneOf(params.get("state"), [...STATES, "all"], DEFAULT_QUERY.state),
     q: params.get("q") ?? "",
     verdict: oneOf(params.get("verdict"), verdicts, ""),
     type: oneOf(params.get("type"), types, ""),

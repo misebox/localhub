@@ -1,6 +1,7 @@
 export type ItemKind = "issue" | "proposal";
-export type IssueState = "open" | "blocked" | "closed";
-export type ProposalState = "draft" | "open" | "merged" | "closed";
+export type ItemState = "open" | "closed";
+/** What an item is besides its state: blocked and draft are open, merged is closed. */
+export type ItemMark = "blocked" | "draft" | "merged";
 export type Verdict = "approved" | "changes_requested";
 export type Mergeability = "mergeable" | "conflicting" | "unknown";
 
@@ -71,7 +72,9 @@ export interface LabelList {
 
 export interface IssueSummary extends SummaryBase {
   kind: "issue";
-  state: IssueState;
+  state: ItemState;
+  /** Null unless it is blocked. */
+  blockedReason: string | null;
   /** Null until it is classified. */
   issueType: IssueType | null;
   /** By name. */
@@ -84,7 +87,9 @@ export interface IssueSummary extends SummaryBase {
 
 export interface ProposalSummary extends SummaryBase {
   kind: "proposal";
-  state: ProposalState;
+  state: ItemState;
+  isDraft: boolean;
+  isMerged: boolean;
   branch: string | null;
   issues: number[];
   /** The last verdict, or null if there is none for the newest commit. */
@@ -98,13 +103,14 @@ export interface ItemList<T extends IssueSummary | ProposalSummary> {
   perPage: number;
   total: number;
   /** Items in each state that match the other filters. */
-  counts: Record<string, number>;
+  counts: Record<ItemState | "all", number>;
 }
 
 export interface ItemRef {
   id: number;
   title: string;
-  state: IssueState | ProposalState;
+  state: ItemState;
+  mark: ItemMark | null;
 }
 
 export type ReactionKind = "ok" | "not_sure" | "explain" | "what" | "done";
@@ -177,7 +183,7 @@ export interface ItemEvent {
   /** The newest commit of the proposal at that time. */
   commit: string | null;
   /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`,
-   * the state before for `closed`, the note for `asked`, the type for `typed`
+   * the mark before, or `open`, for `closed`, the note for `asked`, the type for `typed`
    * (null when it was cleared). */
   detail: string | null;
   author: Author;
@@ -213,7 +219,7 @@ interface ItemBase {
 
 export interface Issue extends ItemBase {
   kind: "issue";
-  state: IssueState;
+  state: ItemState;
   issueType: IssueType | null;
   /** By name. */
   labels: Label[];
@@ -237,7 +243,9 @@ export interface Commit {
 
 export interface Proposal extends ItemBase {
   kind: "proposal";
-  state: ProposalState;
+  state: ItemState;
+  isDraft: boolean;
+  isMerged: boolean;
   branch: string | null;
   baseBranch: string;
   headCommit: string | null;

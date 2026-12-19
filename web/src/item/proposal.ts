@@ -1,4 +1,4 @@
-import type { ItemEvent, Job, Proposal } from "../api/types.ts";
+import type { Job, Proposal } from "../api/types.ts";
 import { formatCount } from "../format.ts";
 import { isUnresolved, listThreads } from "./timeline.ts";
 
@@ -41,9 +41,4 @@ function describeJobProblem(job: Job, head: string | null): string | null {
 
 export function countUnresolved(proposal: Pick<Proposal, "comments" | "events">): number {
   return listThreads(proposal).filter(isUnresolved).length;
-}
-
-/** The state a closed proposal goes back to. */
-export function stateBeforeClose(events: readonly ItemEvent[]): "draft" | "open" {
-  return events.findLast((event) => event.kind === "closed")?.detail === "draft" ? "draft" : "open";
 }
