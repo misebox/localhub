@@ -26,6 +26,8 @@ pub const Project = struct {
     last_activity_at: ?[]const u8 = null,
     /// Why it cannot be opened.
     problem: ?[]const u8 = null,
+    /// The version of lh that wrote its files; empty if none did, null if they cannot be read.
+    version: ?[]const u8 = null,
 
     pub fn of(arena: Allocator, registered: global_config.Project) !Project {
         return .{

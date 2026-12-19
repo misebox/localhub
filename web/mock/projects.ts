@@ -5,16 +5,23 @@ import type {
   ProjectSummary,
   ProposalSummary,
   Registration,
+  UpdateResult,
+  UpdateStatus,
 } from "../src/api/types.ts";
 import { createMockApi } from "./api.ts";
 import { RequestError } from "./errors.ts";
 
 type Handle = (request: Request) => Promise<Response>;
 
+/** The lh that a new lh serve would run: newer than the one that answers. */
+const INSTALLED_VERSION = "0.7.0";
+
 interface ProjectRecord {
   name: string;
   path: string;
   isVisible: boolean;
+  /** The version of lh that wrote its files. */
+  version: string;
   handle: Handle;
 }
 
@@ -23,14 +30,22 @@ const CONFIG_PATH = "/home/user/.config/localhub/config.json";
 /** The whole API of `lh serve` with two projects: the API of all projects, and each project's under "/api/projects/<name>/". */
 export function createMockServer(): Handle {
   const projects: ProjectRecord[] = [
-    { name: "example", path: "/home/user/work/example", isVisible: true, handle: createMockApi() },
+    {
+      name: "example",
+      path: "/home/user/work/example",
+      isVisible: true,
+      version: INSTALLED_VERSION,
+      handle: createMockApi(),
+    },
     {
       name: "my.app",
       path: "/home/user/work/my.app",
       isVisible: true,
+      version: "0.6.4",
       handle: createMockApi({ name: "my.app" }),
     },
   ];
+  let serveVersion = "0.6.5";
   const settings = { port: 10641, strictPort: false, timeZone: "" };
   let revision = 1;
 
@@ -59,7 +74,25 @@ export function createMockServer(): Handle {
       openProposals: proposals.total,
       lastActivityAt: latest.items[0]?.updatedAt ?? null,
       problem: null,
+      version: project.version,
     };
+  }
+
+  function viewUpdate(): Response {
+    const outdated = projects.filter((p) => p.version !== INSTALLED_VERSION).map((p) => p.name);
+    return Response.json({
+      version: serveVersion,
+      installedVersion: INSTALLED_VERSION,
+      path: "/home/user/.local/bin/lh",
+      outdated,
+    } satisfies UpdateStatus);
+  }
+
+  function update(): Response {
+    for (const project of projects) project.version = INSTALLED_VERSION;
+    serveVersion = INSTALLED_VERSION;
+    revision += 1;
+    return Response.json({ restarts: true, failures: [] } satisfies UpdateResult);
   }
 
   async function listProjects(): Promise<Response> {
@@ -162,6 +195,8 @@ export function createMockServer(): Handle {
     const method = request.method;
     if (pathname === "/api/revision") return revisionOfAll();
     if (pathname === "/api/projects" && method === "GET") return listProjects();
+    if (pathname === "/api/update" && method === "GET") return viewUpdate();
+    if (pathname === "/api/update" && method === "POST") return update();
     if (pathname === "/api/global-settings") {
       if (method === "GET") return viewSettings();
       if (method === "PATCH")

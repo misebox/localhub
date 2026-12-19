@@ -509,6 +509,22 @@ main > .so-alert {
 .title-bar h1 {
   margin: 0;
 }
+.title-actions,
+.update-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.update-failure {
+  flex-basis: 100%;
+}
+.update-failure pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
 a.so-button:hover {
   text-decoration: none;
 }

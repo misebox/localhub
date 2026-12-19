@@ -493,6 +493,27 @@ http 409 GET /api/projects/my-app/items
 has '"code":"project_unavailable"'
 http 200 GET $api/items/1
 mv "$work/my.app.moved" "$work/my.app"
+# Update localhub: lh update where the files are older, then lh serve again.
+version=$("$lh" version | cut -d' ' -f2)
+sed 's/^version = .*/version = 0.1.0/' .localhub/config >"$work/config" && mv "$work/config" .localhub/config
+http 200 GET /api/projects
+has '"name":"serve","urlName":"serve"'
+has '"version":"0.1.0"'
+http 200 GET /api/update
+has '{"version":"'"$version"'","installedVersion":"'"$version"'","path":"'
+has '"outdated":["serve"]}'
+http 405 PUT /api/update
+http 200 POST /api/update
+has '{"restarts":true,"failures":[]}'
+for _ in $(seq 50); do
+    sleep 0.1
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
+done
+kill -0 "$serve_pid" 2>/dev/null || fail "lh serve did not come back: $(cat "$work/serve.log")"
+contains .localhub/config "version = $version"
+http 200 GET /api/update
+has '"outdated":[]}'
+[ "$(grep -c '^Serving ' "$work/serve.log")" = 2 ] || fail "lh serve did not start again: $(cat "$work/serve.log")"
 # It finds new commits in every project.
 clean
 stop_serve

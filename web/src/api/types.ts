@@ -409,6 +409,26 @@ export interface ProjectSummary {
   lastActivityAt: string | null;
   /** Why it cannot be opened. */
   problem: string | null;
+  /** The version of lh that wrote its files; empty if none did, null if they cannot be read. */
+  version: string | null;
+}
+
+/** `GET /api/update`: what the Update localhub button would do. */
+export interface UpdateStatus {
+  /** The version of lh serve that answers. */
+  version: string;
+  /** The version of the lh installed where lh serve started from; null if it cannot run. */
+  installedVersion: string | null;
+  /** Where that lh is. */
+  path: string;
+  /** The names of the projects whose files are older than the installed lh. */
+  outdated: string[];
+}
+
+/** `POST /api/update`: lh serve starts again unless `lh update` failed in a project. */
+export interface UpdateResult {
+  restarts: boolean;
+  failures: { name: string; output: string }[];
 }
 
 export interface Registration {
