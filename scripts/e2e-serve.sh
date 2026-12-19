@@ -80,6 +80,13 @@ has "location: /"$'\r'
 http 200 GET /app.js
 has "content-type: text/javascript"
 http 200 GET /app.css
+# The Mermaid frame may load the CDN; the page may not.
+http 200 GET /mermaid.html
+has "script-src 'self' https://cdn.jsdelivr.net"
+http 200 GET /mermaid.js
+has "mermaid@"
+http 200 GET /
+lacks "cdn.jsdelivr.net"
 good_cookie=$cookie
 cookie=""
 http 401 GET /

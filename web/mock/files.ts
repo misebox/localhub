@@ -36,7 +36,8 @@ export function readConfig(text: string): Config {
 const logo = (version: number) => `PNG\0${version}`;
 
 export const FIRST_FILES: Changes = {
-  "README.md": "# example\n\nA small web app.\n\n## Start\n\n    bun install\n    bun run dev\n",
+  "README.md":
+    "# example\n\nA small web app.\n\n## Start\n\n    bun install\n    bun run dev\n\n## Flow\n\n```mermaid\nflowchart LR\n  login[Login form] --> api[Login API] --> session[Session]\n```\n",
   "assets/logo.png": logo(1),
   "docs/old-api.md": "# Old API\n\n- GET /user\n- POST /user\n",
   "docs/tasks.md": "# Finished tasks\n",

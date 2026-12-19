@@ -20,7 +20,8 @@ export function escapeHtml(text: string): string {
 
 function renderFence(fence: string): string {
   const code = fence.replace(/^```.*\n?/, "").replace(/```$/, "");
-  return `<pre><code>${escapeHtml(code)}</code></pre>`;
+  const open = /^```mermaid\b/.test(fence) ? '<pre class="mermaid">' : "<pre>";
+  return `${open}<code>${escapeHtml(code)}</code></pre>`;
 }
 
 function renderBlocks(text: string): string {

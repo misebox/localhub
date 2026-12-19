@@ -887,9 +887,23 @@ const page: Reply = .{
     }},
 };
 
+/// The frame that draws a Mermaid diagram. Only it may run the code from the CDN; the page
+/// sandboxes it without allow-same-origin, so that code cannot reach lh.
+const mermaid_frame: Reply = .{
+    .content_type = "text/html; charset=utf-8",
+    .body = @embedFile("../resources/mermaid.html"),
+    .headers = &.{.{
+        .name = "content-security-policy",
+        .value = "default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; " ++
+            "img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    }},
+};
+
 fn assetOf(path: []const u8) ?Reply {
     if (std.mem.eql(u8, path, "/app.js")) return .{ .content_type = "text/javascript; charset=utf-8", .body = @embedFile("app.js") };
     if (std.mem.eql(u8, path, "/app.css")) return .{ .content_type = "text/css; charset=utf-8", .body = @embedFile("app.css") };
+    if (std.mem.eql(u8, path, "/mermaid.html")) return mermaid_frame;
+    if (std.mem.eql(u8, path, "/mermaid.js")) return .{ .content_type = "text/javascript; charset=utf-8", .body = @embedFile("../resources/mermaid.js") };
     return null;
 }
 

@@ -1189,6 +1189,13 @@ a.label-chip {
   background: none;
   font-size: inherit;
 }
+/* A Mermaid diagram, drawn in place of its block. */
+.mermaid-frame {
+  display: block;
+  width: 100%;
+  margin: 1em 0;
+  border: 0;
+}
 .revisions {
   margin: 0;
   padding: 0;
