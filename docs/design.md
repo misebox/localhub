@@ -1147,7 +1147,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/settings/triggers/new` | trigger の追加。Events はチェックボックスで選ぶ |
 | `/settings/triggers/<name>` | trigger の内容。event、ブランチ、paths、順に実行する command、マージの条件に入っているか、ベースブランチでの最新の job を出し、Edit と Delete を置く |
 | `/settings/triggers/<name>/edit` | trigger の編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
-| `/settings/labels` | Labels タブ。label の名前と色の変更、削除 |
+| `/settings/labels` | Labels タブ。label を 1 行ずつ名前の順に出す。行には色の見本、その色で塗った名前の入力欄、右寄せの issue の数、Delete を置く。数を押すとその label の issue の一覧を開く。issue がなければ No issues と出す。名前を変えると Rename が出て、Enter か Rename で保存し、Esc で戻す。色の見本を押すと 16 色の見本が開き、押した色にすぐ変わる。今の色にはチェックを付ける。Esc か Done で閉じる。上の行の入力欄と Add label で追加する。Delete は確かめてから行う |
 | `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定の変更。マージの設定の並びに、マージ前に成功が必要な trigger を、events に `proposal` を含む trigger のチェックボックスで出す |
 | `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |

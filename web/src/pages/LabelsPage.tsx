@@ -1,30 +1,17 @@
-import { createSignal, For, Loading, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { LabelColor, LabelEntry, LabelList } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
-import { LabelChip } from "../components/LabelChip.tsx";
 import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { listHref } from "../lists/listQuery.ts";
 import { to } from "../project.ts";
-import {
-  Button,
-  Dialog,
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  EmptyState,
-  SelectInput,
-  Skeleton,
-  TextField,
-  TextFieldInput,
-} from "../ui";
+import { Button, EmptyState, Skeleton, TextFieldInput } from "../ui";
 
 export function LabelsPage() {
   const list = createRemote<LabelList>(() => "/api/labels");
-  const [isAdding, setIsAdding] = createSignal(false);
   return (
     <>
       <SettingsHeader tab="Labels" />
@@ -33,28 +20,23 @@ export function LabelsPage() {
         on the page of the issue or with <code>lh issue label</code>.
       </p>
       <Loading fallback={<Skeleton height="12rem" />}>
-        <Show
-          when={list().labels.length < list().maxCount}
-          fallback={<p class="muted">A project can have {list().maxCount} labels at most.</p>}
-        >
-          <p>
-            <Button variant="primary" onClick={() => setIsAdding(true)}>
-              Add label
-            </Button>
-          </p>
-        </Show>
-        <AddLabelDialog
-          open={isAdding()}
-          maxName={list().maxName}
-          onClose={() => setIsAdding(false)}
-        />
-        <Show when={list().labels.length > 0} fallback={<EmptyState title="No labels yet" />}>
+        <div class="labels-head">
           <p class="muted">
             {list().labels.length} of {list().maxCount} labels
           </p>
-          <ul class="label-rows">
+          <Show
+            when={list().labels.length < list().maxCount}
+            fallback={<p class="muted">A project can have {list().maxCount} labels at most.</p>}
+          >
+            <AddLabelForm maxName={list().maxName} />
+          </Show>
+        </div>
+        <Show when={list().labels.length > 0} fallback={<EmptyState title="No labels yet" />}>
+          <ul class="label-table">
             <For each={list().labels} keyed={(label: LabelEntry) => label.name}>
-              {(label) => <LabelRow label={label()} colors={list().colors} />}
+              {(label) => (
+                <LabelRow label={label()} colors={list().colors} maxName={list().maxName} />
+              )}
             </For>
           </ul>
         </Show>
@@ -64,17 +46,7 @@ export function LabelsPage() {
 }
 
 /** A new label gets the color that the fewest labels have; its row changes it. */
-function AddLabelDialog(props: { open: boolean; maxName: number; onClose: () => void }) {
-  return (
-    <Dialog open={props.open} onClose={() => props.onClose()} size="sm">
-      <Show when={props.open}>
-        <AddLabelForm maxName={props.maxName} onClose={() => props.onClose()} />
-      </Show>
-    </Dialog>
-  );
-}
-
-function AddLabelForm(props: { maxName: number; onClose: () => void }) {
+function AddLabelForm(props: { maxName: number }) {
   const task = createTask();
   const [name, setName] = createSignal("");
   const isEmpty = () => name().trim() === "";
@@ -82,82 +54,141 @@ function AddLabelForm(props: { maxName: number; onClose: () => void }) {
   async function add(): Promise<void> {
     if (isEmpty()) return;
     if (await task.run(() => sendJson("POST", "/api/labels", { name: name().trim() }))) {
-      props.onClose();
+      setName("");
     }
   }
 
   return (
     <form
+      class="label-add"
       onSubmit={(event) => {
         event.preventDefault();
         void add();
       }}
     >
-      <DialogHeader>Add a label</DialogHeader>
-      <DialogBody>
-        <TextField
-          label="Name"
-          hint={`Up to ${props.maxName} characters`}
-          value={name()}
-          onInput={setName}
-        />
-        <ErrorText message={task.error()} />
-      </DialogBody>
-      <DialogFooter>
-        <Button onClick={() => props.onClose()}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={isEmpty()} loading={task.isBusy()}>
-          Add label
-        </Button>
-      </DialogFooter>
+      <TextFieldInput
+        size="sm"
+        aria-label="Name of the new label"
+        placeholder="New label"
+        maxlength={props.maxName}
+        value={name()}
+        onInput={setName}
+      />
+      <Button
+        size="sm"
+        type="submit"
+        variant="primary"
+        disabled={isEmpty()}
+        loading={task.isBusy()}
+      >
+        Add label
+      </Button>
+      <ErrorText message={task.error()} />
     </form>
   );
 }
 
-/** One label: rename it, give it another color or delete it. */
-function LabelRow(props: { label: LabelEntry; colors: readonly LabelColor[] }) {
+const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`;
+
+/** One label: its color, its name and its issues. Each changes in place. */
+function LabelRow(props: { label: LabelEntry; colors: readonly LabelColor[]; maxName: number }) {
   const task = createTask();
   const [name, setName] = createSignal(() => props.label.name);
+  const [isPicking, setIsPicking] = createSignal(false);
   const [isDeleting, setIsDeleting] = createSignal(false);
+  let swatch: HTMLButtonElement | undefined;
+  const paletteId = createUniqueId();
   const path = () => `/api/labels?${new URLSearchParams({ name: props.label.name })}`;
   const change = (body: { name?: string; color?: LabelColor }) =>
-    void task.run(() => sendJson("PATCH", path(), body));
+    task.run(() => sendJson("PATCH", path(), body));
   const isRenamed = () => name().trim() !== "" && name().trim() !== props.label.name;
+  const closePalette = () => {
+    setIsPicking(false);
+    swatch?.focus();
+  };
+
   return (
-    <li>
-      <span class="row-actions">
-        <LabelChip name={props.label.name} color={props.label.color} />
-        <a href={to(listHref("issue", { state: "all", labels: [props.label.name] }))}>
-          {props.label.issueCount} {props.label.issueCount === 1 ? "issue" : "issues"}
-        </a>
-      </span>
+    <li class={`label-row label-${props.label.color}`}>
+      <button
+        ref={(element) => {
+          swatch = element;
+        }}
+        type="button"
+        class="label-swatch"
+        aria-label={`Color of ${props.label.name}: ${props.label.color}`}
+        title={props.label.color}
+        aria-expanded={isPicking() ? "true" : "false"}
+        aria-controls={paletteId}
+        onClick={() => setIsPicking(!isPicking())}
+      />
       <form
-        class="row-actions"
+        class="label-name"
         onSubmit={(event) => {
           event.preventDefault();
-          if (isRenamed()) change({ name: name() });
+          if (isRenamed()) void change({ name: name().trim() });
         }}
       >
-        <TextFieldInput
-          size="sm"
+        <input
+          class="label-name-input"
           aria-label={`Name of ${props.label.name}`}
+          maxlength={props.maxName}
           value={name()}
-          onInput={setName}
+          onInput={(event) => setName(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setName(props.label.name);
+          }}
         />
-        <Button size="sm" type="submit" disabled={!isRenamed() || task.isBusy()}>
-          Rename
-        </Button>
-        <SelectInput
-          aria-label={`Color of ${props.label.name}`}
-          size="sm"
-          value={props.label.color}
-          options={props.colors.map((color) => ({ value: color, label: color }))}
-          disabled={task.isBusy()}
-          onChange={(color) => change({ color })}
-        />
-        <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
-          Delete
-        </Button>
+        <Show when={isRenamed()}>
+          <Button size="sm" type="submit" loading={task.isBusy()}>
+            Rename
+          </Button>
+        </Show>
       </form>
+      <Show when={props.label.issueCount > 0} fallback={<span class="label-usage">No issues</span>}>
+        <a
+          class="label-usage"
+          href={to(listHref("issue", { state: "all", labels: [props.label.name] }))}
+        >
+          {issues(props.label.issueCount)}
+        </a>
+      </Show>
+      <Button
+        size="sm"
+        variant="ghost"
+        class="label-delete"
+        aria-label={`Delete ${props.label.name}`}
+        onClick={() => setIsDeleting(true)}
+      >
+        Delete
+      </Button>
+      <Show when={isPicking()}>
+        <div
+          id={paletteId}
+          class="label-palette"
+          role="group"
+          aria-label={`Color of ${props.label.name}`}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closePalette();
+          }}
+        >
+          <For each={props.colors}>
+            {(color) => (
+              <button
+                type="button"
+                class={`label-swatch label-${color}`}
+                aria-label={color}
+                title={color}
+                aria-pressed={color === props.label.color ? "true" : "false"}
+                disabled={task.isBusy()}
+                onClick={() => void change({ color })}
+              />
+            )}
+          </For>
+          <Button size="sm" variant="ghost" onClick={closePalette}>
+            Done
+          </Button>
+        </div>
+      </Show>
       <ErrorText message={task.error()} />
       <ConfirmDialog
         open={isDeleting()}
@@ -168,8 +199,9 @@ function LabelRow(props: { label: LabelEntry; colors: readonly LabelColor[] }) {
         onClose={() => setIsDeleting(false)}
       >
         <p>
-          It is taken off {props.label.issueCount}{" "}
-          {props.label.issueCount === 1 ? "issue" : "issues"}. The issues stay.
+          <Show when={props.label.issueCount > 0} fallback="No issue has it.">
+            It is taken off {issues(props.label.issueCount)}. The issues stay.
+          </Show>
         </p>
       </ConfirmDialog>
     </li>
