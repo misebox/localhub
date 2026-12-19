@@ -11,6 +11,7 @@ import {
   type TriggerFields,
   type Triggers,
 } from "../api/types.ts";
+import { JobSummary } from "../commands/JobSummary.tsx";
 import { commandHref, parseLines } from "../commands/runs.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
@@ -93,7 +94,7 @@ export function TriggersPage() {
       header: "",
       align: "end",
       render: (_, { name }) => (
-        <a class="so-button so-button--ghost so-button--sm" href={triggerHref(name)}>
+        <a class="so-button so-button--ghost so-button--sm" href={`${triggerHref(name)}/edit`}>
           Edit
         </a>
       ),
@@ -136,9 +137,9 @@ export function TriggersPage() {
   );
 }
 
-function CancelLink() {
+function CancelLink(props: { href: string }) {
   return (
-    <a class="so-button so-button--ghost so-button--md" href={to(LIST_HREF)}>
+    <a class="so-button so-button--ghost so-button--md" href={props.href}>
       Cancel
     </a>
   );
@@ -155,7 +156,7 @@ export function NewTriggerPage() {
         <TriggerForm
           names={names()}
           submitLabel="Add trigger"
-          actions={<CancelLink />}
+          actions={<CancelLink href={to(LIST_HREF)} />}
           onSave={async (fields) => {
             await sendJson("POST", "/api/triggers", fields);
             navigate(to(LIST_HREF));
@@ -166,37 +167,93 @@ export function NewTriggerPage() {
   );
 }
 
+/** The trigger named in the URL, with the newest job of it on the base branch. */
+function readTrigger(name: () => string) {
+  const triggers = createRemote<Triggers>(() => "/api/triggers");
+  const wanted = () => name().toLowerCase();
+  return {
+    trigger: () => triggers().triggers.find((trigger) => trigger.name.toLowerCase() === wanted()),
+    baseJob: () => triggers().baseJobs.find((job) => job.trigger.toLowerCase() === wanted()),
+  };
+}
+
+function NoTrigger(props: { name: string }) {
+  return (
+    <EmptyState
+      title={`There is no trigger ${props.name}`}
+      action={<a href={to(LIST_HREF)}>Back to the triggers</a>}
+    />
+  );
+}
+
 export function TriggerPage() {
   const params = useParams<{ name: string }>();
-  const navigate = useNavigate();
-  const triggers = createRemote<Triggers>(() => "/api/triggers");
-  const names = commandNames();
+  const found = readTrigger(() => params.name);
   const [isDeleting, setIsDeleting] = createSignal(false);
-  const found = () =>
-    triggers().triggers.find((trigger) => trigger.name.toLowerCase() === params.name.toLowerCase());
   return (
     <>
       <ProjectHeader tab="Triggers" />
       <Loading fallback={<Skeleton height="16rem" />}>
-        <Show
-          when={found()}
-          fallback={
-            <EmptyState
-              title={`There is no trigger ${params.name}`}
-              action={<a href={to(LIST_HREF)}>Back to the triggers</a>}
-            />
-          }
-        >
+        <Show when={found.trigger()} fallback={<NoTrigger name={params.name} />}>
           {(trigger) => (
             <>
-              <h2>{trigger().name}</h2>
+              <div class="title-bar">
+                <h2>{trigger().name}</h2>
+                <span class="row-actions">
+                  <a
+                    class="so-button so-button--neutral so-button--md"
+                    href={`${triggerHref(trigger().name)}/edit`}
+                  >
+                    Edit
+                  </a>
+                  <Button variant="danger" onClick={() => setIsDeleting(true)}>
+                    Delete
+                  </Button>
+                </span>
+              </div>
+              <TriggerView trigger={trigger()} />
+              <Show when={found.baseJob()}>
+                {(job) => (
+                  <>
+                    <h2>Last job on the base branch</h2>
+                    <JobSummary job={job()} />
+                  </>
+                )}
+              </Show>
+              <DeleteTriggerDialog
+                name={trigger().name}
+                open={isDeleting()}
+                onClose={() => setIsDeleting(false)}
+              />
+            </>
+          )}
+        </Show>
+      </Loading>
+    </>
+  );
+}
+
+export function EditTriggerPage() {
+  const params = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const found = readTrigger(() => params.name);
+  const names = commandNames();
+  const [isDeleting, setIsDeleting] = createSignal(false);
+  return (
+    <>
+      <ProjectHeader tab="Triggers" />
+      <Loading fallback={<Skeleton height="16rem" />}>
+        <Show when={found.trigger()} fallback={<NoTrigger name={params.name} />}>
+          {(trigger) => (
+            <>
+              <h2>Edit {trigger().name}</h2>
               <TriggerForm
                 trigger={trigger()}
                 names={names()}
                 submitLabel="Save trigger"
                 actions={
                   <>
-                    <CancelLink />
+                    <CancelLink href={triggerHref(trigger().name)} />
                     <Button class="is-end" variant="danger" onClick={() => setIsDeleting(true)}>
                       Delete trigger
                     </Button>
@@ -204,27 +261,65 @@ export function TriggerPage() {
                 }
                 onSave={async (fields) => {
                   await sendJson("PATCH", pathOf(trigger().name), fields);
-                  navigate(to(LIST_HREF));
+                  navigate(triggerHref(fields.name ?? trigger().name));
                 }}
               />
-              <ConfirmDialog
+              <DeleteTriggerDialog
+                name={trigger().name}
                 open={isDeleting()}
-                title={`Delete ${trigger().name}?`}
-                confirmLabel="Delete trigger"
-                variant="danger"
-                onConfirm={async () => {
-                  await sendJson("DELETE", pathOf(trigger().name));
-                  navigate(to(LIST_HREF));
-                }}
                 onClose={() => setIsDeleting(false)}
-              >
-                <p>Its running jobs go on to the end. Their runs and logs stay.</p>
-              </ConfirmDialog>
+              />
             </>
           )}
         </Show>
       </Loading>
     </>
+  );
+}
+
+function DeleteTriggerDialog(props: { name: string; open: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  return (
+    <ConfirmDialog
+      open={props.open}
+      title={`Delete ${props.name}?`}
+      confirmLabel="Delete trigger"
+      variant="danger"
+      onConfirm={async () => {
+        await sendJson("DELETE", pathOf(props.name));
+        navigate(to(LIST_HREF));
+      }}
+      onClose={() => props.onClose()}
+    >
+      <p>Its running jobs go on to the end. Their runs and logs stay.</p>
+    </ConfirmDialog>
+  );
+}
+
+function TriggerView(props: { trigger: Trigger }) {
+  return (
+    <dl class="field-list">
+      <dt>On</dt>
+      <dd>{props.trigger.events.join(", ")}</dd>
+      <dt>Branches</dt>
+      <dd>{listOrAll(props.trigger.branches)}</dd>
+      <dt>Paths</dt>
+      <dd>{listOrAll(props.trigger.paths)}</dd>
+      <dt>Commands, in order</dt>
+      <dd>
+        <ol>
+          <For each={props.trigger.commands}>
+            {(name) => (
+              <li>
+                <a href={commandHref(name)}>{name}</a>
+              </li>
+            )}
+          </For>
+        </ol>
+      </dd>
+      <dt>Required to merge</dt>
+      <dd>{props.trigger.isRequired ? "Yes" : "No"}</dd>
+    </dl>
   );
 }
 

@@ -250,7 +250,7 @@ function RunsOn(props: { command: Command }) {
       </Show>
       <For each={props.command.triggers}>
         {(trigger) => (
-          <a class="tag" href={to("/project/triggers")}>
+          <a class="tag" href={to(`/project/triggers/${encodeURIComponent(trigger)}`)}>
             {trigger}
           </a>
         )}

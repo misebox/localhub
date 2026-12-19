@@ -1070,7 +1070,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
 | `/project/triggers` | トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
 | `/project/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |
-| `/project/triggers/<name>` | トリガーの編集と削除 |
+| `/project/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
+| `/project/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
 | `/13` | item。`/13#2` はコメント 2 |
