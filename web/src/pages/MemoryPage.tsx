@@ -79,7 +79,10 @@ function PatternRow(props: { pattern: Pattern }) {
               <span class="tag">{props.pattern.context}</span>
               <span class="muted">{props.pattern.addedOn}</span>
               <span class="actions">
-                <CopyButton text={() => props.pattern.pattern} label={`pattern ${props.pattern.id}`} />
+                <CopyButton
+                  text={() => props.pattern.pattern}
+                  label={`pattern ${props.pattern.id}`}
+                />
                 <Button size="sm" variant="ghost" onClick={() => setIsEditing(true)}>
                   Edit
                 </Button>

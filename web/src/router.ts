@@ -6,7 +6,12 @@ import { CommandPage, CommandsPage, EditCommandPage } from "./pages/CommandsPage
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { GlobalSettingsPage } from "./pages/GlobalSettingsPage.tsx";
 import { RunPage } from "./pages/RunPage.tsx";
-import { EditTriggerPage, NewTriggerPage, TriggerPage, TriggersPage } from "./pages/TriggersPage.tsx";
+import {
+  EditTriggerPage,
+  NewTriggerPage,
+  TriggerPage,
+  TriggersPage,
+} from "./pages/TriggersPage.tsx";
 import { CommitPage } from "./pages/CommitPage.tsx";
 import { IssuesPage } from "./pages/IssuesPage.tsx";
 import {

@@ -115,7 +115,8 @@ pub fn forget(arena: Allocator, io: Io, id: []const u8) !void {
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
-        if (recordId(arena, line)) |found| if (std.mem.eql(u8, found, id)) {
+        const is_target = if (recordId(arena, line)) |found| std.mem.eql(u8, found, id) else false;
+        if (is_target) {
             is_removed = true;
             continue;
         }

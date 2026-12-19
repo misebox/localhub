@@ -329,7 +329,11 @@ test("a new issue gets the next number and its links", async () => {
 test("a pattern is added first, edited and forgotten", async () => {
   const handle = createMockApi();
   const added = await send(handle, "POST", "patterns", { pattern: "Use bun", context: " " });
-  expect(added.body.patterns[0]).toMatchObject({ id: "p003", pattern: "Use bun", context: "general" });
+  expect(added.body.patterns[0]).toMatchObject({
+    id: "p003",
+    pattern: "Use bun",
+    context: "general",
+  });
   expect((await send(handle, "POST", "patterns", { pattern: " " })).status).toBe(400);
   const edited = await send(handle, "PATCH", "patterns/p003", { context: "web" });
   expect(edited.body.patterns[0]).toMatchObject({ pattern: "Use bun", context: "web" });
