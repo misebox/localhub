@@ -8,6 +8,7 @@
 - 設定は `lh config get` / `lh config set <key> <value>` で確認・変更する
 - `lh` コマンドの出力を読んで、次のアクションを判断する
 - `git push` はユーザーの明示的な指示がある場合のみ
+- ラベル、依存、proposal の本文、worktree、スクリーンショット、図、コメントの確認といった習慣は `lh guide tips` に従う
 
 ## 作業の流れ
 1. `lh issue create "タイトル" --body "説明" --type <種類>` で issue を作る（ブランチはまだ作らない）。種類は必ず付ける。
@@ -22,7 +23,7 @@
 
    ラベルはユーザーが自分の軸で issue をまとめるためのもの。付けるときは `lh label list` にあるものを使い、頼まれない限り新しいラベルを作らない。
 2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
-3. `lh pr create --body "説明"` で proposal を作る（issue とタイトルは、ブランチから決まる）
+3. `lh pr create --body "何を、なぜ変え、どう確かめたか"` で proposal を作る（issue とタイトルは、ブランチから決まる）
 4. `lh pr diff <id>` で変更を見直し、`lh comment <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
 5. 直して commit し、`lh resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
 6. ユーザーの指示があれば `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）。指示なしで実行してよいのは、下の自律作業のときだけ

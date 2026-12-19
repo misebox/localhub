@@ -6,7 +6,7 @@ const cli = @import("../lib/cli.zig");
 const guide = @embedFile("../resources/guide.md");
 
 /// The "## <topic>:" sections of the guide, in order.
-const topics = "setup, plan, work, review, parallel, commands, settings, policy, remember, safety, data, remove";
+const topics = "setup, plan, work, review, parallel, tips, commands, settings, policy, remember, safety, data, remove";
 
 pub const usage =
     \\Usage: lh guide [<topic>]
@@ -45,6 +45,13 @@ test section {
     try std.testing.expectEqualStrings("## a: first\nA\n\n", section(doc, "a") orelse return error.TestUnexpectedResult);
     try std.testing.expectEqualStrings("## ab: second\nB\n", section(doc, "ab") orelse return error.TestUnexpectedResult);
     try std.testing.expect(section(doc, "b") == null);
+}
+
+test "the tips section names the commands for each habit" {
+    const tips = section(guide, "tips") orelse return error.TestUnexpectedResult;
+    for ([_][]const u8{ "lh issue label", "lh issue depends", "lh pr create --body", "--worktree", "lh attach", "mermaid", "lh show" }) |want| {
+        try std.testing.expect(std.mem.find(u8, tips, want) != null);
+    }
 }
 
 test "topics lists every section of the guide, in order" {

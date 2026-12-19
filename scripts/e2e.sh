@@ -134,6 +134,9 @@ has "## remove:"
 ok "$lh" guide work
 has "lh issue start 1"
 lacks "## plan:"
+ok "$lh" guide tips
+has "## tips:"
+has "lh attach"
 ng "$lh" guide nope
 has "topics: setup"
 absent .localhub
@@ -271,6 +274,7 @@ ok sh -c '"$0" session-start <"$1"' "$lh" "$work/input"
 has '"hookEventName":"SessionStart"'
 has 'lh ask-watch:'
 has 'lh wait'
+has 'lh guide tips'
 has 'Write tests first.'
 lacks 'lh policy` で読む'
 cd "$here" || exit 1

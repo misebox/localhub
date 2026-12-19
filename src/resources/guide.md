@@ -327,6 +327,24 @@ outside the repository gets "not a localhub project".
 - Use `--depends` so no agent starts an issue before the work it needs is
   closed.
 
+## tips: work well with lh
+
+- Label issues so a person sees the kinds of work at a glance:
+  `lh issue label 3 UI`. Use the labels in `lh label list`.
+- Give an issue the issues it needs: `lh issue depends 3 1,2`. The list
+  shows "waits for #1", and the dependency tree in `lh serve` follows them.
+- Give every proposal a body that says what changed, why, and how it was
+  checked: `lh pr create --body "..."`.
+- When someone else uses the main checkout, work in a worktree:
+  `lh issue start 3 --worktree`.
+- When a change alters how the pages look, attach screenshots:
+  `lh attach 4 before.png after.png`. Put the Markdown it prints in the
+  body or a comment.
+- When a change alters the architecture, add a diagram: a code block that
+  starts with "```mermaid" in the body. The pages draw it.
+- Read the comments on a proposal with `lh show 4` before you approve or
+  merge it.
+
 ## commands: run tests and builds
 
 Name the commands of the project once, then run them by name:
