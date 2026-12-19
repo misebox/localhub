@@ -53,10 +53,12 @@ function ItemFrame(props: { id: string; children?: JSX.Element }) {
               </Show>
             </>
           }
+          tabs={
+            <Show when={asProposal(session.item)}>
+              {(proposal) => <ProposalTabs proposal={proposal()} />}
+            </Show>
+          }
         />
-        <Show when={asProposal(session.item)}>
-          {(proposal) => <ProposalTabs proposal={proposal()} />}
-        </Show>
         {props.children}
       </Loading>
     </ItemContext>
