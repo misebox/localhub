@@ -440,4 +440,5 @@ test {
     _ = @import("cmd/install_claude.zig");
     _ = @import("lib/running.zig");
     _ = @import("lib/db/commands.zig");
+    _ = @import("lib/glob.zig");
 }
