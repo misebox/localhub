@@ -50,7 +50,9 @@ stateDiagram-v2
 - 閉じると `blocked` と `draft` の印は外れる。`reopen` は、閉じる前に `draft` の印があれば戻す。`blocked` の印は戻さない。
 - merged の proposal は reopen できない。
 - 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
-- 印は、一覧の行と item の見出しで状態の横に出す。
+- 印は、item の見出しで状態の横に出す。一覧の State 列は、印があれば印だけを、なければ状態を出す。
+- issue の一覧は、コメントの数と未解決の数を Comments 列にまとめて出す。
+- 幅が狭いと、一覧は余白を詰め、Created、issue の Branches、proposal の Issues の順に列を隠す。640px 以下では 1 行を、タイトルとその下の残りに分けて出す。
 
 ## issue の種類
 
@@ -216,7 +218,7 @@ issue と proposal の本文、コメント、返信に付けられる。短い�
 - 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、同じものをもう一度選ぶと外れる。ほかの場所を押すか Esc で閉じる。
 - 付いたものは、絵文字と付けた人の名前を並べて表示する。文字はホバーしたときに出す。
 - 1 つの本文やコメントに付けられるのは、1 人 1 つ。別のものを選ぶと入れ替わる。付けた人だけが外せる。
-- 判定、resolve、未解決の数、Last updated は変えない。
+- 判定、resolve、未解決の数、Updated は変えない。
 - 削除したものには付けられない。
 
 ## AI への確認の依頼
@@ -225,7 +227,7 @@ issue と proposal を AI に見てもらう。`Ask agent` を押すと依頼に
 
 - 編集しただけでは依頼にならない。
 - 1 つの item で待てる依頼は 1 つ。AI が見るまでは取り消せる。
-- 依頼、取り消し、AI が見たことは、イベントに残す。どれも Last updated を変えない。
+- 依頼、取り消し、AI が見たことは、イベントに残す。どれも Updated を変えない。
 - 画面の見出しに、`waiting for agent`、AI が見たら `Seen by claude-code` と時刻を出す。AI がその後にコメントすると消す。
 
 ### AI が見る
@@ -783,7 +785,7 @@ erDiagram
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue かラベルが消えると一緒に消える。
 
-- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Last updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
+- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
 - `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。

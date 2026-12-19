@@ -694,6 +694,19 @@ tbody a:not(.row-link) {
   align-items: start;
   gap: 4px;
 }
+/* In a list, a branch name stays on one line and is cut; its title has it whole. */
+.so-table .branches {
+  max-width: 14em;
+}
+.so-table .branches .branch {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.so-table .branches code {
+  white-space: nowrap;
+}
 .branch code {
   color: var(--signal);
   overflow-wrap: anywhere;
@@ -707,6 +720,27 @@ tbody a:not(.row-link) {
   color: var(--blocked);
   font: 620 12px/20px var(--ui);
   text-align: center;
+}
+.comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.comment-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.comment-count svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+/* The title keeps room to read; the other columns scroll sideways first. */
+.so-table td:has(.row-link) {
+  min-width: 16em;
 }
 
 /* Item */
@@ -1932,6 +1966,45 @@ a.label-chip {
   margin: 0;
 }
 
+/* Lists get dense before they turn into cards. */
+@media (max-width: 1200px) {
+  .so-table__cell {
+    padding: 8px 10px;
+  }
+  .so-table__cell:first-child {
+    padding-left: 14px;
+  }
+}
+/* Updated stays; Created is the column to give up. */
+@media (max-width: 1100px) {
+  .issue-list th:nth-last-child(2),
+  .so-table td:has(> .created) {
+    display: none;
+  }
+  .so-table__cell {
+    padding: 8px 7px;
+  }
+  .so-table td:has(.row-link) {
+    min-width: 12em;
+  }
+}
+/* Then the links that the item's page has too. */
+@media (max-width: 900px) {
+  .issue-list th:nth-last-child(4),
+  .issue-list td:has(> .branches),
+  .proposal-list th:nth-last-child(2),
+  .proposal-list td:has(> .item-links) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .so-table__cell {
+    padding: 8px 5px;
+  }
+  .so-table td:has(.row-link) {
+    min-width: 9em;
+  }
+}
 @media (max-width: 900px) {
   .item-columns {
     grid-template-columns: minmax(0, 1fr);
@@ -1997,7 +2070,8 @@ a.label-chip {
   /* The page of the item has these links. */
   .so-table td:has(> .branches),
   .so-table td:has(> .item-links),
-  .so-table td:has(> .comment-count),
+  .so-table td:has(> .comments):not(:has(.count)),
+  .so-table .comment-count,
   .so-table td:has(> .created),
   .so-table td:empty,
   .so-table td:has(> :empty:only-child),
