@@ -120,8 +120,12 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   );
 }
 
-/** Height of the top bar, which covers the top of the page. */
-const TOP_BAR_PX = 57;
+/** Height of the top bar, which covers the top of the page: `--top-bar` in the styles. */
+function topBarPx(): number {
+  return Number.parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue("--top-bar"),
+  );
+}
 
 /** Height of the header once it has shrunk all the way. */
 const SHRUNK_PX = 48;
@@ -165,7 +169,7 @@ function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkP
     spacer.style.height = "0px";
     const fullHeight = header.offsetHeight;
     const actionsTop = meta.offsetTop;
-    const scrolled = Math.max(0, TOP_BAR_PX - start.getBoundingClientRect().top);
+    const scrolled = Math.max(0, topBarPx() - start.getBoundingClientRect().top);
     const isShrinking = scrolled > 0 && !header.classList.contains("is-editing");
     const height = isShrinking ? Math.max(SHRUNK_PX, fullHeight - scrolled) : fullHeight;
     const shrink = Math.min(1, (fullHeight - height) / Math.max(1, fullHeight - SHRUNK_PX));

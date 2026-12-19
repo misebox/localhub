@@ -1148,6 +1148,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 - 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Docs、Settings。
 
 - 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と印を出す。
+- 幅 640px 以下では、上部メニューを 2 行目に出し、入りきらなければ横にスクロールする。item の見出しのボタンはメタ情報の下に並べ、見出しが縮むと隠れる。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
