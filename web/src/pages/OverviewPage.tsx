@@ -94,6 +94,7 @@ function ActiveItems<T extends IssueSummary | ProposalSummary>(props: ActiveItem
             fallback={<p class="muted">No active {props.title.toLowerCase()}</p>}
           >
             <Table
+              class={`${props.kind}-list`}
               aria-label={props.title}
               columns={columns()}
               data={list.items}

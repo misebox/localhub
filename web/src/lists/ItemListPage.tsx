@@ -134,6 +134,7 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
             fallback={<EmptyState title={`No ${props.title.toLowerCase()} match`} />}
           >
             <Table
+              class={`${props.kind}-list`}
               aria-label={props.title}
               columns={columns()}
               data={rows()}

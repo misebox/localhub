@@ -3,7 +3,7 @@ import type { IssueSummary, ProposalSummary } from "../api/types.ts";
 import { Age } from "../components/Age.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { LabelChips } from "../components/LabelChip.tsx";
-import { ItemStateLabel, StateLabel } from "../components/StateLabel.tsx";
+import { StateLabel } from "../components/StateLabel.tsx";
 import { markOf } from "../marks.ts";
 import type { Column } from "../ui";
 import type { IssueRow, TreePlace } from "./issueTree.ts";
@@ -21,7 +21,7 @@ const idColumn: Column<Summary> = {
 };
 
 const createdColumn = ageColumn("createdAt", "Created");
-const updatedColumn = ageColumn("updatedAt", "Last updated");
+const updatedColumn = ageColumn("updatedAt", "Updated");
 
 function ageColumn(key: "createdAt" | "updatedAt", header: string): Column<Summary> {
   return {
@@ -38,16 +38,53 @@ function ageColumn(key: "createdAt" | "updatedAt", header: string): Column<Summa
   };
 }
 
+function UnresolvedCount(props: { count: number }) {
+  return (
+    <Show when={props.count > 0}>
+      <span class="count" title={`${props.count} unresolved`}>
+        {props.count}
+      </span>
+    </Show>
+  );
+}
+
 const unresolvedColumn: Column<Summary> = {
   key: "unresolvedCount",
   header: "Unresolved",
   align: "end",
-  render: (_, item) => (
-    <Show when={item.unresolvedCount > 0}>
-      <span class="count">{item.unresolvedCount}</span>
-    </Show>
+  render: (_, item) => <UnresolvedCount count={item.unresolvedCount} />,
+};
+
+/** The comments of an issue, and beside them how many are unresolved. */
+const commentsColumn: Column<IssueSummary> = {
+  key: "commentCount",
+  header: "Comments",
+  align: "end",
+  nowrap: true,
+  render: (_, issue) => (
+    <span class="comments">
+      <Show when={issue.commentCount > 0}>
+        <span class="comment-count" title={`${issue.commentCount} comments`}>
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path d="M2.5 3h11v7.5h-6l-3 2.5v-2.5h-2z" />
+          </svg>
+          {issue.commentCount}
+        </span>
+      </Show>
+      <UnresolvedCount count={issue.unresolvedCount} />
+    </span>
   ),
 };
+
+/** One label: the mark, such as blocked or merged, which tells the state too, else the state. */
+function stateColumn<T extends Summary>(): Column<T> {
+  return {
+    key: "state",
+    header: "State",
+    nowrap: true,
+    render: (_, item) => <StateLabel state={markOf(item) ?? item.state} />,
+  };
+}
 
 function TitleLink(props: { item: Summary }) {
   return (
@@ -114,11 +151,7 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
       </div>
     ),
   },
-  {
-    key: "state",
-    header: "State",
-    render: (_, issue) => <ItemStateLabel state={issue.state} mark={markOf(issue)} />,
-  },
+  stateColumn(),
   {
     key: "issueType",
     header: "Type",
@@ -142,17 +175,7 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
       </span>
     ),
   },
-  {
-    key: "commentCount",
-    header: "Comments",
-    align: "end",
-    render: (_, issue) => (
-      <Show when={issue.commentCount > 0}>
-        <span class="comment-count">{issue.commentCount}</span>
-      </Show>
-    ),
-  },
-  unresolvedColumn,
+  commentsColumn,
   createdColumn,
   updatedColumn,
 ];
@@ -199,11 +222,7 @@ export const PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
       </>
     ),
   },
-  {
-    key: "state",
-    header: "State",
-    render: (_, proposal) => <ItemStateLabel state={proposal.state} mark={markOf(proposal)} />,
-  },
+  stateColumn(),
   {
     key: "verdict",
     header: "Verdict",
