@@ -1,13 +1,16 @@
 const std = @import("std");
 const Io = std.Io;
+const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
+const json = @import("../lib/json.zig");
 
 pub const usage =
-    \\Usage: lh config get [<key>]
+    \\Usage: lh config get [<key>] [--json]
     \\       lh config set <key> <value>
     \\
-    \\Show or change .localhub/config.
+    \\Show or change .localhub/config. --json: one object with the keys in
+    \\camelCase, such as {"baseBranch":"main","requireResolved":false}.
     \\
     \\Keys:
     \\  base_branch             Branch that issue branches start from and proposals
@@ -25,8 +28,25 @@ pub fn run(allocator: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
     if (args.len == 0) return cli.write(io, usage);
     const sub = args[0];
     if (std.mem.eql(u8, sub, "get")) {
-        if (args.len > 2) cli.fail(io, "usage: lh config get [<key>]", .{});
-        try get(allocator, io, if (args.len == 2) parseKey(io, args[1]) else null);
+        var key: ?Key = null;
+        var is_json = false;
+        for (args[1..]) |arg| {
+            if (args_mod.isFlag(arg, "--json")) {
+                is_json = true;
+            } else if (key == null and !args_mod.isOption(arg)) {
+                key = parseKey(io, arg);
+            } else {
+                cli.fail(io, "usage: lh config get [<key>] [--json]", .{});
+            }
+        }
+        var cfg = try config_mod.read(allocator, io, config_mod.path);
+        defer cfg.deinit(allocator);
+        if (!is_json) return get(io, cfg, key);
+        var buffer: [4096]u8 = undefined;
+        var stdout = cli.stdoutWriter(io, &buffer);
+        try writeJson(&stdout.interface, cfg, key);
+        try stdout.interface.writeByte('\n');
+        try stdout.interface.flush();
     } else if (std.mem.eql(u8, sub, "set")) {
         if (args.len != 3) cli.fail(io, "usage: lh config set <key> <value>", .{});
         try set(allocator, io, parseKey(io, args[1]), args[2]);
@@ -40,14 +60,45 @@ fn parseKey(io: Io, text: []const u8) Key {
         cli.fail(io, "unknown key: {s} (run `lh config --help`)", .{text});
 }
 
-pub fn get(allocator: std.mem.Allocator, io: Io, key: ?Key) !void {
-    var cfg = try config_mod.read(allocator, io, config_mod.path);
-    defer cfg.deinit(allocator);
-
+pub fn get(io: Io, cfg: config_mod.Config, key: ?Key) !void {
     if (key) |k| {
         return cli.print(io, "{s}\n", .{value(cfg, k)});
     }
     for (std.enums.values(Key)) |k| try cli.print(io, "{t} = {s}\n", .{ k, value(cfg, k) });
+}
+
+/// `{"repositoryName":"x","version":"…","baseBranch":"","requireResolved":false,…}`,
+/// or the object of the one `key`.
+pub fn writeJson(w: *Io.Writer, cfg: config_mod.Config, key: ?Key) !void {
+    try w.writeByte('{');
+    var is_first = true;
+    for (std.enums.values(Key)) |k| {
+        if (key != null and key != k) continue;
+        if (!is_first) try w.writeByte(',');
+        is_first = false;
+        switch (k) {
+            inline else => |tag| {
+                try w.print("\"{s}\":", .{&json.camelCase(@tagName(tag))});
+                try json.write(w, @field(cfg, @tagName(tag)));
+            },
+        }
+    }
+    try w.writeByte('}');
+}
+
+test writeJson {
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const cfg: config_mod.Config = .{ .repository_name = "a \"b\"", .version = "1.0.0", .base_branch = "", .require_resolved = true, .delete_branch_on_merge = false };
+    try writeJson(&out.writer, cfg, null);
+    try std.testing.expectEqualStrings(
+        \\{"repositoryName":"a \"b\"","version":"1.0.0","baseBranch":"","requireResolved":true,"deleteBranchOnMerge":false}
+    , out.written());
+    out.clearRetainingCapacity();
+    try writeJson(&out.writer, cfg, .base_branch);
+    try std.testing.expectEqualStrings(
+        \\{"baseBranch":""}
+    , out.written());
 }
 
 fn value(cfg: config_mod.Config, key: Key) []const u8 {

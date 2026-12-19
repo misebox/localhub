@@ -1,26 +1,30 @@
 const std = @import("std");
+const App = @import("../lib/app.zig").App;
+const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
 const paths = @import("../lib/paths.zig");
 const policy = @import("../lib/policy.zig");
+const print_json = @import("print_json.zig");
+const project = @import("../api/project.zig");
 
 const Io = std.Io;
 
 pub const usage =
-    \\Usage: lh policy
+    \\Usage: lh policy [--json]
     \\       lh policy set <text>
     \\       lh policy set --file <path>
     \\
     \\Show or replace the policy of the project: Markdown with the rules for all its
     \\work. Claude Code reads it when a session starts. It is in .localhub/policy.md.
+    \\--json: as GET /api/policy of `lh serve` answers.
     \\
 ;
 
-pub fn run(gpa: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
+pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
+    const arena = app.arena;
+    const io = app.io;
     if (args.len == 0) return show(arena, io);
+    if (args.len == 1 and args_mod.isFlag(args[0], "--json")) return print_json.answer(app, try project.viewPolicy(app));
     if (!std.mem.eql(u8, args[0], "set")) cli.fail(io, "unknown policy subcommand: {s} (run `lh policy --help`)", .{args[0]});
 
     const text = if (args.len == 3 and std.mem.eql(u8, args[1], "--file"))

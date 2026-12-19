@@ -638,8 +638,8 @@ lh reply 13.2 <text>
 lh edit 13.2 --body <text>
 lh delete 13
 lh delete 13.2
-lh history 13
-lh history 13.2
+lh history 13 [--json]
+lh history 13.2 [--json]
 lh resolve 13.2... [--note <text>]
 lh unresolve 13.2...
 lh react 13 <name> [--remove]
@@ -696,35 +696,37 @@ lh update [--name <管理名>]
 lh install-claude [--global] [--dry-run]
 lh uninstall-claude [--global] [--dry-run]
 lh serve [--port <n>] [--no-open] [--no-auth]
-lh policy
+lh status [--json] [--web]
+lh policy [--json]
 lh policy set <text> | --file <path>
 lh memory add <pattern> [--context <ctx>]
 lh memory edit <id> [--pattern <text>] [--context <ctx>]
 lh memory search <query> [--json]
 lh memory list [--limit <n>] [--json]
 lh memory forget <id>
-lh config get [<key>]
+lh config get [<key>] [--json]
 lh config set <key> <value>
-lh command list
-lh command show <name>
+lh command list [--json]
+lh command show <name> [--json]
 lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
 lh command edit <name> [--name <new>] [--command <command>] [--description <text>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <KEY=VALUE>]... [--no-env] [--shortcut|--no-shortcut]
 lh command remove <name>
 lh run <name>
-lh run list [<name>] [--all]
-lh run show <run> / cancel <run>
-lh trigger list
-lh trigger show <name>
+lh run list [<name>] [--all] [--json]
+lh run show <run> [--json]
+lh run cancel <run>
+lh trigger list [--json]
+lh trigger show <name> [--json]
 lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]...
 lh trigger edit <name> [--name <new>] [--on <event>]... [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths]
 lh trigger require <name>... | --none
 lh trigger remove <name>
 lh pr check <id>
-lh label list
+lh label list [--json]
 lh label rename <name> <new>
 lh label color <name> <color>
 lh label delete <name>
-lh settings
+lh settings [--json]
 ```
 
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
@@ -741,7 +743,10 @@ lh settings
 - `lh memory list` と `lh memory search` は、パターンを 1 件 1 行で `p001 [web] Solid 2 has no classList` の形（id、`[context]`、文）で出し、文の位置を揃える。`search` は文と context の一部に、大文字と小文字を区別せずに当たるものを出す。`--json` は `GET /api/patterns` と同じ形で、順は文字の出力と同じ。
 - `lh settings` は、Settings のタブの順に `Policy:`、`Memory:`、`Commands:`、`Triggers:`、`Labels:`、`General:` の見出しを付けて、`lh policy`、memory の件数と新しい 10 件、`lh command list`、`lh trigger list`、`lh label list`、`lh config get` と同じ内容を出す。
 - `lh issue list` は label を `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
-- `--json` は API と同じ形を出す。
+- 読むだけのコマンドは `--json` を受け取り、文字の代わりに JSON を 1 行で出す。初期値は文字の出力。API に同じものがあれば、その応答と同じ形（`lh trigger show` は `{"trigger": …}` に `GET /api/triggers` の 1 件、`lh run list` は `{"runs": […]}` に `GET /api/commands/<name>` の `runs` と同じ run）。API にないものは、API と同じ camelCase のキーを使う。
+  - `lh status --json`：`{"repositoryName", "baseBranch", "branch", "issues": {"open", "blocked", "closed"}, "proposals": {"open", "draft", "closed", "merged"}, "patterns"}`
+  - `lh config get --json`：`{"repositoryName", "version", "baseBranch", "requireResolved", "deleteBranchOnMerge"}`。キーを指定すると、そのキーだけの object
+  - `lh settings --json`：キー `policy`、`memory`、`commands`、`triggers`、`labels`、`config` の 1 つの object。それぞれ各コマンドの `--json` と同じ形。`memory` は `{"total": <件数>, "patterns": [新しい 10 件]}`
 
 ## DB
 

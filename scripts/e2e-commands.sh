@@ -71,6 +71,10 @@ ok "$lh" command edit fail --description 'Fails on purpose'
 ok "$lh" command show HELLO
 has "env file:  vars.env"
 has "env:       BOTH=var"
+ok "$lh" command list --json
+has_json '"name":"fail","description":"Fails on purpose"'
+ok "$lh" command show hello --json
+has_json '"envFiles":["vars.env"],"env":[{"name":"BOTH","value":"var"}]'
 # Runs on a branch need sub/ in the commit.
 touch sub/.keep && git add sub/.keep vars.env && git commit -qm "Add sub"
 
@@ -96,9 +100,14 @@ has "failed      fail  here on main"
 # When the reader of the output goes away, lh stops quietly.
 "$lh" run list --all 2>"$out" | head -c 1 >/dev/null
 lacks "WriteFailed"
+ok "$lh" run list --json
+has_json '"name":"fail","line":"echo bad; exit 3","commandName":"fail","state":"failed","exitCode":3,"origin":"cli"'
 ok "$lh" run show 1
 has "Run 1: hello (succeeded)"
 has "hi file var"
+ok "$lh" run show 1 --json
+has_json '{"id":1,"name":"hello",'
+has '"log":"hi file var'
 exists .localhub/logs/hello/1.log
 ok "$lh" command edit hello --name greet --no-shortcut
 exists .localhub/logs/greet/1.log
@@ -169,6 +178,11 @@ has "docs       on proposal: envs"
 ok "$lh" trigger show DOCS
 has "path:      docs/**"
 has "path:      !docs/**/*.tmp"
+ok "$lh" trigger list --json
+has_json '"name":"check","events":["proposal"],"branches":[],"paths":[],"commands":["greet","fail"],"isRequired":true}'
+ok "$lh" trigger show docs --json
+has_json '{"trigger":{"id":'
+has '"paths":["docs/**","!docs/**/*.tmp"]'
 ok "$lh" command list
 has "(trigger check)"
 

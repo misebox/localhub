@@ -148,14 +148,7 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("items")) return try lists.answer(context, query);
     if (parts.match("items/#")) return try items_view.view(context, parts.number(1), .{});
     if (parts.match("items/#/revisions")) {
-        const id = parts.number(1);
-        const revisions = if (try query.getNumber(&app.db, app.arena, "comment")) |number|
-            try comments.listRevisions(&app.db, app.arena, id, number)
-        else blk: {
-            _ = try items.get(&app.db, app.arena, id);
-            break :blk try items.listRevisions(&app.db, app.arena, id);
-        };
-        return try json.text(app.arena, .{ .revisions = @as([]const items.Revision, revisions) });
+        return try items_view.listRevisions(app, parts.number(1), try query.getNumber(&app.db, app.arena, "comment"));
     }
     if (parts.match("attachments/#/preview")) return try attachments.preview(context, parts.number(1));
     if (parts.match("proposals/#/diff")) return try viewDiff(context, parts.number(1), query);

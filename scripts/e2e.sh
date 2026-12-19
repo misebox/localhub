@@ -81,6 +81,11 @@ ng() { if "$@" >"$out" 2>&1; then fail "expected failure: $*"; fi; passed=$((pas
 # The last output contains the text.
 has() { grep -qF -- "$1" "$out" || fail "output lacks: $1"; }
 lacks() { if grep -qF -- "$1" "$out"; then fail "output has: $1"; fi; }
+# The last output is JSON and contains the text. The image has sqlite3, not jq.
+has_json() {
+    [ "$(sqlite3 :memory: "SELECT json_valid(CAST(readfile('$out') AS TEXT))")" = 1 ] || fail "output is not JSON"
+    has "$1"
+}
 # A file contains the text.
 contains() { grep -qF -- "$2" "$1" 2>/dev/null || fail "$1 lacks: $2"; }
 exists() { [ -e "$1" ] || fail "missing: $1"; }
@@ -253,14 +258,24 @@ ng "$lh" config set version 9
 ng "$lh" config set require_resolved maybe
 ng "$lh" config set nokey 1
 ok "$lh" config set base_branch main
+ok "$lh" config get --json
+has_json '"baseBranch":"main","requireResolved":'
+ok "$lh" config get base_branch --json
+has_json '{"baseBranch":"main"}'
 
 # ── settings ──────────────────────────────────────────────────────────
 ok "$lh" policy set ""
+ok "$lh" policy --json
+has_json '{"body":"","bodyHtml":'
 ok "$lh" settings
 headings=$(grep -E '^(Policy|Memory|Commands|Triggers|Labels|General):$' "$out" | tr '\n' ' ')
 [ "$headings" = "Policy: Memory: Commands: Triggers: Labels: General: " ] || fail "settings headings: $headings"
 has "No policy."
 has "base_branch = main"
+ok "$lh" settings --json
+has_json '"memory":{"total":'
+has '"commands":{"commands":['
+has '"config":{"repositoryName":'
 ng "$lh" settings extra
 
 # ── check-deny ────────────────────────────────────────────────────────
@@ -317,6 +332,8 @@ has "Base branch: main"
 has "Issues: 3 open (0 blocked), 1 closed"
 has "Proposals: 0 open (0 draft), 4 closed (3 merged)"
 has "Second"
+ok "$lh" status --json
+has_json '"issues":{"open":3,"blocked":0,"closed":1},"proposals":{"open":0,"draft":0,"closed":4,"merged":3}'
 
 # ── uninstall ─────────────────────────────────────────────────────────
 ok "$lh" uninstall --dry-run

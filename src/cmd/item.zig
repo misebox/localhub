@@ -7,6 +7,7 @@ const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const items_view = @import("../api/items.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
 const proposal_mod = @import("proposal.zig");
@@ -30,7 +31,7 @@ fn syntax(command: Command) []const u8 {
         .comment => "lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "lh reply <id>.<n> <text>",
         .delete => "lh delete <id> | lh delete <id>.<n>",
-        .history => "lh history <id> | lh history <id>.<n>",
+        .history => "lh history <id>[.<n>] [--json]",
         .resolve => "lh resolve <id>.<n>... [--note <text>]",
         .unresolve => "lh unresolve <id>.<n>...",
         .react => "lh react <id>[.<n>] ok|not-sure|explain|what|done [--remove]",
@@ -64,7 +65,10 @@ fn about(command: Command) []const u8 {
         \\Delete an issue, a proposal or a comment you wrote. Its text stays in the
         \\history, its number is not used again, and git branches are kept.
         ,
-        .history => "Show the texts before each edit and before the deletion.",
+        .history =>
+        \\Show the texts before each edit and before the deletion.
+        \\--json: as GET /api/items/<id>/revisions of `lh serve` answers.
+        ,
         .resolve => "Mark comments as handled. --note: how, added as a reply.",
         .unresolve => "Open resolved comments again.",
         .react =>
@@ -278,7 +282,7 @@ fn delete(app: *App, args: *Args) !void {
 
 fn showHistory(app: *App, args: *Args) !void {
     const target = nextTarget(args);
-    if (args.next()) |extra| args.unexpected(extra);
+    if (args.restIsJson()) return print_json.answer(app, try items_view.listRevisions(app, target.item, target.comment));
 
     const revisions = if (target.comment) |number|
         try comments.listRevisions(&app.db, app.arena, target.item, number)

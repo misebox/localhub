@@ -35,6 +35,15 @@ pub const Args = struct {
         };
     }
 
+    /// Whether the rest of the arguments is `--json`; any other is unexpected.
+    pub fn restIsJson(args: *Args) bool {
+        var is_json = false;
+        while (args.next()) |arg| {
+            if (isFlag(arg, "--json")) is_json = true else args.unexpected(arg);
+        }
+        return is_json;
+    }
+
     pub fn fail(args: *const Args) noreturn {
         cli.fail(args.io, "usage: {s}", .{args.usage});
     }

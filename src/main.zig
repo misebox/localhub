@@ -194,9 +194,12 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         ,
         .status =>
-        \\Usage: lh status [--web [--no-open]]
+        \\Usage: lh status [--json | --web [--no-open]]
         \\
         \\Show the base branch, current branch, and issues, proposals and patterns.
+        \\  --json     The numbers as {"repositoryName", "baseBranch", "branch",
+        \\             "issues": {"open", "blocked", "closed"}, "proposals": {"open",
+        \\             "draft", "closed", "merged"}, "patterns"}
         \\  --web      Open the overview page of the running `lh serve`
         \\  --no-open  With --web: print its URL only
         \\
@@ -379,7 +382,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
             try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag))));
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
-        .policy => try policy_cmd.run(gpa, io, sub_args),
+        .policy => try app.run(init, sub_args, policy_cmd.run),
         .command => try app.run(init, sub_args, command_cmd.run),
         .run => try app.run(init, sub_args, run_cmd.run),
         .trigger => try app.run(init, sub_args, trigger_cmd.run),

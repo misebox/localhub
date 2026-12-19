@@ -4,7 +4,9 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const commands_api = @import("../api/commands.zig");
 const db_mod = @import("../lib/db.zig");
+const print_json = @import("print_json.zig");
 const triggering = @import("../lib/triggering.zig");
 
 const Args = args_mod.Args;
@@ -17,8 +19,8 @@ pub const usage =
     \\A trigger runs commands in order, in the background, when one of its events
     \\comes and its branch and path patterns match.
     \\
-    \\  list                 The triggers
-    \\  show <name>          One trigger
+    \\  list [--json]        The triggers
+    \\  show <name> [--json] One trigger
     \\  add <name> --on <event>... --command <name>... [--branch <pattern>]...
     \\      [--path <pattern>]...
     \\                       Add a trigger. The events, one or more:
@@ -48,6 +50,9 @@ pub const usage =
     \\set. Jobs run code that an agent may have written, without asking: keep
     \\commands that hold production keys or passwords out of them.
     \\
+    \\--json: as GET /api/triggers of `lh serve` answers; show gives
+    \\{"trigger": ...} with one trigger of that list.
+    \\
 ;
 
 const Subcommand = enum { list, show, add, edit, require, remove };
@@ -57,19 +62,20 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown trigger subcommand: {s} (run `lh trigger --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .list => "lh trigger list",
-        .show => "lh trigger show <name>",
+        .list => "lh trigger list [--json]",
+        .show => "lh trigger show <name> [--json]",
         .add => "lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]...",
         .edit => "lh trigger edit <name> [--name <new>] [--on <event>...] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths]",
         .require => "lh trigger require <name>... | --none",
         .remove => "lh trigger remove <name>",
     } };
     switch (sub) {
-        .list => {
-            if (args.next()) |extra| args.unexpected(extra);
-            try list(app);
+        .list => if (args.restIsJson()) try print_json.answer(app, try commands_api.viewTriggers(app)) else try list(app),
+        .show => {
+            const name = args.next() orelse args.fail();
+            if (args.restIsJson()) return print_json.answer(app, try commands_api.viewOneTrigger(app, name));
+            try show(app, try triggers.get(&app.db, app.arena, name));
         },
-        .show => try show(app, try triggers.get(&app.db, app.arena, onlyName(&args))),
         .add => {
             const name = args.next() orelse args.fail();
             var fields = try readOptions(app, &args);
