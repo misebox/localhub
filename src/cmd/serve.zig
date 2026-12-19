@@ -271,65 +271,118 @@ const Server = struct {
     }
 
     /// Looks at the projects when their files change, and now and then, until it
-    /// is cancelled.
+    /// is cancelled. A change of a project's data makes the revision anew; a change
+    /// of its branches also starts their triggers. Only the project that changed is
+    /// looked at, except in a full look: at the start, when the global config
+    /// changes, and every `full_look_ms`.
     fn watch(server: *Server) Io.Cancelable!void {
-        var watcher: ?watching.Watcher = watching.Watcher.init(server.gpa) catch null;
-        defer if (watcher) |*found| found.deinit();
+        const io = server.io;
+        var watcher_state: ?watching.Watcher = watching.Watcher.init(server.gpa) catch null;
+        defer if (watcher_state) |*found| found.deinit();
+        const watcher: ?*watching.Watcher = if (watcher_state) |*found| found else null;
+        // Lives until the next full look.
+        var kept_state: std.heap.ArenaAllocator = .init(server.gpa);
+        defer kept_state.deinit();
+        var round_state: std.heap.ArenaAllocator = .init(server.gpa);
+        defer round_state.deinit();
+        var looked: []Looked = &.{};
+        var changed: []bool = &.{};
+        var config_hash: u64 = 0;
         var last_full: i64 = 0;
-        var is_changed = true;
+        var is_full = true;
         while (true) {
-            const now = Io.Clock.awake.now(server.io).toMilliseconds();
-            const is_full = is_changed or now - last_full >= full_look_ms;
-            if (is_full) last_full = now;
-            const is_polling = try server.look(if (watcher) |*w| w else null, is_full);
-            const timeout: u32 = if (is_polling) poll_ms else @intCast(@max(0, full_look_ms - (now - last_full)));
-            const active = if (watcher) |*w| w else {
-                try server.io.sleep(.fromMilliseconds(timeout), .awake);
-                is_changed = false;
+            _ = round_state.reset(.retain_capacity);
+            const round = round_state.allocator();
+            const now = Io.Clock.awake.now(io).toMilliseconds();
+            const new_config_hash = server.configHash(round);
+            if (is_full or new_config_hash != config_hash or now - last_full >= full_look_ms) {
+                last_full = now;
+                config_hash = new_config_hash;
+                _ = kept_state.reset(.retain_capacity);
+                const kept = kept_state.allocator();
+                looked = try server.lookAtAll(kept, round, watcher);
+                changed = kept.alloc(bool, 1 + 2 * looked.len) catch &.{};
+            } else for (looked, 0..) |*project, index| {
+                const is_polled = !project.is_watched;
+                if (is_polled or isMarked(changed, refsTag(index))) try server.lookAtBranches(kept_state.allocator(), round, watcher, project, index);
+                if (is_polled or isMarked(changed, dataTag(index))) project.data_hash = dataHash(round, io, project.project.path);
+            }
+            try server.setRevision(config_hash, looked);
+
+            const is_polling = for (looked) |project| {
+                if (!project.is_watched) break true;
+            } else false;
+            const timeout: u32 = if (is_polling or watcher == null) poll_ms else @intCast(@max(0, full_look_ms - (now - last_full)));
+            @memset(changed, false);
+            is_full = false;
+            const active = watcher orelse {
+                try io.sleep(.fromMilliseconds(timeout), .awake);
                 continue;
             };
-            is_changed = active.wait(timeout);
-            if (!is_changed) continue;
-            try server.io.sleep(.fromMilliseconds(settle_ms), .awake);
-            _ = active.wait(0);
+            if (!active.wait(timeout, changed)) continue;
+            try io.sleep(.fromMilliseconds(settle_ms), .awake);
+            _ = active.wait(0, changed);
+            is_full = isMarked(changed, config_tag);
         }
     }
 
-    /// Watches again what may change, and looks at the projects: at all of them if
-    /// `is_full`, else at those it cannot watch. Starts the triggers of branches
-    /// that moved, and makes the revision anew. True if it cannot watch something.
-    fn look(server: *Server, watcher: ?*watching.Watcher, is_full: bool) Io.Cancelable!bool {
-        var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        try server.mutex.lock(server.io);
-        defer server.mutex.unlock(server.io);
+    /// Watches everything again, starts the triggers of the branches that moved in
+    /// every project, and hashes what each project is now.
+    fn lookAtAll(server: *Server, kept: Allocator, round: Allocator, watcher: ?*watching.Watcher) Io.Cancelable![]Looked {
         const io = server.io;
         if (watcher) |found| found.clear() catch {};
-        const config_path = server.dirs.configPath(arena) catch return true;
-        var is_polling = !watchAll(watcher, &.{ config_path, std.fs.path.dirname(config_path) orelse "." });
-        var hash: std.hash.Wyhash = .init(0);
-        hashStat(&hash, io, config_path);
-        const config = server.readConfig(arena) catch global_config.Config{};
-        const at = date.utcNow(io);
-        for (config.projects) |project| {
-            const is_watched = watchAll(watcher, listWatched(arena, io, project.path) catch &.{});
-            if (!is_watched) is_polling = true;
-            if (is_full or !is_watched) try server.startTriggers(arena, &at, project);
-            hash.update(project.path);
-            for ([_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
-                hashStat(&hash, io, std.fs.path.join(arena, &.{ project.path, path }) catch continue);
-            }
-            const heads = git.run(arena, io, &.{ "-C", project.path, "for-each-ref", "refs/heads" }) catch continue;
-            hash.update(heads.stdout);
+        if (server.dirs.configPath(round)) |config_path| {
+            _ = watchAll(watcher, &.{ config_path, std.fs.path.dirname(config_path) orelse "." }, config_tag);
+        } else |_| {}
+        const config = server.readConfig(kept) catch return &.{};
+        const looked = kept.alloc(Looked, config.projects.len) catch return &.{};
+        for (config.projects, looked, 0..) |project, *entry, index| {
+            entry.* = .{ .project = project };
+            const is_data_watched = watchAll(watcher, dataPaths(round, project.path) catch &.{}, dataTag(index));
+            entry.heads = headsOf(kept, io, project.path) catch null;
+            const is_heads_watched = if (entry.heads) |heads| watchBranches(kept, io, watcher, entry, heads, refsTag(index)) else false;
+            entry.is_watched = is_data_watched and is_heads_watched;
+            try server.startTriggers(round, project);
+            entry.data_hash = dataHash(round, io, project.path);
+            entry.refs_hash = refsHash(round, io, project.path);
         }
-        server.revision = hash.final();
-        return is_polling;
+        return looked;
     }
 
-    /// Of the branches that moved in a project.
-    fn startTriggers(server: *Server, arena: Allocator, at: *const [20]u8, project: global_config.Project) Io.Cancelable!void {
-        var app = server.openProject(arena, at, project) catch return;
+    /// Starts the triggers of the branches that moved, and watches new folders of branches.
+    fn lookAtBranches(server: *Server, kept: Allocator, round: Allocator, watcher: ?*watching.Watcher, project: *Looked, index: usize) Io.Cancelable!void {
+        if (project.heads) |heads| {
+            if (project.is_watched) _ = watchBranches(kept, server.io, watcher, project, heads, refsTag(index));
+        }
+        try server.startTriggers(round, project.project);
+        project.refs_hash = refsHash(round, server.io, project.project.path);
+    }
+
+    fn configHash(server: *Server, round: Allocator) u64 {
+        var hash: std.hash.Wyhash = .init(0);
+        if (server.dirs.configPath(round)) |config_path| hashStat(&hash, server.io, config_path) else |_| {}
+        return hash.final();
+    }
+
+    fn setRevision(server: *Server, config_hash: u64, looked: []const Looked) Io.Cancelable!void {
+        var hash: std.hash.Wyhash = .init(config_hash);
+        for (looked) |project| {
+            hash.update(project.project.path);
+            hash.update(std.mem.asBytes(&project.data_hash));
+            hash.update(std.mem.asBytes(&project.refs_hash));
+        }
+        try server.mutex.lock(server.io);
+        defer server.mutex.unlock(server.io);
+        server.revision = hash.final();
+    }
+
+    /// Of the branches that moved in a project. Holds the lock, as it goes into the
+    /// project's folder.
+    fn startTriggers(server: *Server, arena: Allocator, project: global_config.Project) Io.Cancelable!void {
+        try server.mutex.lock(server.io);
+        defer server.mutex.unlock(server.io);
+        const at = date.utcNow(server.io);
+        var app = server.openProject(arena, &at, project) catch return;
         defer app.close();
         triggering.watchBranches(&app) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
@@ -503,39 +556,109 @@ const Server = struct {
     }
 };
 
-/// What may change what the pages show, or start triggers, in a project: its
-/// data, and the branches in its git folder, which worktrees share.
-fn listWatched(arena: Allocator, io: Io, root: []const u8) ![]const []const u8 {
+/// What a project was when the watcher last looked at it.
+const Looked = struct {
+    project: global_config.Project,
+    /// The refs/heads folder of its git folder, which worktrees share.
+    heads: ?[]const u8 = null,
+    /// The folders under `heads` that are watched.
+    branch_folders: std.StringHashMapUnmanaged(void) = .empty,
+    /// False if the watcher cannot see all its changes: then it is looked at every `poll_ms`.
+    is_watched: bool = false,
+    data_hash: u64 = 0,
+    refs_hash: u64 = 0,
+};
+
+/// What `Watcher.wait` marks: the global config, then the data and the branches
+/// of each project.
+const config_tag = 0;
+
+fn dataTag(index: usize) u32 {
+    return @intCast(1 + 2 * index);
+}
+
+fn refsTag(index: usize) u32 {
+    return @intCast(2 + 2 * index);
+}
+
+fn isMarked(changed: []const bool, tag: usize) bool {
+    return tag < changed.len and changed[tag];
+}
+
+const data_files = [_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path };
+
+/// The data of a project that the pages show.
+fn dataPaths(arena: Allocator, root: []const u8) ![]const []const u8 {
     var list: std.ArrayList([]const u8) = .empty;
-    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory", db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path }) |path| {
+    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory" } ++ data_files) |path| {
         try list.append(arena, try std.fs.path.join(arena, &.{ root, path }));
-    }
-    const result = try git.run(arena, io, &.{ "-C", root, "rev-parse", "--git-common-dir" });
-    if (!result.success()) return error.NotRepository;
-    const common = try std.fs.path.resolve(arena, &.{ root, std.mem.trimEnd(u8, result.stdout, "\n") });
-    const heads = try std.fs.path.join(arena, &.{ common, "refs", "heads" });
-    for ([_][]const u8{ "packed-refs", "reftable" }) |name| try list.append(arena, try std.fs.path.join(arena, &.{ common, name }));
-    try list.append(arena, heads);
-    var dir = Io.Dir.cwd().openDir(io, heads, .{ .iterate = true }) catch return list.items;
-    defer dir.close(io);
-    var walker = try dir.walk(arena);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
-        if (entry.kind == .directory) try list.append(arena, try std.fs.path.join(arena, &.{ heads, entry.path }));
     }
     return list.items;
 }
 
+fn headsOf(arena: Allocator, io: Io, root: []const u8) ![]const u8 {
+    const result = try git.run(arena, io, &.{ "-C", root, "rev-parse", "--git-common-dir" });
+    if (!result.success()) return error.NotRepository;
+    const common = try std.fs.path.resolve(arena, &.{ root, std.mem.trimEnd(u8, result.stdout, "\n") });
+    return std.fs.path.join(arena, &.{ common, "refs", "heads" });
+}
+
+/// Watches `heads`, the folders under it not watched yet, and the files git
+/// also keeps branches in. False if it cannot watch one of them.
+fn watchBranches(kept: Allocator, io: Io, watcher: ?*watching.Watcher, project: *Looked, heads: []const u8, tag: u32) bool {
+    const found = watcher orelse return false;
+    var is_all = true;
+    const common = std.fs.path.dirname(std.fs.path.dirname(heads) orelse heads) orelse heads;
+    var folders: std.ArrayList([]const u8) = .empty;
+    if (project.branch_folders.count() == 0) {
+        for ([_][]const u8{ "packed-refs", "reftable" }) |name| {
+            folders.append(kept, std.fs.path.join(kept, &.{ common, name }) catch return false) catch return false;
+        }
+        folders.append(kept, heads) catch return false;
+    }
+    var dir = Io.Dir.cwd().openDir(io, heads, .{ .iterate = true }) catch return false;
+    defer dir.close(io);
+    var walker = dir.walk(kept) catch return false;
+    defer walker.deinit();
+    while (walker.next(io) catch return false) |entry| {
+        if (entry.kind != .directory) continue;
+        const path = std.fs.path.join(kept, &.{ heads, entry.path }) catch return false;
+        if (!project.branch_folders.contains(path)) folders.append(kept, path) catch return false;
+    }
+    for (folders.items) |path| {
+        found.add(path, tag) catch |err| switch (err) {
+            error.NotFound => continue,
+            else => {
+                is_all = false;
+                continue;
+            },
+        };
+        project.branch_folders.put(kept, path, {}) catch return false;
+    }
+    return is_all;
+}
+
 /// Watches those of `list` that exist. False without a watcher, or if it cannot
 /// watch one of them.
-fn watchAll(watcher: ?*watching.Watcher, list: []const []const u8) bool {
+fn watchAll(watcher: ?*watching.Watcher, list: []const []const u8, tag: u32) bool {
     const found = watcher orelse return false;
     var is_all = list.len > 0;
-    for (list) |path| found.add(path) catch |err| switch (err) {
+    for (list) |path| found.add(path, tag) catch |err| switch (err) {
         error.NotFound => {},
         else => is_all = false,
     };
     return is_all;
+}
+
+fn dataHash(arena: Allocator, io: Io, root: []const u8) u64 {
+    var hash: std.hash.Wyhash = .init(0);
+    for (data_files) |path| hashStat(&hash, io, std.fs.path.join(arena, &.{ root, path }) catch continue);
+    return hash.final();
+}
+
+fn refsHash(arena: Allocator, io: Io, root: []const u8) u64 {
+    const heads = git.run(arena, io, &.{ "-C", root, "for-each-ref", "refs/heads" }) catch return 0;
+    return std.hash.Wyhash.hash(0, heads.stdout);
 }
 
 fn hashStat(hash: *std.hash.Wyhash, io: Io, path: []const u8) void {
