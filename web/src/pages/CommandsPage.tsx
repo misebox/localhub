@@ -61,7 +61,6 @@ const COLUMNS: Column<Command>[] = [
 
 export function CommandsPage() {
   const list = createRemote<{ commands: Command[]; maxCount: number }>(() => "/api/commands");
-  const navigate = useNavigate();
   return (
     <>
       <ProjectHeader tab="Commands" />
@@ -71,23 +70,45 @@ export function CommandsPage() {
         one in the current worktree.
       </p>
       <Loading fallback={<Skeleton height="16rem" />}>
-        <Show when={list().commands.length > 0} fallback={<EmptyState title="No commands yet" />}>
-          <Table aria-label="Commands" columns={COLUMNS} data={list().commands} />
-        </Show>
-        <h2>Add a command</h2>
         <Show
           when={list().commands.length < list().maxCount}
           fallback={<p class="muted">A project can have {list().maxCount} commands at most.</p>}
         >
-          <CommandForm
-            submitLabel="Add command"
-            onSave={async (fields) => {
-              const command = await sendJson<Command>("POST", "/api/commands", fields);
-              navigate(commandHref(command.name));
-            }}
-          />
+          <p>
+            <a
+              class="so-button so-button--primary so-button--md"
+              href={to("/project/commands/new")}
+            >
+              Add command
+            </a>
+          </p>
+        </Show>
+        <Show when={list().commands.length > 0} fallback={<EmptyState title="No commands yet" />}>
+          <Table aria-label="Commands" columns={COLUMNS} data={list().commands} />
         </Show>
       </Loading>
+    </>
+  );
+}
+
+export function NewCommandPage() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <ProjectHeader tab="Commands" />
+      <h2>Add a command</h2>
+      <CommandForm
+        submitLabel="Add command"
+        actions={
+          <a class="so-button so-button--ghost so-button--md" href={to("/project/commands")}>
+            Cancel
+          </a>
+        }
+        onSave={async (fields) => {
+          const command = await sendJson<Command>("POST", "/api/commands", fields);
+          navigate(commandHref(command.name));
+        }}
+      />
     </>
   );
 }
