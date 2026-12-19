@@ -1332,6 +1332,24 @@ a.label-chip {
   border-bottom: 0;
 }
 
+/* Branches */
+/* A short name stays on one line with its tag; a long one breaks inside the name. */
+.branch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.branch-name a {
+  overflow-wrap: anywhere;
+}
+.branch-name .tag {
+  flex-shrink: 0;
+}
+.delete-branch:not(:disabled) {
+  color: var(--so-color-danger-base);
+}
+
 /* Commits and files */
 .commit-list,
 .file-list {
