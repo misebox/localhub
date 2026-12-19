@@ -1171,7 +1171,8 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Settings。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
 
 - 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と mark を出す。
-- 幅 640px 以下では、project menu を 2 行目に出し、入りきらなければ横にスクロールする。item の見出しのボタンはメタ情報の下に並べ、見出しが縮むと隠れる。
+- 上部のバーはプロジェクト名を優先する。幅が狭くなると、project menu の余白を詰め、次にロゴの LocalHub の文字を隠す。幅 760px 以下では、project menu を 2 行目に出し、入りきらなければ横にスクロールする。プロジェクト名は、長いときだけ末尾を「…」で切る。
+- 幅 640px 以下では、item の見出しのボタンはメタ情報の下に並べ、見出しが縮むと隠れる。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
@@ -1202,7 +1203,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
 - Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
-- Files の画面の下に、Prev / Next と、verdict とマージのボタンを固定する。スクロール中も、見ているファイルの名前を上に固定する。
+- Files の画面の下に、Prev / Next と、verdict とマージのボタンを固定する。幅 640px 以下では、画面の下端に付けて詰めて出し、Prev / Next は矢印にする。スクロール中も、見ているファイルの名前を上に固定する。
 - Files の Viewed を押すとファイルをたたむ。印は `blob` と一緒にブラウザの `localStorage` に保存し、`blob` が変わると外れる。
 - 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。

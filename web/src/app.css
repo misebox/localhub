@@ -150,8 +150,10 @@ header.top .inner {
   margin-right: 8px;
   color: var(--edge);
 }
+/* Room for the name is made first; only a long name is cut. */
 .project-name {
   min-width: 0;
+  max-width: 16em;
   overflow: hidden;
   color: var(--ink);
   font-weight: 600;
@@ -2239,6 +2241,62 @@ a.label-usage:hover {
     display: none;
   }
 }
+/* The top bar keeps the project name: the menu gets tighter, then the brand keeps only its mark. */
+@media (max-width: 1100px) {
+  .project-name {
+    max-width: 8em;
+  }
+}
+@media (max-width: 900px) and (min-width: 761px) {
+  header.top nav a {
+    padding: 5px 8px;
+  }
+}
+@media (max-width: 840px) and (min-width: 761px) {
+  header.top .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* The menu takes a second line of 36px under one of 48px, so the project name keeps its room. */
+@media (max-width: 760px) {
+  :root {
+    --top-bar: 85px;
+  }
+  header.top .inner {
+    flex-wrap: wrap;
+    row-gap: 0;
+    height: 84px;
+  }
+  header.top .brand {
+    height: 48px;
+  }
+  .project-name {
+    max-width: none;
+  }
+  header.top nav {
+    order: 1;
+    flex: 1 0 100%;
+    align-items: start;
+    gap: 0;
+    height: 36px;
+    margin: 0 -7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  header.top nav + .gear {
+    margin-left: auto;
+  }
+  header.top nav a {
+    padding: 5px 7px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+}
 @media (max-width: 760px) {
   .so-table__cell {
     padding: 8px 5px;
@@ -2280,36 +2338,6 @@ a.label-usage:hover {
     justify-content: start;
     margin-top: 10px;
     opacity: max(0, 1 - 2 * var(--shrink));
-  }
-  /* The menu takes a second line of 36px under one of 48px, so the project name keeps its room. */
-  :root {
-    --top-bar: 85px;
-  }
-  header.top .inner {
-    flex-wrap: wrap;
-    row-gap: 0;
-    height: 84px;
-  }
-  header.top .brand {
-    height: 48px;
-  }
-  header.top nav {
-    order: 1;
-    flex: 1 0 100%;
-    align-items: start;
-    gap: 0;
-    height: 36px;
-    margin: 0 -7px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  header.top .gear {
-    margin-left: auto;
-  }
-  header.top nav a {
-    padding: 5px 7px;
-    font-size: 14px;
-    white-space: nowrap;
   }
   main {
     padding-top: 28px;
@@ -2369,11 +2397,48 @@ a.label-usage:hover {
   .branch code {
     white-space: nowrap;
   }
+  /* The review bar sits on the bottom edge in two short lines, so the diff keeps the screen. */
+  main:has(.review-bar > *) {
+    padding-bottom: 0;
+  }
+  .review-bar {
+    bottom: 0;
+    gap: 6px 12px;
+    margin: 24px -16px 0;
+    padding: 6px 16px calc(6px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: 0 -2px 10px rgb(22 26 43 / 8%);
+    font-size: 13px;
+  }
+  .review-bar .comment-nav {
+    gap: 6px;
+    font-size: 13px;
+  }
+  /* Prev and Next keep their names for screen readers and show arrows. */
+  .review-bar .comment-nav > .so-button {
+    width: 32px;
+    padding: 0;
+    font-size: 0;
+  }
+  .review-bar .comment-nav > .so-button::before {
+    content: "‹" / "";
+    font-size: 20px;
+    line-height: 1;
+  }
+  .review-bar .comment-nav > .so-button:last-child::before {
+    content: "›" / "";
+  }
+  .review-bar .panel {
+    flex-basis: 100%;
+    gap: 6px 8px;
+  }
   /* The Conversation tab says why a button is off. */
   .review-bar .panel > .muted {
     display: none;
   }
   .review-bar .panel-buttons {
     flex: 1;
+    gap: 6px;
   }
 }

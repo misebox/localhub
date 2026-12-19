@@ -55,7 +55,7 @@ function TopBar() {
       <div class="inner">
         <a class="brand" href="/">
           <span class="mark" />
-          LocalHub
+          <span class="brand-name">LocalHub</span>
         </a>
         <Errored fallback={null}>
           <Loading>
