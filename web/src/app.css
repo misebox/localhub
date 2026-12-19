@@ -867,14 +867,24 @@ html[data-item-bar] .item-header:not(.is-editing) h1 {
   right: 0;
   flex-wrap: nowrap;
 }
+/* The tabs stick right under the header as it shrinks, so they stay in sight. */
+.item-tabs {
+  position: sticky;
+  top: calc(var(--top-bar) + var(--item-head, 0px));
+  z-index: 4;
+  background: var(--page);
+}
+.item-tabs:not(:has(.tabs)) {
+  display: none;
+}
 html[data-item-bar] .side {
-  top: calc(var(--top-bar) + 16px + var(--item-head));
+  top: calc(var(--top-bar) + 16px + var(--item-head) + var(--item-tabs, 0px));
 }
 html[data-item-bar] .diff-file {
-  scroll-margin-top: calc(var(--top-bar) + 15px + var(--item-head));
+  scroll-margin-top: calc(var(--top-bar) + 15px + var(--item-head) + var(--item-tabs, 0px));
 }
 html[data-item-bar] .diff-file[open] > summary {
-  top: calc(var(--top-bar) + var(--item-head));
+  top: calc(var(--top-bar) + var(--item-head) + var(--item-tabs, 0px));
 }
 .item-kind {
   padding: 1px 8px;
@@ -1655,7 +1665,12 @@ a.label-usage:hover {
   border-color: var(--signal);
   color: var(--ink);
 }
-.item-header:has(+ div + .tabs) {
+/* Inside, as the row clips what is outside it. */
+.tabs a:focus-visible {
+  border-radius: 6px;
+  outline-offset: -2px;
+}
+.item-header:has(+ div + .item-tabs .tabs) {
   margin-bottom: 8px;
   border-bottom: 0;
 }
@@ -2344,6 +2359,11 @@ a.label-usage:hover {
     justify-content: start;
     margin-top: 10px;
     opacity: max(0, 1 - 2 * var(--shrink));
+  }
+  /* A shorter tab row, so the stuck header and tabs leave room for the page. */
+  .item-tabs .tabs a {
+    padding: 5px 10px;
+    font-size: 14px;
   }
   main {
     padding-top: 28px;

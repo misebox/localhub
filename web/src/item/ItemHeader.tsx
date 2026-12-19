@@ -19,8 +19,8 @@ import { ReactionBar } from "./ReactionBar.tsx";
 /** The form that saves the title and the text. */
 const EDIT_FORM = "edit-item";
 
-/** The title and the state. `actions` change the state. */
-export function ItemHeader(props: { actions?: JSX.Element }) {
+/** The title and the state. `actions` change the state. `tabs` stick under the header. */
+export function ItemHeader(props: { actions?: JSX.Element; tabs?: JSX.Element }) {
   const session = useItem();
   const { item } = session;
   const location = useLocation();
@@ -106,6 +106,9 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
         <AgentRequestLine />
       </header>
       <div ref={(spacer) => setParts((old) => ({ ...old, spacer }))} />
+      <div class="item-tabs" ref={(tabs) => setParts((old) => ({ ...old, tabs }))}>
+        {props.tabs}
+      </div>
       <ConfirmDialog
         open={isDeleting()}
         title={`Delete #${item.id}?`}
@@ -144,22 +147,32 @@ interface ShrinkParts {
   actions?: HTMLElement;
   /** Takes the room the header gives up, so the page under it does not move. */
   spacer?: HTMLElement;
+  /** Sticks right under the header; empty when the item has no tabs. */
+  tabs?: HTMLElement;
 }
 
 /**
  * The header sticks under the top bar and gets shorter by as much as the page has scrolled past it,
  * down to one line of title and buttons. `--shrink` goes from 0 to 1 for the styles.
- * While it is shrunk, the page carries `data-item-bar` and `--item-head`, so the parts that stick under the top bar move below it.
+ * The page carries `--item-head`, the height of the header, so the tabs stick under it, and `--item-tabs`, their height.
+ * While it is shrunk, the page carries `data-item-bar`, so the parts that stick under the top bar move below both.
  */
 function createShrinking(parts: () => ShrinkParts): void {
-  createEffect(parts, ({ start, header, meta, actions, spacer }) => {
-    if (!start || !header || !meta || !actions || !spacer) return;
-    return followScroll({ start, header, meta, actions, spacer });
+  createEffect(parts, ({ start, header, meta, actions, spacer, tabs }) => {
+    if (!start || !header || !meta || !actions || !spacer || !tabs) return;
+    return followScroll({ start, header, meta, actions, spacer, tabs });
   });
 }
 
 /** Lays the header out for the scroll now, and again at each scroll and resize until the returned function stops it. */
-function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkParts>): () => void {
+function followScroll({
+  start,
+  header,
+  meta,
+  actions,
+  spacer,
+  tabs,
+}: Required<ShrinkParts>): () => void {
   const root = document.documentElement;
   let frame = 0;
 
@@ -173,7 +186,8 @@ function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkP
     const fullHeight = header.offsetHeight;
     const actionsTop = meta.offsetTop;
     const scrolled = Math.max(0, topBarPx() - start.getBoundingClientRect().top);
-    const isShrinking = scrolled > 0 && !header.classList.contains("is-editing");
+    const isEditing = header.classList.contains("is-editing");
+    const isShrinking = scrolled > 0 && !isEditing;
     const height = isShrinking ? Math.max(SHRUNK_PX, fullHeight - scrolled) : fullHeight;
     const shrink = Math.min(1, (fullHeight - height) / Math.max(1, fullHeight - SHRUNK_PX));
     header.style.setProperty("--shrink", String(shrink));
@@ -185,7 +199,9 @@ function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkP
     if (isShrinking) header.style.height = `${height}px`;
     spacer.style.height = `${fullHeight - height}px`;
     root.toggleAttribute("data-item-bar", isShrinking);
-    root.style.setProperty("--item-head", `${height}px`);
+    // A header being edited scrolls away, so the tabs stick right under the top bar.
+    root.style.setProperty("--item-head", `${isEditing ? 0 : height}px`);
+    root.style.setProperty("--item-tabs", `${tabs.offsetHeight}px`);
   }
 
   function schedule(): void {
@@ -196,6 +212,7 @@ function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkP
   const resized = new ResizeObserver(schedule);
   resized.observe(meta);
   resized.observe(actions);
+  resized.observe(tabs);
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
   return () => {
@@ -205,6 +222,7 @@ function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkP
     window.removeEventListener("resize", schedule);
     root.removeAttribute("data-item-bar");
     root.style.removeProperty("--item-head");
+    root.style.removeProperty("--item-tabs");
   };
 }
 
