@@ -1,4 +1,4 @@
-import { createSignal, For, Loading, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { LabelColor, LabelEntry, LabelList } from "../api/types.ts";
@@ -95,7 +95,6 @@ function AddLabelForm(props: { maxName: number }) {
 }
 
 const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`;
-let nextPaletteId = 0;
 
 /** One label: its color, its name and its issues. Each changes in place. */
 function LabelRow(props: {
@@ -109,7 +108,7 @@ function LabelRow(props: {
   const [isPicking, setIsPicking] = createSignal(false);
   const [isDeleting, setIsDeleting] = createSignal(false);
   let swatch: HTMLButtonElement | undefined;
-  const paletteId = `label-colors-${nextPaletteId++}`;
+  const paletteId = createUniqueId();
   const path = () => `/api/labels?${new URLSearchParams({ name: props.label.name })}`;
   const change = (body: { name?: string; color?: LabelColor }) =>
     task.run(() => sendJson("PATCH", path(), body));
