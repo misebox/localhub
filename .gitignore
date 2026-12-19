@@ -6,3 +6,5 @@ web/dist/
 PLAN.md
 .playground/
 zig-pkg/
+.claude/
+.localhub/
