@@ -18,6 +18,7 @@ const config_mod = @import("../lib/config.zig");
 const Context = @import("../api/context.zig").Context;
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
+const disk_usage = @import("../lib/disk_usage.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
 const global_api = @import("../api/global.zig");
@@ -210,6 +211,9 @@ const Reply = struct {
     body: []const u8 = "",
     /// Sent instead of `body`.
     file: ?struct { attachment: db_mod.attachments.Attachment, range: Range, db_path: []const u8 } = null,
+    /// The root of a project whose .localhub/ is measured for `body`, without
+    /// the lock: walking a big one takes a while, and reads only files.
+    size_of: ?[]const u8 = null,
     headers: []const Header = &.{},
 };
 
@@ -460,7 +464,7 @@ const Server = struct {
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         var request = try readHead(arena, &incoming);
-        const reply = try checkAccess(arena, request, server.state) orelse blk: {
+        var reply = try checkAccess(arena, request, server.state) orelse blk: {
             if (incoming.head.method.requestHasBody()) {
                 request.body = try readBody(arena, &incoming) orelse
                     break :blk try apiRefusal(arena, .payload_too_large, "file_too_large", "a file can be 100 MB at most");
@@ -469,6 +473,7 @@ const Server = struct {
             defer server.mutex.unlock(server.io);
             break :blk try server.replyTo(arena, request);
         };
+        if (reply.size_of) |root| reply.body = try json.text(arena, disk_usage.ofProject(arena, server.io, root));
         const options: std.http.Server.Request.RespondOptions = .{
             .status = reply.status,
             .keep_alive = false,
@@ -533,7 +538,7 @@ const Server = struct {
         if (std.mem.eql(u8, path, "/api/update")) {
             return switch (request.method) {
                 .GET, .HEAD => server.viewUpdate(arena),
-                .POST => server.update(arena),
+                .POST => server.update(arena, request.body),
                 else => apiRefusal(arena, .method_not_allowed, "invalid_request", "use GET or POST"),
             };
         }
@@ -544,10 +549,15 @@ const Server = struct {
             const result = try global_api.changeRegistration(arena, server.io, server.dirs, at.url_name, request.body);
             return .{ .status = result.status, .body = result.body };
         }
+        if (std.mem.eql(u8, at.rest, "/size")) {
+            if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "the size can only be read");
+            const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+            const index = config.findByUrlName(at.url_name) orelse return noProject(arena, at.url_name);
+            return .{ .size_of = config.projects[index].path };
+        }
 
         const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
-        const index = config.findByUrlName(at.url_name) orelse
-            return apiRefusal(arena, .not_found, "not_found", try std.fmt.allocPrint(arena, "there is no project {s}", .{at.url_name}));
+        const index = config.findByUrlName(at.url_name) orelse return noProject(arena, at.url_name);
         const project = config.projects[index];
         const time = date.utcNow(server.io);
         var app = server.openProject(arena, &time, project) catch |err|
@@ -585,10 +595,12 @@ const Server = struct {
         return .{ .body = try global_api.listProjects(arena, list) };
     }
 
-    /// The version that runs, the installed one, and what would get it.
+    /// The installed version, what would get `lh update`, and whether lh serve
+    /// starts again after it.
     const UpdatePlan = struct {
         installed: ?[]const u8,
         outdated: []const global_config.Project,
+        restarts: bool,
     };
 
     fn planUpdate(server: *Server, arena: Allocator, config: global_config.Config) !UpdatePlan {
@@ -596,6 +608,7 @@ const Server = struct {
         return .{
             .installed = installed,
             .outdated = try self_update.outdated(arena, server.io, config.projects, installed orelse version),
+            .restarts = self_update.restarts(version, installed),
         };
     }
 
@@ -610,20 +623,28 @@ const Server = struct {
             .installed_version = plan.installed,
             .path = server.exe_path,
             .outdated = names,
+            .restarts = plan.restarts,
         }) };
     }
 
-    /// POST /api/update: `lh update` in the outdated projects, then lh serve again,
-    /// unless it failed in one.
-    fn update(server: *Server, arena: Allocator) !Reply {
+    /// POST /api/update {project?}: `lh update` in the outdated projects, or in
+    /// the one, then lh serve again if the installed lh is newer, unless it
+    /// failed in one.
+    fn update(server: *Server, arena: Allocator, body: []const u8) !Reply {
+        const url_name = global_api.updatedProject(arena, body) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return apiRefusal(arena, .bad_request, "invalid_request", "invalid body"),
+        };
         const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
+        if (url_name) |name| if (config.findByUrlName(name) == null) return noProject(arena, name);
         const plan = try server.planUpdate(arena, config);
         if (plan.installed == null) {
             const message = try std.fmt.allocPrint(arena, "cannot run the installed lh at {s}", .{server.exe_path});
             return apiRefusal(arena, .conflict, "lh_not_runnable", message);
         }
-        const failures = try self_update.updateAll(arena, server.io, server.exe_path, plan.outdated);
-        server.restarts = failures.len == 0;
+        const projects = try self_update.select(arena, plan.outdated, url_name);
+        const failures = try self_update.updateAll(arena, server.io, server.exe_path, projects);
+        server.restarts = plan.restarts and failures.len == 0;
         return .{ .body = try json.text(arena, .{ .restarts = server.restarts, .failures = failures }) };
     }
 
@@ -742,6 +763,10 @@ fn hashStat(hash: *std.hash.Wyhash, io: Io, path: []const u8) void {
     const stat = Io.Dir.cwd().statFile(io, path, .{}) catch return;
     hash.update(std.mem.asBytes(&stat.mtime.nanoseconds));
     hash.update(std.mem.asBytes(&stat.size));
+}
+
+fn noProject(arena: Allocator, url_name: []const u8) !Reply {
+    return apiRefusal(arena, .not_found, "not_found", try std.fmt.allocPrint(arena, "there is no project {s}", .{url_name}));
 }
 
 fn configRefusal(arena: Allocator, err: anyerror) !Reply {

@@ -1,11 +1,18 @@
-import { createSignal, For, Loading, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, Errored, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { ProjectSummary, Registration, UpdateResult, UpdateStatus } from "../api/types.ts";
+import type {
+  ProjectSize,
+  ProjectSummary,
+  Registration,
+  UpdateResult,
+  UpdateStatus,
+} from "../api/types.ts";
 import { Age } from "../components/Age.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
-import { formatCount } from "../format.ts";
+import { formatBytes, formatCount } from "../format.ts";
 import { createTask } from "../item/createTask.ts";
 import { projectPath } from "../project.ts";
 import { Button, Checkbox, EmptyState, Skeleton } from "../ui";
@@ -53,12 +60,7 @@ export function DashboardPage() {
         >
           <ul class="project-cards">
             <For each={shown()} keyed={(project) => project.urlName}>
-              {(project) => (
-                <ProjectCard
-                  project={project()}
-                  isOutdated={status().outdated.includes(project().name)}
-                />
-              )}
+              {(project) => <ProjectCard project={project()} status={status()} />}
             </For>
           </ul>
         </Show>
@@ -68,47 +70,65 @@ export function DashboardPage() {
 }
 
 /**
- * The version of lh serve, and the Update localhub button: `lh update` in the
- * projects with older files, then lh serve again with the installed lh.
+ * Runs `lh update` in the outdated projects, or in the one, with the installed lh.
+ * If lh serve starts again, waits for it and reads the page again.
+ */
+async function runUpdate(urlName?: string): Promise<UpdateResult> {
+  const body = urlName === undefined ? undefined : { project: urlName };
+  const result = await sendJson<UpdateResult>("POST", "/api/update", body);
+  if (result.restarts) {
+    await waitForRestart();
+    location.reload();
+  }
+  return result;
+}
+
+/** What lh serve does after the update. */
+function afterUpdate(status: UpdateStatus): string {
+  return status.restarts ? `, then restarts lh serve with lh ${status.installedVersion}` : "";
+}
+
+/**
+ * The version of lh serve, and the Update all button: `lh update` in the
+ * projects with an older .localhub/, then lh serve again if the installed lh is newer.
  */
 function UpdateControl(props: { status: UpdateStatus }) {
   const task = createTask();
   const [failures, setFailures] = createSignal<UpdateResult["failures"]>([]);
-  const [isRestarting, setIsRestarting] = createSignal(false);
   const installed = () => props.status.installedVersion;
-  const isNewInstalled = () => installed() !== null && installed() !== props.status.version;
-  const isNeeded = () => isNewInstalled() || props.status.outdated.length > 0;
-  const reason = () => {
+  const count = () => props.status.outdated.length;
+  const isNeeded = () => props.status.restarts || count() > 0;
+  const title = () => {
     if (installed() === null) return `Cannot run the installed lh at ${props.status.path}`;
-    return isNeeded() ? undefined : "Everything is up to date";
+    if (!isNeeded()) return "Everything is up to date";
+    if (count() === 0) return `Restarts lh serve with lh ${installed()}`;
+    return `Runs lh update in ${formatCount(count(), "project")}${afterUpdate(props.status)}`;
   };
   const update = () =>
     void task.run(async () => {
-      const result = await sendJson<UpdateResult>("POST", "/api/update");
-      setFailures(result.failures);
-      if (!result.restarts) return;
-      setIsRestarting(true);
-      await waitForRestart();
-      location.reload();
+      setFailures([]);
+      setFailures((await runUpdate()).failures);
     });
   return (
     <div class="update-control">
       <span class="muted">
         lh {props.status.version}
-        <Show when={isNewInstalled()}>; lh {installed()} is installed</Show>
+        <Show when={installed() !== null && installed() !== props.status.version}>
+          ; lh {installed()} is installed
+        </Show>
       </span>
       <Button
         size="sm"
         loading={task.isBusy()}
         disabled={!isNeeded() || installed() === null}
-        title={reason()}
+        title={title()}
         onClick={update}
       >
-        Update localhub
+        {props.status.restarts ? `Update all to lh ${installed()}` : "Update all"}
       </Button>
-      <Show when={isRestarting()}>
+      <Show when={task.isBusy() && props.status.restarts}>
         <span class="muted" role="status">
-          Restarting lh serve
+          Updating, then restarting lh serve
         </span>
       </Show>
       <ErrorText message={task.error()} />
@@ -135,8 +155,17 @@ async function waitForRestart(): Promise<void> {
   throw new Error("lh serve did not come back; start it again with lh serve");
 }
 
-function ProjectCard(props: { project: ProjectSummary; isOutdated: boolean }) {
+function ProjectCard(props: { project: ProjectSummary; status: UpdateStatus }) {
   const task = createTask();
+  const updateTask = createTask();
+  const [failure, setFailure] = createSignal<string | null>(null);
+  const isOutdated = () => props.status.outdated.includes(props.project.name);
+  const update = () =>
+    void updateTask.run(async () => {
+      setFailure(null);
+      const result = await runUpdate(props.project.urlName);
+      setFailure(result.failures[0]?.output ?? null);
+    });
   const setVisible = (isVisible: boolean) =>
     void task.run(() =>
       sendJson<Registration>("PATCH", `/api/projects/${props.project.urlName}/registration`, {
@@ -156,15 +185,18 @@ function ProjectCard(props: { project: ProjectSummary; isOutdated: boolean }) {
       <Show
         when={props.project.problem}
         fallback={
-          <p>
-            {formatCount(props.project.openIssues, "open issue")},{" "}
-            {formatCount(props.project.openProposals, "open proposal")}
+          <p class="project-activity">
+            <ItemCount count={props.project.openIssues} noun="open issue" icon={<IssueIcon />} />
+            <ItemCount
+              count={props.project.openProposals}
+              noun="open proposal"
+              icon={<ProposalIcon />}
+            />
             <Show when={props.project.lastActivityAt}>
               {(at) => (
-                <>
-                  {" · "}
+                <span class="muted">
                   <Age at={at()} />
-                </>
+                </span>
               )}
             </Show>
           </p>
@@ -174,23 +206,121 @@ function ProjectCard(props: { project: ProjectSummary; isOutdated: boolean }) {
       </Show>
       <p class="muted path">{props.project.path}</p>
       <Show when={props.project.version !== null}>
-        <p class="muted">
-          Files: {props.project.version ? `lh ${props.project.version}` : "unknown lh version"}
-          <Show when={props.isOutdated}>
-            {" "}
-            <span class="tag">needs update</span>
-          </Show>
-        </p>
+        <LocalhubLine
+          urlName={props.project.urlName}
+          version={props.project.version ?? ""}
+          olderThan={isOutdated() ? props.status.installedVersion : null}
+        />
       </Show>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={task.isBusy()}
-        onClick={() => setVisible(!props.project.isVisible)}
-      >
-        {props.project.isVisible ? "Hide" : "Unhide"}
-      </Button>
-      <ErrorText message={task.error()} />
+      <div class="card-actions">
+        <Show when={isOutdated() && props.status.installedVersion !== null}>
+          <Button
+            size="sm"
+            loading={updateTask.isBusy()}
+            title={`Runs lh update in this project${afterUpdate(props.status)}`}
+            onClick={update}
+          >
+            Update .localhub/
+          </Button>
+        </Show>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={task.isBusy()}
+          onClick={() => setVisible(!props.project.isVisible)}
+        >
+          {props.project.isVisible ? "Hide" : "Unhide"}
+        </Button>
+      </div>
+      <ErrorText message={task.error() ?? updateTask.error()} />
+      <Show when={failure()}>
+        {(output) => (
+          <div class="update-failure">
+            <p class="problem">lh update failed.</p>
+            <pre>{output()}</pre>
+          </div>
+        )}
+      </Show>
     </li>
+  );
+}
+
+function ItemCount(props: { count: number; noun: string; icon: JSX.Element }) {
+  const label = () => formatCount(props.count, props.noun);
+  return (
+    <span
+      class={{ "item-count": true, "is-zero": props.count === 0 }}
+      title={label()}
+      aria-label={label()}
+    >
+      {props.icon}
+      {props.count}
+    </span>
+  );
+}
+
+/**
+ * The lh version that last brought .localhub/ up to date, and the size of its
+ * files, which it reads apart since that takes a while in big projects.
+ */
+function LocalhubLine(props: { urlName: string; version: string; olderThan: string | null }) {
+  const size = createRemote<ProjectSize>(() => `/api/projects/${props.urlName}/size`);
+  return (
+    <>
+      <p class="muted localhub-line">
+        <span class="path">.localhub/</span>
+        <span title="The lh version that last brought .localhub/ up to date">
+          {props.version === "" ? "no lh version" : `lh ${props.version}`}
+        </span>
+        <Errored fallback={null}>
+          <Loading>
+            <span>{formatBytes(size().localhubBytes)}</span>
+          </Loading>
+        </Errored>
+        <Show when={props.olderThan}>
+          {(installed) => (
+            <span class="tag" title={`Older than the installed lh ${installed()}`}>
+              needs update
+            </span>
+          )}
+        </Show>
+      </p>
+      <Errored fallback={null}>
+        <Loading>
+          <Show when={size().worktreeBytes > 0}>
+            <p class="muted">worktrees {formatBytes(size().worktreeBytes)}</p>
+          </Show>
+        </Loading>
+      </Errored>
+    </>
+  );
+}
+
+const ICON = {
+  viewBox: "0 0 16 16",
+  width: "14",
+  height: "14",
+  "aria-hidden": "true",
+} as const;
+
+/** An issue: the open ring, with a dot. */
+function IssueIcon() {
+  return (
+    <svg {...ICON}>
+      <circle cx="8" cy="8" r="5.75" />
+      <circle cx="8" cy="8" r="1.25" class="is-filled" />
+    </svg>
+  );
+}
+
+/** A proposal: a branch that goes back into another. */
+function ProposalIcon() {
+  return (
+    <svg {...ICON}>
+      <circle cx="4.5" cy="3.5" r="1.5" />
+      <circle cx="4.5" cy="12.5" r="1.5" />
+      <circle cx="11.5" cy="12.5" r="1.5" />
+      <path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7M8.5 3 7 4.5 8.5 6" />
+    </svg>
   );
 }

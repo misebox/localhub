@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import type { GlobalSettings, Item, ProjectSummary, Registration } from "../src/api/types.ts";
+import type {
+  GlobalSettings,
+  Item,
+  ProjectSize,
+  ProjectSummary,
+  Registration,
+  UpdateResult,
+  UpdateStatus,
+} from "../src/api/types.ts";
 import { createMockServer } from "./projects.ts";
 
 async function send(
@@ -74,4 +82,19 @@ test("the global settings change, within the ports", async () => {
   const before = (await send(handle, "GET", "/api/revision")).body.revision;
   await send(handle, "PATCH", "/api/global-settings", { strictPort: false });
   expect((await send(handle, "GET", "/api/revision")).body.revision).not.toBe(before);
+});
+
+test("one project is updated, and its size is read apart", async () => {
+  const handle = createMockServer();
+  const size = await send(handle, "GET", "/api/projects/example/size");
+  expect((size.body as ProjectSize).worktreeBytes).toBeGreaterThan(0);
+  expect((await send(handle, "GET", "/api/update")).body as UpdateStatus).toMatchObject({
+    outdated: ["my.app"],
+    restarts: true,
+  });
+  const updated = await send(handle, "POST", "/api/update", { project: "my-app" });
+  expect(updated.body as UpdateResult).toEqual({ restarts: true, failures: [] });
+  const after = (await send(handle, "GET", "/api/update")).body as UpdateStatus;
+  expect([after.outdated, after.restarts]).toEqual([[], false]);
+  expect((await send(handle, "POST", "/api/update", { project: "nope" })).status).toBe(404);
 });

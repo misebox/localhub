@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { formatAge, formatMinute, isTimeZone } from "./format.ts";
+import { formatAge, formatBytes, formatMinute, isTimeZone } from "./format.ts";
+
+test("bytes are in the largest unit, with one decimal under 10", () => {
+  expect(formatBytes(0)).toBe("0 B");
+  expect(formatBytes(999)).toBe("999 B");
+  expect(formatBytes(1000)).toBe("1.0 KB");
+  expect(formatBytes(2_460_000)).toBe("2.5 MB");
+  expect(formatBytes(24_300_000)).toBe("24 MB");
+  expect(formatBytes(999_600)).toBe("1.0 MB");
+  expect(formatBytes(1_230_000_000)).toBe("1.2 GB");
+  expect(formatBytes(36_000_000_000)).toBe("36 GB");
+});
 
 test("a time is shown in the time zone given", () => {
   expect(formatMinute("2026-12-18T03:29:00Z", "Asia/Tokyo")).toBe("2026-12-18 12:29");
