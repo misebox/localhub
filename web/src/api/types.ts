@@ -388,6 +388,8 @@ export type Item = Issue | Proposal;
 export interface Revision {
   title: string | null;
   body: string;
+  /** Who edited or deleted it. */
+  replacedBy: Author;
   replacedAt: string;
 }
 

@@ -30,7 +30,7 @@ pub fn changesFor(db: *Db, arena: Allocator, id: u32, by: By) !?Changes {
         .old_text = try db.first(arena, Text,
             \\SELECT r.title, r.body FROM revisions r JOIN items i ON i.id = r.item_id
             \\WHERE i.id = ?1 AND r.comment_id IS NULL AND r.replaced_at >= ?2 AND i.is_deleted = 0
-            \\  AND NOT (i.author_kind = ?3 AND i.author = ?4)
+            \\  AND NOT (r.replaced_by_kind = ?3 AND r.replaced_by = ?4)
             \\ORDER BY r.id LIMIT 1
         , .{ id, since, by.author.kind, by.author.name }),
         .new_comments = try listNumbers(db, arena,
@@ -40,8 +40,9 @@ pub fn changesFor(db: *Db, arena: Allocator, id: u32, by: By) !?Changes {
         , id, since, by),
         .edited_comments = try listNumbers(db, arena,
             \\SELECT number FROM comments c
-            \\WHERE item_id = ?1 AND created_at < ?2 AND is_deleted = 0 AND NOT (author_kind = ?3 AND author = ?4)
-            \\  AND EXISTS (SELECT 1 FROM revisions r WHERE r.comment_id = c.id AND r.replaced_at >= ?2)
+            \\WHERE item_id = ?1 AND created_at < ?2 AND is_deleted = 0
+            \\  AND EXISTS (SELECT 1 FROM revisions r WHERE r.comment_id = c.id AND r.replaced_at >= ?2
+            \\    AND NOT (r.replaced_by_kind = ?3 AND r.replaced_by = ?4))
             \\ORDER BY number
         , id, since, by),
         .events = try db.all(arena, items.Event, items.select_events ++

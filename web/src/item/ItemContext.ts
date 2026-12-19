@@ -32,6 +32,8 @@ export interface ItemSession {
   detach: (attachment: Attachment) => Promise<void>;
   /** Whether the user of these pages wrote it, and so can edit and delete it. */
   isOwn: (author: Author) => boolean;
+  /** Whether the user can edit it: their own, or what an agent wrote. */
+  canEdit: (author: Author) => boolean;
   repository: Repository;
 }
 
@@ -56,6 +58,7 @@ export function createItemSession(id: Accessor<string>): ItemSession {
     {} as Repository,
   );
   const [draft, setDraft] = createSignal<Draft | null>(null);
+  const isOwn = (author: Author) => author.kind === "human" && author.name === repository.userName;
 
   return {
     item,
@@ -79,7 +82,8 @@ export function createItemSession(id: Accessor<string>): ItemSession {
       await sendJson("DELETE", `/api/attachments/${attachment.id}`);
       refresh(item);
     },
-    isOwn: (author) => author.kind === "human" && author.name === repository.userName,
+    isOwn,
+    canEdit: (author) => author.kind === "agent" || isOwn(author),
     repository,
   };
 }

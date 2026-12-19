@@ -197,8 +197,12 @@ http 200 POST $api/items/1/ask '{"note":"look"}'
 has '"kind":"asked"'
 http 409 POST $api/items/1/ask '{"note":""}'
 http 200 DELETE $api/items/1/ask
+# The pages edit what an agent wrote, but only the author deletes it.
 ok env LH_AGENT=helper "$lh" comment 1 "From an agent"
-http 403 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
+http 200 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
+http 200 GET "$api/items/1/revisions?comment=3"
+has '"replacedBy":{"kind":"human","name":"e2e"}'
+http 403 DELETE $api/items/1/comments/3
 has '"code":"not_author"'
 http 200 POST $api/items/1/comments '{"body":"<img src=\"/files/1/a.webp\" width=\"100\"> <img src=\"/files/1/a.webp\" onerror=\"x\">"}'
 has '"bodyHtml":"<p><img src=\"/projects/serve/files/1/a.webp\" alt=\"\" width=\"100\"> &lt;img src=&quot;/files/1/a.webp&quot; onerror=&quot;x&quot;&gt;</p>"'

@@ -157,9 +157,9 @@ ng "$lh" close 2
 ok "$lh" reopen 2
 ng "$lh" show 99
 
-# Only the author changes a text; the one before stays in the history.
+# An agent does not edit what a person wrote; the text before stays in the history.
 ng as_agent "$lh" edit 1 --title "Other"
-has "only e2e can change it"
+has "only e2e can edit it"
 ok "$lh" edit 1 --title "Login page" --body "The form"
 ok "$lh" history 1
 has "Add login page"
@@ -174,6 +174,13 @@ has "#1.1 helper"
 has "(e2e: Not sure)"
 has "#1.2 e2e"
 ok "$lh" react 1.1 not-sure --remove
+# A person edits what an agent wrote, but only the author deletes it.
+ok "$lh" edit 1.1 --body "progress, fixed"
+ok "$lh" history 1.1
+has "changed by e2e"
+ng "$lh" delete 1.1
+has "only helper can change it"
+ng as_agent "$lh" edit 1.2 --body "x"
 ok "$lh" edit 1.2 --body "thank you"
 ok "$lh" delete 1.2
 ng "$lh" edit 1.2 --body "again"
@@ -200,6 +207,10 @@ has "Edited files: 1"
 ok as_agent "$lh" pr create --body "Adds the form"
 has "Created proposal #5: Login page"
 has "feature/issue-1-add-login-page into main"
+ok "$lh" edit 5 --body "Adds the login form"
+ng env LH_AGENT=other "$lh" edit 5 --body "x"
+has "only helper or a human can edit it"
+ng "$lh" delete 5
 ng "$lh" pr create
 has "already has #5"
 ok "$lh" show 1

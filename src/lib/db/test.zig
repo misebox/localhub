@@ -52,7 +52,7 @@ const Fixture = struct {
     }
 };
 
-test "only the author edits a text, and the one before is kept" {
+test "an agent does not edit what a human wrote, and the text before is kept" {
     var f: Fixture = try .init();
     defer f.deinit();
     const db = &f.db;
@@ -70,6 +70,32 @@ test "only the author edits a text, and the one before is kept" {
     try testing.expectEqual(1, item.revision);
     const revisions = try items.listRevisions(db, arena, id);
     try testing.expectEqualStrings("Login", revisions[0].title orelse "");
+    try testing.expect(revisions[0].replaced_by.eql(user.author));
+}
+
+test "a human edits what an agent wrote, but only the author deletes it" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const other: By = .{ .author = .{ .kind = .agent, .name = "codex" }, .at = agent.at };
+    const human: By = .{ .author = .{ .kind = .human, .name = "someone" }, .at = user.at };
+    const id = try f.addProposal("login", &.{});
+    const number = try comments.add(db, arena, id, .{ .body = "Done" }, agent);
+    const own = try comments.add(db, arena, id, .{ .body = "Check it" }, user);
+
+    try items.edit(db, arena, id, .{ .body = "Fixed by hand" }, user);
+    try comments.edit(db, arena, id, number, "Done, with a fix", null, human);
+    try testing.expectError(error.NotAuthor, items.edit(db, arena, id, .{ .title = "Other" }, other));
+    try testing.expectError(error.NotAuthor, comments.edit(db, arena, id, own, "Changed", null, agent));
+    try testing.expectError(error.NotAuthor, comments.edit(db, arena, id, own, "Changed", null, human));
+    try testing.expectEqualStrings("only user can edit it", db.refusal);
+    try testing.expectError(error.NotAuthor, comments.delete(db, arena, id, number, user));
+    try testing.expectError(error.NotAuthor, items.delete(db, arena, id, null, user));
+
+    try testing.expectEqualStrings("Fixed by hand", (try items.get(db, arena, id)).body);
+    try testing.expect((try items.listRevisions(db, arena, id))[0].replaced_by.eql(user.author));
+    try testing.expect((try comments.listRevisions(db, arena, id, number))[0].replaced_by.eql(human.author));
 }
 
 test "a deleted issue is closed and cannot be changed" {

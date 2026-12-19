@@ -29,8 +29,9 @@ export function CommentCard(props: CommentCardProps) {
   const [edited, setEdited] = createSignal<{ body: string; revision: number } | null>(null);
   const [isDeleting, setIsDeleting] = createSignal(false);
   const path = () => `/comments/${props.comment.number}`;
-  const canChange = () =>
-    !props.comment.isDeleted && !session.item.isDeleted && session.isOwn(props.comment.author);
+  const isLive = () => !props.comment.isDeleted && !session.item.isDeleted;
+  const canEdit = () => isLive() && session.canEdit(props.comment.author);
+  const canDelete = () => isLive() && session.isOwn(props.comment.author);
 
   return (
     <article class={["comment", { "is-target": props.isTarget }]} id={String(props.comment.number)}>
@@ -45,7 +46,7 @@ export function CommentCard(props: CommentCardProps) {
           <HistoryButton label="edited" comment={props.comment.number} />
         </Show>
         <span class="actions">
-          <Show when={canChange() && !edited()}>
+          <Show when={canEdit() && !edited()}>
             <Button
               size="sm"
               variant="ghost"
@@ -55,9 +56,11 @@ export function CommentCard(props: CommentCardProps) {
             >
               Edit
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
-              Delete
-            </Button>
+            <Show when={canDelete()}>
+              <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
+                Delete
+              </Button>
+            </Show>
           </Show>
           {props.actions}
         </span>

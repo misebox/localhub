@@ -142,7 +142,9 @@ To change or remove one:
     lh history 1          # the texts before each edit
     lh delete 1
 
-- Only the author can edit or delete an issue, a proposal or a comment.
+- Only the author can delete an issue, a proposal or a comment. The author
+  can edit it, and a human can also edit what an agent wrote. An agent cannot
+  edit what others wrote.
 - delete refuses while another issue depends on it. The number is not used
   again, its texts stay in the history, and its branches are kept.
 

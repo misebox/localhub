@@ -138,10 +138,14 @@ test("an edit keeps the old text and refuses an old revision", async () => {
   expect(again.body.error.code).toBe("edit_conflict");
 });
 
-test("only the author can edit, and a needed issue cannot be deleted", async () => {
+test("the user edits what an agent wrote, only the author deletes, and a needed issue stays", async () => {
   const handle = createMockApi();
   const edit = await send(handle, "PATCH", "items/111/comments/4", { body: "x", revision: 1 });
-  expect(edit.body.error.code).toBe("not_author");
+  expect((edit.body as Item).comments[3]).toMatchObject({ body: "x", revision: 2 });
+  const history = await send(handle, "GET", "items/111/revisions?comment=4");
+  expect(history.body.revisions.at(-1).replacedBy).toEqual({ kind: "human", name: "user" });
+  const removal = await send(handle, "DELETE", "items/111/comments/4");
+  expect(removal.body.error.code).toBe("not_author");
   const deletion = await send(handle, "DELETE", "items/111");
   expect(deletion.body.error.code).toBe("has_dependents");
 });

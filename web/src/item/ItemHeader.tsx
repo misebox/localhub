@@ -27,7 +27,8 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
   const [parts, setParts] = createSignal<ShrinkParts>({});
-  const canChange = () => !item.isDeleted && session.isOwn(item.author);
+  const canEdit = () => !item.isDeleted && session.canEdit(item.author);
+  const canDelete = () => !item.isDeleted && session.isOwn(item.author);
   const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
   const bodyPage = () => itemHref(item.id);
   // The text, with the button to save, is only on one of the tabs.
@@ -82,14 +83,16 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
           <Show when={item.revision > 0 && !item.isDeleted}>
             <HistoryButton label="edited" />
           </Show>
-          <Show when={canChange() && !shownDraft()}>
+          <Show when={canEdit() && !shownDraft()}>
             <span class="actions">
               <Button size="sm" variant="ghost" onClick={edit}>
                 Edit
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
-                Delete
-              </Button>
+              <Show when={canDelete()}>
+                <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
+                  Delete
+                </Button>
+              </Show>
             </span>
           </Show>
         </div>

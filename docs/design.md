@@ -286,15 +286,15 @@ AI が `lh show 13` を実行すると、待っている依頼を見たことに
 
 ## 編集と削除
 
-issue、proposal、コメントは、書いた人だけが編集と削除をできる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
+issue、proposal、コメントは、書いた人が編集と削除をできる。`agent` が書いたものは、`human` も編集できる。`agent` は、ほかの人が書いたものを編集できない。削除は書いた人だけができる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
 
-- **編集:** タイトルと本文を変えられる。前の文章を履歴に残し、画面では `edited` を付ける。
+- **編集:** タイトルと本文を変えられる。前の文章と編集した人を履歴に残し、画面では `edited` を付ける。
 - **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。
 - **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open なら同時に閉じる。git のブランチは残す。
 - ほかの issue が依存している issue は削除できない。
 - 削除したものは編集できず、コメントも付けられない。
 
-履歴は `edited` / `deleted` のクリックと `lh history` で見られる。編集前と削除前の文章をすべて表示する。
+履歴は `edited` / `deleted` のクリックと `lh history` で見られる。編集前と削除前の文章を、編集か削除をした人と一緒にすべて表示する。
 
 ## 添付
 
@@ -788,7 +788,7 @@ erDiagram
 - `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh show` で最後に見た時刻を持つ。
 - `reactions.comment_id` が NULL なら item へのリアクション。
-- `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
+- `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。`replaced_by_kind` と `replaced_by` は編集か削除をした人。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
 - `closed` のイベントの `detail` に、閉じる前の mark（`draft`、`blocked`）か、mark がなければ `open` を入れる。`reopen` はこれを使う。
 - `proposals.base_commit` と `head_commit` は、マージまたは close の時点で書く。open の間は git から求める。
@@ -871,7 +871,7 @@ erDiagram
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
-| `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
+| `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedBy": { "kind": "human", "name": "…" }, "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `{ "state": "closed" }` で閉じる。`"open"` で reopen する |
 | `PUT /api/items/3/blocked` | `{ "blockedReason": "…" }` で blocked の mark を付ける。`null` で外す。open の issue だけ |
 | `PUT /api/items/13/draft` | `{ "isDraft": true }`。draft の mark を付ける、外す。open の proposal だけ |
@@ -1166,6 +1166,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
+- Edit は自分と `agent` が書いたものに、Delete は自分が書いたものにだけ出す。
 - 本文、コメント、返信、policy、memory、run のログ、ファイルの中身、commit のメッセージには Copy ボタンを付ける。本文、コメント、policy は Markdown のまま、ログは色のコードを除いてコピーする。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
 - issue の Labels も見出しの Edit から変える。名前の一部で label を探すか、ない名前を入れて作る。label はその色のチップで出し、押すとその label の issue の一覧を開く。

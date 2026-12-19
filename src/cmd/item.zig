@@ -50,9 +50,10 @@ fn about(command: Command) []const u8 {
         \\after that, and what others changed since it last looked.
         ,
         .edit =>
-        \\Change a title or a text you wrote. The text before is kept in the history.
+        \\Change a title or a text you wrote. A human may also change what an agent
+        \\wrote. The text before is kept in the history, with who changed it.
         \\--type: the type of an issue ("" for none; `lh issue --help` lists them).
-        \\Anyone may change it.
+        \\Anyone may change the type.
         ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -288,7 +289,7 @@ fn showHistory(app: *App, args: *Args) !void {
         return printDone(app, "No edits of", target);
     }
     for (revisions) |revision| {
-        try app.print("Until {s}", .{&show_mod.localTime(app, revision.replaced_at)});
+        try app.print("Until {s}, changed by {s}", .{ &show_mod.localTime(app, revision.replaced_at), revision.replaced_by.name });
         if (revision.title) |title| try app.print("  {s}", .{title});
         try cli.write(app.io, "\n\n");
         try cli.write(app.io, revision.body);

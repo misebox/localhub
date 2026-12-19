@@ -97,7 +97,7 @@ fn checkBody(db: *Db, body: []const u8) ![]const u8 {
 /// `revision` is the one the new text was made from; null skips the check.
 pub fn edit(db: *Db, arena: Allocator, item_id: u32, number: u32, new_body: []const u8, revision: ?u32, by: By) !void {
     const comment = try getLive(db, arena, item_id, number);
-    try items.checkAuthor(db, comment.author, by);
+    try items.checkEditor(db, comment.author, by);
     if (revision) |seen| {
         if (seen != comment.revision) return db.refuse(error.EditConflict, "the text was changed after you opened it", .{});
     }
@@ -110,8 +110,8 @@ pub fn edit(db: *Db, arena: Allocator, item_id: u32, number: u32, new_body: []co
 
 fn keepText(db: *Db, item_id: u32, comment: Comment, by: By) !void {
     try db.run(
-        "INSERT INTO revisions (item_id, comment_id, body, replaced_at) VALUES (?, ?, ?, ?)",
-        .{ item_id, comment.row, comment.body, by.at },
+        "INSERT INTO revisions (item_id, comment_id, body, replaced_by_kind, replaced_by, replaced_at) VALUES (?, ?, ?, ?, ?, ?)",
+        .{ item_id, comment.row, comment.body, by.author.kind, by.author.name, by.at },
     );
 }
 
@@ -142,5 +142,5 @@ pub fn setResolved(db: *Db, arena: Allocator, item_id: u32, number: u32, is_reso
 /// The texts before each edit and before the deletion, oldest first.
 pub fn listRevisions(db: *Db, arena: Allocator, item_id: u32, number: u32) ![]items.Revision {
     const comment = try get(db, arena, item_id, number);
-    return db.all(arena, items.Revision, "SELECT title, body, replaced_at FROM revisions WHERE comment_id = ? ORDER BY id", .{comment.row});
+    return db.all(arena, items.Revision, "SELECT title, body, replaced_by_kind, replaced_by, replaced_at FROM revisions WHERE comment_id = ? ORDER BY id", .{comment.row});
 }

@@ -479,7 +479,7 @@ export function createMockApi(
   }
 
   function deleteItem(item: ItemRecord): Response {
-    checkEditable(item, item.author, item.isDeleted);
+    checkDeletable(item, item.author, item.isDeleted);
     const dependents = items.filter((i) => !i.isDeleted && i.dependsOn.includes(item.id));
     if (dependents.length > 0) {
       const ids = dependents.map((i) => `#${i.id}`).join(", ");
@@ -810,7 +810,7 @@ export function createMockApi(
   }
 
   function deleteComment(item: ItemRecord, comment: CommentRecord): Response {
-    checkEditable(item, comment.author, comment.isDeleted);
+    checkDeletable(item, comment.author, comment.isDeleted);
     item.revisions.push(snapshot(item, comment));
     comment.isDeleted = true;
     item.events.push(newEvent("deleted", now(), { comment: comment.number }));
@@ -1159,14 +1159,14 @@ function listRevisions(
   const number = comment === null ? null : Number(comment);
   return item.revisions
     .filter((r) => r.comment === number)
-    .map(({ title, body, replacedAt }) => ({ title, body, replacedAt }));
+    .map(({ title, body, replacedBy, replacedAt }) => ({ title, body, replacedBy, replacedAt }));
 }
 
+/** The text before the user edits or deletes it. */
 function snapshot(item: ItemRecord, comment: CommentRecord | null): RevisionRecord {
-  if (comment) {
-    return { comment: comment.number, title: null, body: comment.body, replacedAt: now() };
-  }
-  return { comment: null, title: item.title, body: item.body, replacedAt: now() };
+  const by = { replacedBy: USER, replacedAt: now() };
+  if (comment) return { comment: comment.number, title: null, body: comment.body, ...by };
+  return { comment: null, title: item.title, body: item.body, ...by };
 }
 
 function checkRevision(item: ItemRecord, comment: CommentRecord | null, body: Body): void {
@@ -1177,10 +1177,21 @@ function checkRevision(item: ItemRecord, comment: CommentRecord | null, body: Bo
   }
 }
 
+/** The user edits their own text and what an agent wrote. */
 function checkEditable(item: ItemRecord, author: Author, isDeleted: boolean): void {
+  checkLive(item, isDeleted);
+  if (author.kind !== "agent") checkAuthor(author);
+}
+
+/** Only the author deletes it. */
+function checkDeletable(item: ItemRecord, author: Author, isDeleted: boolean): void {
+  checkLive(item, isDeleted);
+  checkAuthor(author);
+}
+
+function checkLive(item: ItemRecord, isDeleted: boolean): void {
   checkNotDeleted(item);
   if (isDeleted) throw new RequestError(409, "invalid_state", "It is deleted");
-  checkAuthor(author);
 }
 
 function checkNotDeleted(item: ItemRecord): void {

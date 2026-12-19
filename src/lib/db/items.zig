@@ -95,6 +95,8 @@ pub const Revision = struct {
     /// Null for a comment.
     title: ?[]const u8,
     body: []const u8,
+    /// Who edited or deleted it.
+    replaced_by: Author,
     replaced_at: []const u8,
 };
 
@@ -179,6 +181,15 @@ pub fn checkAuthor(db: *Db, author: Author, by: By) !void {
     if (!author.eql(by.author)) return db.refuse(error.NotAuthor, "only {s} can change it", .{author.name});
 }
 
+/// The author edits the text, and a human also edits what an agent wrote.
+pub fn checkEditor(db: *Db, author: Author, by: By) !void {
+    if (author.eql(by.author)) return;
+    return switch (author.kind) {
+        .agent => if (by.author.kind == .human) {} else db.refuse(error.NotAuthor, "only {s} or a human can edit it", .{author.name}),
+        .human => db.refuse(error.NotAuthor, "only {s} can edit it", .{author.name}),
+    };
+}
+
 // ---- Text ----
 
 pub const Edit = struct {
@@ -190,7 +201,7 @@ pub const Edit = struct {
 
 pub fn edit(db: *Db, arena: Allocator, id: u32, change: Edit, by: By) !void {
     const item = try getLive(db, arena, id);
-    try checkAuthor(db, item.author, by);
+    try checkEditor(db, item.author, by);
     if (change.revision) |seen| {
         if (seen != item.revision) return db.refuse(error.EditConflict, "the text was changed after you opened it", .{});
     }
@@ -202,7 +213,10 @@ pub fn edit(db: *Db, arena: Allocator, id: u32, change: Edit, by: By) !void {
 }
 
 fn keepText(db: *Db, item: Item, by: By) !void {
-    try db.run("INSERT INTO revisions (item_id, title, body, replaced_at) VALUES (?, ?, ?, ?)", .{ item.id, item.title, item.body, by.at });
+    try db.run(
+        "INSERT INTO revisions (item_id, title, body, replaced_by_kind, replaced_by, replaced_at) VALUES (?, ?, ?, ?, ?, ?)",
+        .{ item.id, item.title, item.body, by.author.kind, by.author.name, by.at },
+    );
 }
 
 /// Marks the item as deleted and closes it. Its texts stay in the history.
@@ -229,7 +243,7 @@ pub fn delete(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !vo
 /// The texts before each edit and before the deletion, oldest first.
 pub fn listRevisions(db: *Db, arena: Allocator, id: u32) ![]Revision {
     return db.all(arena, Revision,
-        \\SELECT title, body, replaced_at FROM revisions
+        \\SELECT title, body, replaced_by_kind, replaced_by, replaced_at FROM revisions
         \\WHERE item_id = ? AND comment_id IS NULL ORDER BY id
     , .{id});
 }

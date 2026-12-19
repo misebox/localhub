@@ -1,6 +1,7 @@
 import { createMemo, createSignal, Errored, For, Loading, Show } from "solid-js";
 import { errorMessage, getJson } from "../api/client.ts";
 import type { Revision } from "../api/types.ts";
+import { AuthorName } from "../components/AuthorName.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { Time } from "../components/Time.tsx";
 import { Dialog, DialogBody, DialogHeader, Skeleton } from "../ui";
@@ -40,7 +41,8 @@ function RevisionList(props: { path: string }) {
         {(revision) => (
           <li>
             <p class="muted">
-              Until <Time at={revision.replacedAt} />
+              Until <Time at={revision.replacedAt} />, changed by{" "}
+              <AuthorName author={revision.replacedBy} />
             </p>
             <Show when={revision.title}>
               <p>

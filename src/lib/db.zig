@@ -23,7 +23,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql"), @embedFile("schema/7.sql"), @embedFile("schema/8.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql"), @embedFile("schema/7.sql"), @embedFile("schema/8.sql"), @embedFile("schema/9.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -388,6 +388,25 @@ test "drafts, merged proposals and blocked issues become states with marks" {
     try testing.expectError(error.Constraint, db.run("UPDATE proposals SET branch = NULL WHERE item_id = 6", .{}));
     // Foreign keys are on again.
     try testing.expectError(error.Constraint, db.run("INSERT INTO issue_branches (issue_id, branch, base_branch, created_at) VALUES (9, 'x', 'main', '')", .{}));
+}
+
+test "old revisions were made by the author" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    var db = try openVersion(8, path,
+        \\INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('issue', 'I', 'human', 'user', '', '');
+        \\INSERT INTO comments (item_id, number, body, author_kind, author, created_at) VALUES (1, 1, 'C', 'agent', 'claude-code', '');
+        \\INSERT INTO revisions (item_id, comment_id, title, body, replaced_at) VALUES (1, NULL, 'Old', 'B', 't'), (1, 1, NULL, 'Old', 't');
+    );
+    defer db.close();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    try testing.expect((try items.listRevisions(&db, a, 1))[0].replaced_by.eql(.{ .kind = .human, .name = "user" }));
+    try testing.expect((try comments.listRevisions(&db, a, 1, 1))[0].replaced_by.eql(.{ .kind = .agent, .name = "claude-code" }));
 }
 
 test "Proposal Check and After Merge become triggers with their jobs and runs" {
