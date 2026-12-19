@@ -1,6 +1,6 @@
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
-import type { Proposal } from "../api/types.ts";
+import type { Job, Proposal } from "../api/types.ts";
 import { JobSummary } from "../commands/JobSummary.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
@@ -19,22 +19,22 @@ export function ProposalSide(props: { proposal: Proposal }) {
         <BranchLink branch={props.proposal.baseBranch} />
       </Section>
       <LinkedIssues title="Issues" issues={props.proposal.issues} path="issues" />
-      <CheckSection proposal={props.proposal} />
-      <Section title="After Merge" isShown={props.proposal.afterMerge !== null}>
-        <Show when={props.proposal.afterMerge}>{(job) => <JobSummary job={job()} />}</Show>
-      </Section>
+      <TriggerSection proposal={props.proposal} />
     </aside>
   );
 }
 
-/** The newest Proposal Check, and a button that runs it again. */
-function CheckSection(props: { proposal: Proposal }) {
+/** Whether a job runs on the newest commit of its proposal, so a new commit makes it old. */
+const isOnHead = (job: Job) => job.event === "proposal" || job.event === "approved";
+
+/** The newest job of each trigger, and a button that runs the triggers on proposal again. */
+function TriggerSection(props: { proposal: Proposal }) {
   const task = createTask();
   const isActive = () => props.proposal.state === "open" || props.proposal.state === "draft";
   return (
     <Section
-      title={props.proposal.isCheckRequired ? "Proposal Check (required)" : "Proposal Check"}
-      isShown={props.proposal.check !== null || (isActive() && props.proposal.branch !== null)}
+      title="Triggers"
+      isShown={props.proposal.jobs.length > 0 || (isActive() && props.proposal.branch !== null)}
       action={
         <Show when={isActive() && props.proposal.branch !== null}>
           <Button
@@ -50,8 +50,16 @@ function CheckSection(props: { proposal: Proposal }) {
         </Show>
       }
     >
-      <Show when={props.proposal.check} fallback={<p class="muted">It has not run.</p>}>
-        {(job) => <JobSummary job={job()} head={props.proposal.headCommit} />}
+      <Show when={props.proposal.jobs.length > 0} fallback={<p class="muted">None has run.</p>}>
+        <For each={props.proposal.jobs}>
+          {(job) => (
+            <JobSummary
+              title={job.isRequired ? `${job.trigger} (required)` : job.trigger}
+              job={job}
+              head={isOnHead(job) ? props.proposal.headCommit : null}
+            />
+          )}
+        </For>
       </Show>
       <ErrorText message={task.error()} />
     </Section>

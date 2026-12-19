@@ -16,18 +16,20 @@ export function startRun(name: string, branch?: string): Promise<RunWithLog> {
   return sendJson<RunWithLog>("POST", `/api/commands/${encodeURIComponent(name)}/runs`, body);
 }
 
-/** Where a run ran, such as "Proposal Check of #3". */
-export function describeOrigin(run: Pick<Run, "origin" | "branch" | "proposal">): string {
+/** Where a run ran, such as "trigger check of #3". */
+export function describeOrigin(
+  run: Pick<Run, "origin" | "trigger" | "branch" | "proposal">,
+): string {
   switch (run.origin) {
     case "cli":
       return `lh run on ${run.branch ?? "a detached HEAD"}`;
     case "shortcut":
     case "branch":
       return `on ${run.branch ?? ""}`;
-    case "proposal_check":
-      return `Proposal Check of #${run.proposal ?? ""}`;
-    case "after_merge":
-      return `After Merge of #${run.proposal ?? ""}`;
+    case "trigger":
+      return run.proposal === null
+        ? `trigger ${run.trigger ?? ""} on ${run.branch ?? ""}`
+        : `trigger ${run.trigger ?? ""} of #${run.proposal}`;
   }
 }
 

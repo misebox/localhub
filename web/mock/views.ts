@@ -116,9 +116,7 @@ export function viewItem(
       requireResolved && item.comments.some(isUnresolved) ? ["unresolved_comments"] : [],
     mergeability: { status: item.mergeability, paths: item.conflictPaths },
     // The API of the mock sets these from its commands.
-    check: null,
-    isCheckRequired: false,
-    afterMerge: null,
+    jobs: [],
   };
 }
 

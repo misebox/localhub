@@ -253,12 +253,8 @@ export interface Proposal extends ItemBase {
     /** The files with conflicts. */
     paths: string[];
   };
-  /** The newest Proposal Check, or null if there was none. */
-  check: Job | null;
-  /** Whether the newest commit must pass Proposal Check to be merged. */
-  isCheckRequired: boolean;
-  /** The newest After Merge of the proposal. */
-  afterMerge: Job | null;
+  /** The newest job of each trigger for the proposal. */
+  jobs: Job[];
 }
 
 export interface DiffLine {
@@ -453,8 +449,9 @@ export interface Branch {
   deleteBlocker: string | null;
 }
 
-export type Trigger = "proposal_check" | "after_merge";
-export type RunOrigin = "cli" | "shortcut" | "branch" | Trigger;
+export const TRIGGER_EVENTS = ["pushed", "proposal", "approved", "merged", "closed"] as const;
+export type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
+export type RunOrigin = "cli" | "shortcut" | "branch" | "trigger";
 export type RunState = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export type JobState = "waiting" | RunState;
 
@@ -476,7 +473,8 @@ export interface Command {
   env: EnvVar[];
   /** Whether the overview page has a button for it. */
   isShortcut: boolean;
-  triggers: Trigger[];
+  /** The names of the triggers that run it. */
+  triggers: string[];
   lastRun: Run | null;
 }
 
@@ -496,6 +494,8 @@ export interface Run {
   state: RunState;
   exitCode: number | null;
   origin: RunOrigin;
+  /** The name of the trigger when it ran, if it is of one. */
+  trigger: string | null;
   branch: string | null;
   commit: string | null;
   proposal: number | null;
@@ -512,8 +512,14 @@ export interface RunWithLog extends Run {
 /** A run of the commands of a trigger. */
 export interface Job {
   id: number;
+  /** The name of the trigger when it ran. */
+  trigger: string;
+  event: TriggerEvent;
+  /** Whether the trigger is required now; false once it is deleted. */
+  isRequired: boolean;
   state: JobState;
   proposal: number | null;
+  branch: string | null;
   commit: string | null;
   /** Why it stopped before its commands. */
   note: string | null;
@@ -522,9 +528,29 @@ export interface Job {
   finishedAt: string | null;
 }
 
+/** Commands that run in order when an event matches its branch and path patterns. */
+export interface Trigger {
+  id: number;
+  name: string;
+  event: TriggerEvent;
+  /** Patterns of the branch; empty for all. */
+  branches: string[];
+  /** Patterns of the changed files; empty for all. */
+  paths: string[];
+  commands: string[];
+  /** Only on `proposal`: a proposal is merged only when it passed. */
+  isRequired: boolean;
+}
+
+/** What `POST /api/triggers` and `PATCH /api/triggers/<name>` take. */
+export type TriggerFields = Partial<Omit<Trigger, "id">>;
+
 export interface Triggers {
-  proposalCheck: { commands: string[]; isRequired: boolean };
-  afterMerge: { commands: string[]; latest: Job | null };
+  /** In the order they were made. */
+  triggers: Trigger[];
+  /** The newest job on the base branch of each trigger on `pushed` or `merged`. */
+  baseJobs: Job[];
+  maxCount: number;
 }
 
 /** The rules for all work in the project. */

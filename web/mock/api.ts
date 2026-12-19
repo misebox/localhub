@@ -16,10 +16,11 @@ import type {
   ProposalDiff,
   Repository as RepositoryView,
   Tree,
-  Trigger,
+  TriggerEvent,
+  TriggerFields,
 } from "../src/api/types.ts";
 import { ISSUE_TYPES } from "../src/api/types.ts";
-import { Commands, MAX_COMMANDS } from "./commands.ts";
+import { Commands, MAX_COMMANDS, type Occasion } from "./commands.ts";
 import { RequestError } from "./errors.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
@@ -90,21 +91,38 @@ export function createMockApi(
   const view = (item: ItemRecord) => {
     const found = viewItem(item, items, repository, requireResolved);
     if (found.kind !== "proposal") return found;
-    return {
-      ...found,
-      check: commands.latestOf(item.id, "proposal_check"),
-      isCheckRequired: commands.isCheckRequired && commands.triggers.proposal_check.length > 0,
-      afterMerge: commands.latestOf(item.id, "after_merge"),
-    };
+    return { ...found, jobs: commands.jobsOf(item.id) };
   };
+
+  /** An event of a proposal on its newest commit, or on `commit`; null without commits. */
+  function occasionOf(item: ItemRecord, event: TriggerEvent, commit?: string): Occasion | null {
+    const head = headCommit(item);
+    if (head === null) return null;
+    const files = viewDiff(item, new URLSearchParams()).files;
+    return {
+      event,
+      proposal: item.id,
+      branch: item.branch ?? "",
+      target: BASE_BRANCH,
+      commit: commit ?? head,
+      changed: files.flatMap((file) => (file.oldPath ? [file.oldPath, file.path] : [file.path])),
+    };
+  }
+
+  function startTriggers(item: ItemRecord, event: TriggerEvent, commit?: string): void {
+    const occasion = occasionOf(item, event, commit);
+    if (occasion) commands.startTriggers(occasion, event === "proposal");
+  }
 
   function startCheck(item: ItemRecord): Response {
     checkNotDeleted(item);
     if (!isActive(item)) throw invalidState(item, "checked");
-    const place = checkPlace(item);
-    if (place === null) throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
-    if (commands.startCheck(place) === null) {
-      const message = "Proposal Check has no commands";
+    const occasion = occasionOf(item, "proposal");
+    if (occasion === null || item.branch === null) {
+      throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
+    }
+    if (commands.startTriggers(occasion, false).length === 0) {
+      const message = `no trigger on proposal matches #${item.id}`;
       throw new RequestError(409, "invalid_state", message);
     }
     return changed(item);
@@ -118,7 +136,7 @@ export function createMockApi(
 
   const nextId = () => Math.max(...items.map((item) => item.id)) + 1;
 
-  /** Commands as a project has them, with Proposal Check run on the active proposals. */
+  /** Commands and triggers as a project has them, with the triggers run on the active proposals. */
   function seedCommands(): void {
     commands.create({ name: "test", line: "bun test", isShortcut: true });
     commands.create({ name: "lint", line: "bun run lint", dir: "web", isShortcut: true });
@@ -128,12 +146,23 @@ export function createMockApi(
       envFiles: [".env.example"],
       env: [{ name: "NODE_ENV", value: "production" }],
     });
-    commands.setTrigger("proposal_check", { commands: ["test", "lint"] });
-    commands.setTrigger("after_merge", { commands: ["build"] });
+    commands.createTrigger({ name: "check", event: "proposal", commands: ["test", "lint"] });
+    commands.createTrigger({
+      name: "web",
+      event: "proposal",
+      paths: ["web/**", "!web/**/*.md"],
+      commands: ["lint"],
+    });
+    commands.createTrigger({
+      name: "build",
+      event: "merged",
+      branches: [BASE_BRANCH],
+      commands: ["build"],
+    });
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
     for (const item of items.filter(isActive)) {
-      const place = checkPlace(item);
-      if (place) commands.startCheck(place, hourAgo);
+      const occasion = item.branch === null ? null : occasionOf(item, "proposal");
+      if (occasion) commands.startTriggers(occasion, false, hourAgo);
     }
   }
 
@@ -207,9 +236,10 @@ export function createMockApi(
         commits,
       },
     );
-    const place = checkPlace(item);
-    if (place) commands.startCheck(place);
-    return add(item);
+    items.push(item);
+    checkConflicts();
+    if (branch !== null) startTriggers(item, "proposal");
+    return changed(item);
   }
 
   /** The commits that only the branch has, oldest first. */
@@ -342,12 +372,16 @@ export function createMockApi(
       case "POST runs :name cancel":
         return changes(commands.cancel(Number(name)));
       case "GET triggers":
-        return Response.json(commands.viewTriggers());
-      case "PUT triggers :name": {
-        const trigger = { "proposal-check": "proposal_check", "after-merge": "after_merge" }[name];
-        if (trigger === undefined) return null;
-        return changes(commands.setTrigger(trigger as Trigger, await readBody()));
-      }
+        return Response.json(commands.viewTriggers(BASE_BRANCH));
+      case "POST triggers":
+        commands.createTrigger(readTriggerFields(await readBody()));
+        return changes(commands.viewTriggers(BASE_BRANCH));
+      case "PATCH triggers :name":
+        commands.editTrigger(name, readTriggerFields(await readBody()));
+        return changes(commands.viewTriggers(BASE_BRANCH));
+      case "DELETE triggers :name":
+        commands.deleteTrigger(name);
+        return changes(commands.viewTriggers(BASE_BRANCH));
       case "DELETE branches": {
         const url = new URL(request.url);
         return deleteBranch(url.searchParams.get("name") ?? "");
@@ -463,6 +497,7 @@ export function createMockApi(
   function changeProposalState(item: ItemRecord, state: unknown): Response {
     if (state === "closed") {
       close(item);
+      startTriggers(item, "closed");
       return saved(item);
     }
     if (state !== "draft" && state !== "open") throw invalidState(item, state);
@@ -492,6 +527,7 @@ export function createMockApi(
     if (verdict === "approved") checkResolved(item);
     item.verdict = verdict;
     item.events.push(newEvent(verdict, now(), { commit: headCommit(item) }));
+    if (verdict === "approved") startTriggers(item, "approved");
     return saved(item);
   }
 
@@ -506,7 +542,8 @@ export function createMockApi(
       const message = `#${item.id} has conflicts in ${item.conflictPaths.join(", ")}`;
       throw new RequestError(409, "merge_conflict", message);
     }
-    commands.checkPassed(item.id, headCommit(item) ?? "");
+    const check = occasionOf(item, "proposal");
+    if (check) commands.checkRequired(check);
     const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
     const { files } = repository.merge(head, base);
     item.state = "merged";
@@ -524,8 +561,13 @@ export function createMockApi(
       item.events.push(newEvent("branch_deleted", now(), { detail: item.branch }));
       repository.branches.delete(item.branch ?? "");
     }
-    const after = { origin: "after_merge" as const, branch: BASE_BRANCH, proposal: item.id };
-    commands.startAfterMerge({ ...after, commit: item.mergeCommit ?? "" });
+    const occasion = occasionOf(item, "merged", item.mergeCommit ?? "");
+    if (occasion) {
+      commands.startTriggers(occasion, false);
+      // The merge moves the head of the base branch too.
+      const pushed = { ...occasion, event: "pushed", proposal: null, branch: BASE_BRANCH } as const;
+      commands.startTriggers(pushed, false);
+    }
     return saved(item, { keptBranchReason });
   }
 
@@ -950,11 +992,16 @@ export function createMockApi(
   };
 }
 
-/** Where Proposal Check of a proposal runs; null without a branch. */
-function checkPlace(item: ItemRecord) {
-  const commit = headCommit(item);
-  if (item.branch === null || commit === null) return null;
-  return { origin: "proposal_check" as const, branch: item.branch, commit, proposal: item.id };
+/** The fields of a trigger that a body sets. The event is checked by the commands. */
+function readTriggerFields(body: Body): TriggerFields {
+  const fields: TriggerFields = {};
+  if (typeof body.name === "string") fields.name = body.name;
+  if (typeof body.event === "string") fields.event = body.event as TriggerEvent;
+  for (const key of ["branches", "paths", "commands"] as const) {
+    if (Array.isArray(body[key])) fields[key] = body[key].map(String);
+  }
+  if (typeof body.isRequired === "boolean") fields.isRequired = body.isRequired;
+  return fields;
 }
 
 function refOf(item: ItemRecord): ItemRef {

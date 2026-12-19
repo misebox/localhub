@@ -1,4 +1,4 @@
-import type { ItemEvent, Proposal } from "../api/types.ts";
+import type { ItemEvent, Job, Proposal } from "../api/types.ts";
 import { formatCount } from "../format.ts";
 import { isUnresolved, listThreads } from "./timeline.ts";
 
@@ -19,21 +19,24 @@ export function listMergeProblems(proposal: Proposal): string[] {
     problems.push(`Conflicts with ${proposal.baseBranch}`);
   }
   if (proposal.mergeability.status === "unknown") problems.push("The branch was not found");
-  const checkProblem = describeCheckProblem(proposal);
-  if (checkProblem) problems.push(checkProblem);
+  for (const job of proposal.jobs) {
+    const problem = describeJobProblem(job, proposal.headCommit);
+    if (problem) problems.push(problem);
+  }
   return problems;
 }
 
-/** Why Proposal Check stops a merge; null if it does not. */
-function describeCheckProblem({ isCheckRequired, check, headCommit }: Proposal): string | null {
-  if (!isCheckRequired) return null;
-  if (check === null || check.commit !== headCommit) {
-    return "Proposal Check has not run on the newest commit";
-  }
-  if (check.state === "succeeded") return null;
-  return check.state === "waiting" || check.state === "running"
-    ? "Proposal Check is running"
-    : `Proposal Check ${check.state}`;
+/**
+ * Why a job of a required trigger stops a merge; null if it does not. A required trigger
+ * that has not run has no job, and only the server knows whether it matches.
+ */
+function describeJobProblem(job: Job, head: string | null): string | null {
+  if (!job.isRequired || job.event !== "proposal") return null;
+  if (job.commit !== head) return `${job.trigger} has not run on the newest commit`;
+  if (job.state === "succeeded") return null;
+  return job.state === "waiting" || job.state === "running"
+    ? `${job.trigger} is running`
+    : `${job.trigger} ${job.state}`;
 }
 
 export function countUnresolved(proposal: Pick<Proposal, "comments" | "events">): number {

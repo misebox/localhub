@@ -9,18 +9,27 @@ import type {
   RunState,
   RunWithLog,
   Trigger,
+  TriggerEvent,
+  TriggerFields,
   Triggers,
 } from "../src/api/types.ts";
+import { TRIGGER_EVENTS } from "../src/api/types.ts";
 import { USER } from "./data.ts";
 import { RequestError } from "./errors.ts";
+import { matches, matchesAny, problemOfList } from "./glob.ts";
 
 export const MAX_COMMANDS = 16;
+export const MAX_TRIGGERS = 16;
 /** How long a run of the mock runs. */
 export const RUN_MS = 2000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const RESERVED = ["list", "show", "cancel"];
 
 type CommandRecord = Omit<Command, "triggers" | "lastRun">;
+
+interface TriggerRecord extends Omit<Trigger, "commands"> {
+  commandIds: number[];
+}
 
 interface RunRecord extends Omit<Run, "state" | "exitCode" | "finishedAt"> {
   commandId: number | null;
@@ -34,7 +43,14 @@ interface RunRecord extends Omit<Run, "state" | "exitCode" | "finishedAt"> {
 interface JobRecord {
   id: number;
   origin: RunOrigin;
+  triggerId: number | null;
+  /** The name of the trigger when it started. */
+  triggerName: string | null;
+  event: TriggerEvent | null;
   proposal: number | null;
+  branch: string;
+  /** What the branch patterns matched: the branch on `pushed`, else the base branch. */
+  target: string;
   commit: string | null;
   createdAt: string;
   isCancelled: boolean;
@@ -49,13 +65,23 @@ interface Where {
   proposal: number | null;
 }
 
+/** An event, with what the patterns of the triggers match. */
+export interface Occasion {
+  event: TriggerEvent;
+  proposal: number | null;
+  branch: string;
+  target: string;
+  commit: string;
+  /** The changed files. */
+  changed: readonly string[];
+}
+
 /** Commands, their runs and the triggers. Runs take `RUN_MS` of `clock`; a line with `exit 1` fails. */
 export class Commands {
   readonly commands: CommandRecord[] = [];
+  readonly triggers: TriggerRecord[] = [];
   readonly runs: RunRecord[] = [];
   readonly jobs: JobRecord[] = [];
-  readonly triggers: Record<Trigger, number[]> = { proposal_check: [], after_merge: [] };
-  isCheckRequired = false;
   private nextId = 1;
 
   constructor(private readonly clock: () => number) {}
@@ -76,9 +102,7 @@ export class Commands {
     ...command,
     envFiles: [...command.envFiles],
     env: command.env.map((variable) => ({ ...variable })),
-    triggers: (["proposal_check", "after_merge"] as const).filter((t) =>
-      this.triggers[t].includes(command.id),
-    ),
+    triggers: this.triggers.filter((t) => t.commandIds.includes(command.id)).map((t) => t.name),
     lastRun: this.runsOf(command)[0] ?? null,
   });
 
@@ -120,16 +144,16 @@ export class Commands {
 
   delete(name: string): void {
     const command = this.find(name);
-    for (const trigger of ["proposal_check", "after_merge"] as const) {
-      if (this.triggers[trigger].includes(command.id)) {
-        throw new RequestError(
-          409,
-          "command_in_use",
-          `${label(trigger)} runs ${command.name}: take it out of ${label(trigger)} first`,
-        );
-      }
+    const trigger = this.triggers.find((t) => t.commandIds.includes(command.id));
+    if (trigger) {
+      throw new RequestError(
+        409,
+        "command_in_use",
+        `the trigger ${trigger.name} runs ${command.name}: take it out of ${trigger.name} first`,
+      );
     }
-    if (this.runs.some((run) => run.commandId === command.id && this.stateOf(run) === "running")) {
+    const isQueued = this.jobs.some((job) => job.queue.includes(command));
+    if (isQueued || this.runs.some((run) => run.commandId === command.id && this.isRunning(run))) {
       throw new RequestError(409, "command_in_use", `${command.name} is running`);
     }
     this.commands.splice(this.commands.indexOf(command), 1);
@@ -159,77 +183,218 @@ export class Commands {
 
   // ---- Triggers ----
 
-  viewTriggers(): Triggers {
-    const latest = this.jobs.findLast((job) => job.origin === "after_merge");
-    return {
-      proposalCheck: { commands: this.namesOf("proposal_check"), isRequired: this.isCheckRequired },
-      afterMerge: {
-        commands: this.namesOf("after_merge"),
-        latest: latest ? this.viewJob(latest) : null,
-      },
+  findTrigger(name: string): TriggerRecord {
+    const trigger = this.triggers.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (!trigger) throw new RequestError(404, "not_found", `there is no trigger ${name}`);
+    return trigger;
+  }
+
+  /** `baseBranch` is what the jobs on the base branch are of. */
+  viewTriggers(baseBranch: string): Triggers {
+    const baseJobs = this.triggers
+      .filter((t) => t.event === "pushed" || t.event === "merged")
+      .map((t) => this.jobs.findLast((job) => job.triggerId === t.id && job.target === baseBranch))
+      .filter((job) => job !== undefined)
+      .map((job) => this.viewJob(job));
+    return { triggers: this.triggers.map(this.viewTrigger), baseJobs, maxCount: MAX_TRIGGERS };
+  }
+
+  private viewTrigger = ({ commandIds, ...rest }: TriggerRecord): Trigger => ({
+    ...rest,
+    branches: [...rest.branches],
+    paths: [...rest.paths],
+    commands: commandIds.map((id) => this.commands.find((c) => c.id === id)?.name ?? ""),
+  });
+
+  createTrigger(fields: TriggerFields): void {
+    if (this.triggers.length >= MAX_TRIGGERS) {
+      throw invalid(`a project can have ${MAX_TRIGGERS} triggers at most`);
+    }
+    if (fields.name === undefined) throw invalid("a trigger needs a name");
+    if (fields.event === undefined) throw invalid("a trigger needs an event");
+    if (fields.commands === undefined) throw invalid("a trigger needs a command");
+    const trigger: TriggerRecord = {
+      id: this.nextId++,
+      name: "",
+      event: fields.event,
+      branches: [],
+      paths: [],
+      commandIds: [],
+      isRequired: false,
     };
+    this.applyTrigger(trigger, fields);
+    this.triggers.push(trigger);
   }
 
-  private namesOf(trigger: Trigger): string[] {
-    return this.commandsOf(trigger).map((command) => command.name);
+  editTrigger(name: string, fields: TriggerFields): void {
+    this.applyTrigger(this.findTrigger(name), fields);
   }
 
-  private commandsOf(trigger: Trigger): CommandRecord[] {
-    return this.triggers[trigger]
-      .map((id) => this.commands.find((c) => c.id === id))
-      .filter((c) => c !== undefined);
-  }
-
-  setTrigger(trigger: Trigger, body: { commands?: unknown; isRequired?: unknown }): Triggers {
-    if (Array.isArray(body.commands)) {
-      const ids = body.commands.map((name) => this.find(String(name)).id);
-      if (new Set(ids).size < ids.length) throw invalid("a command is in the list twice");
-      this.triggers[trigger] = ids;
+  /** Its running jobs go on; those that wait are cancelled. */
+  deleteTrigger(name: string, at = this.stamp()): void {
+    const trigger = this.findTrigger(name);
+    for (const job of this.jobs) {
+      if (job.triggerId === trigger.id && this.viewJob(job).state === "waiting") {
+        this.cancelJob(job, at);
+      }
+      if (job.triggerId === trigger.id) job.triggerId = null;
     }
-    if (typeof body.isRequired === "boolean") {
-      if (trigger !== "proposal_check") throw invalid("only Proposal Check can be required");
-      this.isCheckRequired = body.isRequired;
+    this.triggers.splice(this.triggers.indexOf(trigger), 1);
+  }
+
+  private applyTrigger(trigger: TriggerRecord, fields: TriggerFields): void {
+    const { name, event, branches, paths, commands, isRequired } = fields;
+    if (name !== undefined) {
+      if (!NAME.test(name) || name.length > 64) throw invalid(`${name} cannot be a name`);
+      const other = this.triggers.find(
+        (t) => t !== trigger && t.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (other) throw invalid(`there is a trigger ${other.name} already`);
     }
-    return this.viewTriggers();
+    if (event !== undefined && !TRIGGER_EVENTS.includes(event)) {
+      throw invalid(`there is no event ${String(event)}`);
+    }
+    for (const [label, patterns] of [
+      ["branches", branches],
+      ["paths", paths],
+    ] as const) {
+      const problem = patterns === undefined ? null : problemOfList(patterns);
+      if (problem) throw invalid(`${label}: ${problem}`);
+    }
+    const ids = commands?.map((command) => this.find(command).id);
+    if (ids !== undefined && ids.length === 0) throw invalid("a trigger needs a command");
+    const twice = commands?.find((command, i) => commands.indexOf(command) !== i);
+    if (twice !== undefined) throw invalid(`${twice} is in the commands twice`);
+    const nextEvent = event ?? trigger.event;
+    const required = isRequired ?? (trigger.isRequired && nextEvent === "proposal");
+    if (required && nextEvent !== "proposal") {
+      throw invalid("only a trigger on proposal can be required");
+    }
+    Object.assign(trigger, {
+      name: name ?? trigger.name,
+      event: nextEvent,
+      branches: branches ?? trigger.branches,
+      paths: paths ?? trigger.paths,
+      commandIds: ids ?? trigger.commandIds,
+      isRequired: required,
+    });
+  }
+
+  /** The triggers on the event of `occasion` whose patterns match it. */
+  private matching(occasion: Occasion, candidates: readonly TriggerRecord[]): TriggerRecord[] {
+    return candidates.filter(
+      (t) =>
+        t.event === occasion.event &&
+        matches(t.branches, occasion.target) &&
+        matchesAny(t.paths, occasion.changed),
+    );
+  }
+
+  /**
+   * Starts a job for each trigger that matches. `pushed` and `proposal` cancel the job of
+   * the same branch or proposal; `merged` waits for the one that runs. With `skipsDone`, a
+   * trigger that ran on the commit already is skipped. Returns the names of the triggers.
+   */
+  startTriggers(occasion: Occasion, skipsDone: boolean, at = this.stamp()): string[] {
+    const names: string[] = [];
+    for (const trigger of this.matching(occasion, this.triggers)) {
+      const mine = this.jobs.filter((job) => job.triggerId === trigger.id);
+      const latest = mine.findLast((job) => job.proposal === occasion.proposal);
+      if (skipsDone && occasion.proposal !== null && latest?.commit === occasion.commit) continue;
+      const active = mine.filter((job) => !isFinished(this.viewJob(job).state));
+      let waits = false;
+      for (const job of active) {
+        switch (occasion.event) {
+          case "pushed":
+            if (job.branch === occasion.branch) this.cancelJob(job, at);
+            break;
+          case "proposal":
+            if (job.proposal === occasion.proposal) this.cancelJob(job, at);
+            break;
+          case "merged":
+            if (this.isWaiting(job)) this.cancelJob(job, at);
+            else waits = true;
+            break;
+        }
+      }
+      const job = this.newJob(
+        {
+          origin: "trigger",
+          branch: occasion.branch,
+          commit: occasion.commit,
+          proposal: occasion.proposal,
+        },
+        trigger.commandIds.map((id) => this.commands.find((c) => c.id === id)).filter(isDefined),
+        at,
+        { trigger, target: occasion.target },
+      );
+      if (!waits) this.next(job, at);
+      names.push(trigger.name);
+    }
+    return names;
+  }
+
+  /** Refuses a merge unless each required trigger on `proposal` that matches passed `head`. */
+  checkRequired(occasion: Occasion): void {
+    const required = this.triggers.filter((t) => t.isRequired);
+    for (const trigger of this.matching(occasion, required)) {
+      const job = this.jobs.findLast(
+        (j) => j.triggerId === trigger.id && j.proposal === occasion.proposal,
+      );
+      const state = job ? this.viewJob(job).state : null;
+      if (job?.commit === occasion.commit && state === "succeeded") continue;
+      const why =
+        job === undefined
+          ? "not run"
+          : job.commit !== occasion.commit
+            ? "not run at the newest commit"
+            : state;
+      throw new RequestError(
+        409,
+        "check_not_passed",
+        `#${occasion.proposal}: the trigger ${trigger.name} is required and is ${why}`,
+      );
+    }
+  }
+
+  /** The newest job of each trigger for a proposal, also of triggers deleted since. */
+  jobsOf(proposal: number): Job[] {
+    const newest = new Map<string, JobRecord>();
+    for (const job of this.jobs) {
+      if (job.proposal !== proposal || job.origin !== "trigger") continue;
+      newest.set(job.triggerId === null ? `name:${job.triggerName}` : String(job.triggerId), job);
+    }
+    return [...newest.values()].toSorted((a, b) => a.id - b.id).map((job) => this.viewJob(job));
   }
 
   // ---- Runs ----
 
-  /** Runs one command. */
   /** The time of `clock`, as the API writes times. */
   stamp(): string {
     return new Date(this.clock()).toISOString().replace(/\.\d+Z$/, "Z");
   }
 
+  /** Runs one command. */
   start(command: CommandRecord, where: Where, at = this.stamp()): RunWithLog {
-    const job = this.newJob(where, [command], at);
-    const run = this.next(job, where.branch, at);
+    const job = this.newJob(where, [command], at, null);
+    const run = this.next(job, at);
     if (!run) throw new Error("A job of one command has a run");
     return this.viewRunWithLog(run.id);
   }
 
-  /** Starts Proposal Check and cancels the one that runs. Null if it has no commands. */
-  startCheck(where: Where, at = this.stamp()): Job | null {
-    for (const job of this.activeJobs("proposal_check", where.proposal)) this.cancelJob(job, at);
-    return this.startTrigger("proposal_check", where, at);
-  }
-
-  startAfterMerge(where: Where, at = this.stamp()): Job | null {
-    return this.startTrigger("after_merge", where, at);
-  }
-
-  private startTrigger(trigger: Trigger, where: Where, at: string): Job | null {
-    const commands = this.commandsOf(trigger);
-    if (commands.length === 0) return null;
-    const job = this.newJob(where, commands, at);
-    this.next(job, where.branch, at);
-    return this.viewJob(job);
-  }
-
-  private newJob(where: Where, queue: CommandRecord[], at: string): JobRecord {
-    const job = {
+  private newJob(
+    where: Where,
+    queue: CommandRecord[],
+    at: string,
+    of: { trigger: TriggerRecord; target: string } | null,
+  ): JobRecord {
+    const job: JobRecord = {
       id: this.nextId++,
       ...where,
+      triggerId: of?.trigger.id ?? null,
+      triggerName: of?.trigger.name ?? null,
+      event: of?.trigger.event ?? null,
+      target: of?.target ?? where.branch,
       createdAt: at,
       isCancelled: false,
       queue: [...queue],
@@ -239,7 +404,7 @@ export class Commands {
   }
 
   /** Starts the next command of a job. */
-  private next(job: JobRecord, branch: string, at: string): RunRecord | null {
+  private next(job: JobRecord, at: string): RunRecord | null {
     const command = job.queue.shift();
     if (!command) return null;
     const run: RunRecord = {
@@ -250,7 +415,8 @@ export class Commands {
       line: command.line,
       commandName: command.name,
       origin: job.origin,
-      branch,
+      trigger: job.triggerName,
+      branch: job.branch,
       commit: job.commit,
       proposal: job.proposal,
       author: USER,
@@ -262,7 +428,7 @@ export class Commands {
     return run;
   }
 
-  /** Ends runs whose time is up, and starts the next of their jobs. */
+  /** Ends runs whose time is up, and starts the next of their jobs, or the job that waits. */
   advance(): void {
     for (const run of this.runs.filter((r) => r.end === null)) {
       const endsAt = Date.parse(run.startedAt) + RUN_MS;
@@ -272,7 +438,12 @@ export class Commands {
         ? { state: "failed", exitCode: 1, at }
         : { state: "succeeded", exitCode: 0, at };
       const job = this.jobs.find((j) => j.id === run.jobId);
-      if (job && !run.willFail) this.next(job, run.branch ?? "", at);
+      if (!job) continue;
+      if (!run.willFail && this.next(job, at)) continue;
+      const waiting = this.jobs.find(
+        (j) => j.event === "merged" && j.triggerId === job.triggerId && this.isWaiting(j),
+      );
+      if (job.event === "merged" && waiting) this.next(waiting, at);
     }
   }
 
@@ -281,9 +452,13 @@ export class Commands {
     return this.runs.filter((run) => run.end !== null).length;
   }
 
-  private stateOf(run: RunRecord): RunState {
+  private isRunning(run: RunRecord): boolean {
     this.advance();
-    return run.end?.state ?? "running";
+    return run.end === null;
+  }
+
+  private isWaiting(job: JobRecord): boolean {
+    return !job.isCancelled && !this.runs.some((run) => run.jobId === job.id);
   }
 
   viewRun(run: RunRecord): Run {
@@ -330,13 +505,6 @@ export class Commands {
     }
   }
 
-  private activeJobs(origin: RunOrigin, proposal: number | null): JobRecord[] {
-    return this.jobs.filter(
-      (job) =>
-        job.origin === origin && job.proposal === proposal && !isFinished(this.viewJob(job).state),
-    );
-  }
-
   viewJob(job: JobRecord): Job {
     this.advance();
     const runs = this.runs.filter((run) => run.jobId === job.id).map((run) => this.viewRun(run));
@@ -348,10 +516,15 @@ export class Commands {
         : last.state !== "succeeded" || job.queue.length === 0
           ? last.state
           : "running";
+    const trigger = this.triggers.find((t) => t.id === job.triggerId);
     return {
       id: job.id,
+      trigger: job.triggerName ?? "",
+      event: job.event ?? "proposal",
+      isRequired: trigger?.isRequired ?? false,
       state,
       proposal: job.proposal,
+      branch: job.branch,
       commit: job.commit,
       note: null,
       runs: runs.map(({ id, name, state: runState, exitCode }) => ({
@@ -364,38 +537,14 @@ export class Commands {
       finishedAt: isFinished(state) ? (last?.finishedAt ?? job.createdAt) : null,
     };
   }
-
-  /** The newest job of a trigger for a proposal. */
-  latestOf(proposal: number, origin: Trigger): Job | null {
-    const job = this.jobs.findLast((j) => j.proposal === proposal && j.origin === origin);
-    return job ? this.viewJob(job) : null;
-  }
-
-  /** Refuses a merge of `head` unless Proposal Check passed it, when it is required. */
-  checkPassed(proposal: number, head: string): void {
-    if (!this.isCheckRequired || this.triggers.proposal_check.length === 0) return;
-    const job = this.latestOf(proposal, "proposal_check");
-    if (job?.commit === head && job.state === "succeeded") return;
-    const what =
-      job === null
-        ? "has not run"
-        : job.commit !== head
-          ? "has not run on the newest commit"
-          : `is ${job.state}`;
-    throw new RequestError(
-      409,
-      "check_not_passed",
-      `#${proposal}: Proposal Check is required and ${what}`,
-    );
-  }
 }
 
 function isFinished(state: JobState): boolean {
   return state !== "waiting" && state !== "running";
 }
 
-function label(trigger: Trigger): string {
-  return trigger === "proposal_check" ? "Proposal Check" : "After Merge";
+function isDefined<T>(value: T | undefined): value is T {
+  return value !== undefined;
 }
 
 function invalid(message: string): RequestError {

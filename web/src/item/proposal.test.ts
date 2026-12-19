@@ -19,9 +19,7 @@ const proposal: Proposal = {
   verdict: "approved",
   approveBlockers: [],
   mergeability: { status: "mergeable", paths: [] },
-  check: null,
-  isCheckRequired: false,
-  afterMerge: null,
+  jobs: [],
   reactions: [],
   comments: [testComment(1), testComment(2, { isResolved: true })],
   events: [],
@@ -52,25 +50,28 @@ test("every problem is named", () => {
   ]);
 });
 
-test("a required Proposal Check stops a merge until the newest commit passes", () => {
+test("a required trigger stops a merge until the newest commit passes", () => {
   const check: Job = {
     id: 1,
+    trigger: "check",
+    event: "proposal",
+    isRequired: true,
     state: "failed",
     proposal: 13,
+    branch: "login",
     commit: "a",
     note: null,
     runs: [],
     createdAt: "2026-01-31T09:00:00Z",
     finishedAt: "2026-01-31T09:01:00Z",
   };
-  const required = { ...proposal, isCheckRequired: true };
-  expect(listMergeProblems({ ...proposal, check })).toEqual([]);
-  expect(listMergeProblems(required)).toEqual(["Proposal Check has not run on the newest commit"]);
-  expect(listMergeProblems({ ...required, check })).toEqual(["Proposal Check failed"]);
-  expect(listMergeProblems({ ...required, check: { ...check, commit: "b" } })).toEqual([
-    "Proposal Check has not run on the newest commit",
-  ]);
-  expect(listMergeProblems({ ...required, check: { ...check, state: "succeeded" } })).toEqual([]);
+  const problems = (job: Partial<Job>) =>
+    listMergeProblems({ ...proposal, jobs: [{ ...check, ...job }] });
+  expect(problems({})).toEqual(["check failed"]);
+  expect(problems({ isRequired: false })).toEqual([]);
+  expect(problems({ commit: "b" })).toEqual(["check has not run on the newest commit"]);
+  expect(problems({ state: "running" })).toEqual(["check is running"]);
+  expect(problems({ state: "succeeded" })).toEqual([]);
 });
 
 test("a proposal reopens to the state before its last close", () => {

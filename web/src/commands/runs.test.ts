@@ -15,8 +15,13 @@ test("a list of paths leaves out blank lines", () => {
 });
 
 test("a run says where it ran", () => {
-  expect(describeOrigin({ origin: "proposal_check", branch: "x", proposal: 3 })).toBe(
-    "Proposal Check of #3",
+  expect(describeOrigin({ origin: "trigger", trigger: "check", branch: "x", proposal: 3 })).toBe(
+    "trigger check of #3",
   );
-  expect(describeOrigin({ origin: "branch", branch: "x", proposal: null })).toBe("on x");
+  expect(
+    describeOrigin({ origin: "trigger", trigger: "build", branch: "main", proposal: null }),
+  ).toBe("trigger build on main");
+  expect(describeOrigin({ origin: "branch", trigger: null, branch: "x", proposal: null })).toBe(
+    "on x",
+  );
 });

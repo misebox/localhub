@@ -2,7 +2,7 @@ import { useNavigate, useParams } from "@solidjs/router";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { Command, CommandFields, Run, Trigger } from "../api/types.ts";
+import type { Command, CommandFields, Run } from "../api/types.ts";
 import { to } from "../project.ts";
 import {
   commandHref,
@@ -29,11 +29,6 @@ import {
   type Column,
 } from "../ui";
 
-const TRIGGER_LABELS: Record<Trigger, string> = {
-  proposal_check: "Proposal Check",
-  after_merge: "After Merge",
-};
-
 const COLUMNS: Column<Command>[] = [
   {
     key: "name",
@@ -51,7 +46,11 @@ const COLUMNS: Column<Command>[] = [
           <span class="tag">shortcut</span>
         </Show>
         <For each={command.triggers}>
-          {(trigger) => <span class="tag">{TRIGGER_LABELS[trigger]}</span>}
+          {(trigger) => (
+            <a class="tag" href={to("/project/triggers")}>
+              {trigger}
+            </a>
+          )}
         </For>
       </span>
     ),

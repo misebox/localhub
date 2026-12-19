@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Errored, isPending, Loading, Show } from "solid-js";
+import { createMemo, createSignal, Errored, For, isPending, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { Command, IssueSummary, ItemKind, ProposalSummary, Triggers } from "../api/types.ts";
 import { JobSummary } from "../commands/JobSummary.tsx";
@@ -7,9 +7,8 @@ import { PageTitle } from "../components/PageTitle.tsx";
 import { ACTIVE_PROPOSAL_COLUMNS, ISSUE_COLUMNS } from "../lists/columns.tsx";
 import { createItemList } from "../lists/createItemList.ts";
 import { LISTS, markSortable, parseListQuery, sortBy, type ListQuery } from "../lists/listQuery.ts";
-import { itemHref } from "../paths.ts";
 import { to } from "../project.ts";
-import { Alert, Skeleton, Table, type Column } from "../ui";
+import { Skeleton, Table, type Column } from "../ui";
 
 // Outside the page, so that coming back to it keeps the order.
 const orders = { issue: createOrder("issue"), proposal: createOrder("proposal") };
@@ -35,7 +34,7 @@ export function OverviewPage() {
       </div>
       <Errored fallback={null}>
         <Loading>
-          <FailedAfterMerge />
+          <BaseJobs />
         </Loading>
       </Errored>
       <ActiveItems kind="proposal" title="Proposals" columns={ACTIVE_PROPOSAL_COLUMNS} />
@@ -49,24 +48,22 @@ function Shortcuts() {
   return <ShortcutButtons commands={list().commands} />;
 }
 
-/** The last After Merge, if it failed. */
-function FailedAfterMerge() {
+/** The newest job of each trigger on the base branch. */
+function BaseJobs() {
   const triggers = createRemote<Triggers>(() => "/api/triggers");
-  const failed = () => {
-    const job = triggers().afterMerge.latest;
-    return job && (job.state === "failed" || job.state === "interrupted") ? job : null;
-  };
   return (
-    <Show when={failed()}>
-      {(job) => (
-        <Alert variant="danger">
-          <p>
-            After Merge of <a href={itemHref(job().proposal ?? 0)}>#{job().proposal}</a>{" "}
-            {job().state}.
-          </p>
-          <JobSummary job={job()} />
-        </Alert>
-      )}
+    <Show when={triggers().baseJobs.length > 0}>
+      <section>
+        <h2>Base branch</h2>
+        <For each={triggers().baseJobs}>
+          {(job) => (
+            <JobSummary
+              title={job.proposal === null ? job.trigger : `${job.trigger} of #${job.proposal}`}
+              job={job}
+            />
+          )}
+        </For>
+      </section>
     </Show>
   );
 }
