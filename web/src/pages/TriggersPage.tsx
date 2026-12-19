@@ -45,9 +45,17 @@ export function TriggersPage() {
   const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
   const names = () => list().commands.map((command) => command.name);
   const [editing, setEditing] = createSignal<string | null>(null);
+  const [isAdding, setIsAdding] = createSignal(false);
   const [isDeleting, setIsDeleting] = createSignal(false);
-  const [addedCount, setAddedCount] = createSignal(0);
   const edited = () => triggers().triggers.find((trigger) => trigger.name === editing());
+  const startAdding = () => {
+    setEditing(null);
+    setIsAdding(true);
+  };
+  const startEditing = (name: string) => {
+    setIsAdding(false);
+    setEditing(name);
+  };
 
   const columns: Column<Trigger>[] = [
     { key: "name", header: "Name", nowrap: true },
@@ -85,7 +93,7 @@ export function TriggersPage() {
       header: "",
       align: "end",
       render: (_, { name }) => (
-        <Button size="sm" variant="ghost" onClick={() => setEditing(name)}>
+        <Button size="sm" variant="ghost" onClick={() => startEditing(name)}>
           Edit
         </Button>
       ),
@@ -105,39 +113,38 @@ export function TriggersPage() {
       </p>
       <Loading fallback={<Skeleton height="16rem" />}>
         <Show
+          when={triggers().triggers.length < triggers().maxCount}
+          fallback={<p class="muted">A project can have {triggers().maxCount} triggers at most.</p>}
+        >
+          <Show when={!isAdding()}>
+            <p>
+              <Button onClick={startAdding}>Add trigger</Button>
+            </p>
+          </Show>
+        </Show>
+        <Show when={isAdding()}>
+          <h2>Add a trigger</h2>
+          <TriggerForm
+            names={names()}
+            submitLabel="Add trigger"
+            onSave={async (fields) => {
+              await sendJson("POST", "/api/triggers", fields);
+              setIsAdding(false);
+            }}
+          />
+          <p>
+            <Button variant="ghost" onClick={() => setIsAdding(false)}>
+              Cancel
+            </Button>
+          </p>
+        </Show>
+        <Show
           when={triggers().triggers.length > 0}
           fallback={<EmptyState title="No triggers yet" />}
         >
           <Table aria-label="Triggers" columns={columns} data={triggers().triggers} />
         </Show>
-        <Show
-          when={edited()}
-          fallback={
-            <>
-              <h2>Add a trigger</h2>
-              <Show
-                when={triggers().triggers.length < triggers().maxCount}
-                fallback={
-                  <p class="muted">A project can have {triggers().maxCount} triggers at most.</p>
-                }
-              >
-                {/* A new key makes an empty form after each add. */}
-                <For each={[addedCount()]}>
-                  {() => (
-                    <TriggerForm
-                      names={names()}
-                      submitLabel="Add trigger"
-                      onSave={async (fields) => {
-                        await sendJson("POST", "/api/triggers", fields);
-                        setAddedCount(addedCount() + 1);
-                      }}
-                    />
-                  )}
-                </For>
-              </Show>
-            </>
-          }
-        >
+        <Show when={edited()}>
           {(trigger) => (
             <>
               <h2>{trigger().name}</h2>
