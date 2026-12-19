@@ -6,6 +6,7 @@ const cli = @import("../lib/cli.zig");
 const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
+const item_cmd = @import("item.zig");
 const lists = @import("../api/lists.zig");
 const merging = @import("../lib/merging.zig");
 const paths = @import("../lib/paths.zig");
@@ -22,7 +23,7 @@ const proposals = db_mod.proposals;
 const triggers = db_mod.triggers;
 
 pub const usage =
-    \\Usage: lh proposal <subcommand> [args]   (short: lh pr)
+    \\Usage: lh pr <subcommand> [args]   (also: lh proposal)
     \\
     \\  create [--title <t>] [--body <text> | --file <path>]
     \\         [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>]
@@ -54,8 +55,15 @@ pub const usage =
     \\                       proposal is made, and on new commits while `lh serve`
     \\                       runs (`lh trigger`)
     \\
-    \\show, edit, comment, resolve, close and delete work on issues and proposals
-    \\alike: lh show 13, lh comment 13 "..." --at src/a.zig:12, ...
+    \\Shared with issues (`lh pr <verb> --help` for each):
+    \\  show <id> [--json | --web]
+    \\                       The proposal with its comments, commits and events
+    \\  edit <id> [--title <title>] [--body <text>]
+    \\                       Change its title or text
+    \\  close <id>, reopen <id>, delete <id>, history <id>
+    \\
+    \\Comments go with `lh comment`, such as
+    \\lh comment add 13 "..." --at src/a.zig:12.
     \\
 ;
 
@@ -76,6 +84,7 @@ const Subcommand = enum {
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
+    if (item_cmd.sharedCommand(list_args[0])) |command| return item_cmd.runIn(app, command, .proposal, list_args[1..]);
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown proposal subcommand: {s} (run `lh pr --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
@@ -111,7 +120,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
 fn check(app: *App, id: u32) !void {
     const names = try triggering.startOfProposal(app, id, .proposal, null, true);
     const commits = try app.commitsOf(id) orelse app.fail("#{d} has no branch", .{id});
-    try app.print("Started {s} on #{d} at {s}; `lh show {d}` shows how they end\n", .{ try std.mem.join(app.arena, ", ", names), id, commits.head[0..10], id });
+    try app.print("Started {s} on #{d} at {s}; `lh pr show {d}` shows how they end\n", .{ try std.mem.join(app.arena, ", ", names), id, commits.head[0..10], id });
 }
 
 /// Starts the triggers on `event` that match a proposal. A failure only warns, as
@@ -123,7 +132,7 @@ pub fn startTriggers(app: *App, id: u32, event: triggers.Event, commit: ?[]const
     };
     if (names.len == 0) return;
     const joined = std.mem.join(app.arena, ", ", names) catch return;
-    cli.print(app.io, "Started {s}; `lh show {d}` shows how they end\n", .{ joined, id }) catch {};
+    cli.print(app.io, "Started {s}; `lh pr show {d}` shows how they end\n", .{ joined, id }) catch {};
 }
 
 fn nextId(args: *Args) ?u32 {
@@ -258,7 +267,7 @@ fn hasConflicts(app: *App, base_branch: []const u8, head: []const u8) !bool {
 fn setDraft(app: *App, id: u32, is_draft: bool) !void {
     try app.begin();
     const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    if (item.state == .closed and item.mark != .merged) app.fail("#{d} is closed: use `lh reopen {d}`", .{ id, id });
+    if (item.state == .closed and item.mark != .merged) app.fail("#{d} is closed: use `lh pr reopen {d}`", .{ id, id });
     try proposals.setDraft(&app.db, app.arena, id, is_draft, app.by);
     try app.commit();
     try app.print("#{d} is {s}\n", .{ id, if (is_draft) "a draft" else "ready" });

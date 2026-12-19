@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh session-start",
+            "command": "lh hook session-start",
             "timeout": 5
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh track",
+            "command": "lh hook track",
             "timeout": 3
           }
         ]
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh ask-watch",
+            "command": "lh hook ask-watch",
             "timeout": 3
           }
         ]
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh ask-watch",
+            "command": "lh hook ask-watch",
             "timeout": 3
           }
         ]
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh flush",
+            "command": "lh hook flush",
             "timeout": 3
           }
         ]
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh check-deny"
+            "command": "lh hook check-deny"
           }
         ]
       }
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "lh log-permission"
+            "command": "lh hook log-permission"
           }
         ]
       }

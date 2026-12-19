@@ -1,4 +1,4 @@
-# lh install-claude, lh uninstall-claude, and what lh update cleans up of older
+# lh claude install, lh claude uninstall, and what lh update cleans up of older
 # versions. Sourced by e2e.sh; CLAUDE_CONFIG_DIR is inside $work.
 # shellcheck shell=bash disable=SC2154
 
@@ -7,15 +7,15 @@ if command -v sha256sum >/dev/null 2>&1; then sha256=(sha256sum); else sha256=(s
 hash_of() { "${sha256[@]}" "$1" | cut -d' ' -f1; }
 skills="lh-work lh-review lh-issue lh-status"
 
-# ── install-claude in a project ───────────────────────────────────────
+# ── claude install in a project ───────────────────────────────────────
 new_repo claude
 "$lh" init >/dev/null
 mkdir -p .claude
 printf '{"model":"x"}\n' >.claude/settings.local.json
-ok "$lh" install-claude --dry-run
+ok "$lh" claude install --dry-run
 has "create     .claude/skills/lh-work/SKILL.md"
 absent .claude/skills
-ok "$lh" install-claude
+ok "$lh" claude install
 for s in $skills; do
     contains ".claude/skills/$s/SKILL.md" "name: $s"
     contains .localhub/installed-files ".claude/skills/$s/SKILL.md"
@@ -26,14 +26,33 @@ has "echo 'settings.local.json' >> .claude/.gitignore"
 has "echo 'skills/lh-*' >> .claude/.gitignore"
 has "echo '*' >> .claude/.gitignore"
 absent .claude/.gitignore
-for c in "lh session-start" "lh track" "lh ask-watch" "lh flush" "lh check-deny" "lh log-permission" "Bash(lh:*)" '"model": "x"'; do
+for c in "lh hook session-start" "lh hook track" "lh hook ask-watch" "lh hook flush" "lh hook check-deny" "lh hook log-permission" \
+    "Bash(lh:*)" '"model": "x"'; do
     contains .claude/settings.local.json "$c"
 done
 ok "$lh" update
-lacks "lh install-claude"
+lacks "lh claude install"
+# The older name still works.
 ok "$lh" install-claude
 has "unchanged  .claude/skills/lh-work/SKILL.md"
 has "unchanged  .claude/settings.local.json"
+
+# Hooks with the older command names: update says so, and install replaces them.
+cp .claude/settings.local.json "$work/settings"
+printf '%s\n' '{"model":"x","hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"lh session-start","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"lh flush","timeout":3}]}]}}' \
+    >.claude/settings.local.json
+ok "$lh" update
+has "lh's hooks in .claude/settings.local.json use the older command names, which still work."
+has "and the skills with \`lh claude install\`."
+ok "$lh" claude install
+has "merge      .claude/settings.local.json"
+for c in "lh hook session-start" "lh hook flush" "lh hook check-deny"; do
+    contains .claude/settings.local.json "$c"
+done
+if grep -qE '"lh (session-start|flush)"' .claude/settings.local.json; then fail "older hook names left in settings.local.json"; fi
+ok "$lh" update
+lacks "older command names"
+cp "$work/settings" .claude/settings.local.json
 
 # A skill as an older lh wrote it is replaced; an edited one is kept.
 echo "old" >.claude/skills/lh-review/SKILL.md
@@ -41,7 +60,7 @@ grep -v lh-review .localhub/installed-files >"$work/record"
 echo "$(hash_of .claude/skills/lh-review/SKILL.md) .claude/skills/lh-review/SKILL.md" >>"$work/record"
 cp "$work/record" .localhub/installed-files
 echo "my note" >>.claude/skills/lh-work/SKILL.md
-ok "$lh" install-claude
+ok "$lh" claude install
 has "update     .claude/skills/lh-review/SKILL.md"
 has "keep       .claude/skills/lh-work/SKILL.md"
 contains .claude/skills/lh-review/SKILL.md "name: lh-review"
@@ -51,16 +70,16 @@ contains .claude/skills/lh-work/SKILL.md.lh-new "name: lh-work"
 # Settings that cannot be read are left as they are.
 cp .claude/settings.local.json "$work/settings"
 printf 'not json' >.claude/settings.local.json
-ok "$lh" install-claude
+ok "$lh" claude install
 has "keep       .claude/settings.local.json"
 [ "$(cat .claude/settings.local.json)" = "not json" ] || fail "unreadable settings changed"
-contains .claude/settings.local.json.lh-new "lh session-start"
+contains .claude/settings.local.json.lh-new "lh hook session-start"
 cp "$work/settings" .claude/settings.local.json
 
-# uninstall-claude takes out only what lh added.
-ok "$lh" uninstall-claude --dry-run
+# claude uninstall takes out only what lh added.
+ok "$lh" claude uninstall --dry-run
 exists .claude/skills/lh-review/SKILL.md
-ok "$lh" uninstall-claude
+ok "$lh" claude uninstall
 has "keep       .claude/skills/lh-work/SKILL.md"
 absent .claude/skills/lh-review
 absent .claude/skills/lh-work/SKILL.md.lh-new
@@ -69,33 +88,34 @@ contains .claude/skills/lh-work/SKILL.md "my note"
 contains .claude/settings.local.json '"model": "x"'
 if grep -qF 'lh' .claude/settings.local.json; then fail "lh settings left in settings.local.json"; fi
 ok "$lh" update
-has "lh install-claude --global"
+has "lh claude install --global"
 
 # A project install needs a project.
 mkdir -p "$work/no-project"
 cd "$work/no-project" || exit 1
-ng "$lh" install-claude
+ng "$lh" claude install
 has "not a localhub project"
-ng "$lh" install-claude --nope
+ng "$lh" claude install --nope
+has "usage: lh claude install [--global] [--dry-run]"
 absent .claude
 
-# ── install-claude --global ───────────────────────────────────────────
+# ── claude install --global ───────────────────────────────────────────
 mkdir -p "$CLAUDE_CONFIG_DIR"
 printf '{"theme":"dark"}\n' >"$CLAUDE_CONFIG_DIR/settings.json"
-ok "$lh" install-claude --global
+ok "$lh" claude install --global
 lacks ".gitignore"
 for s in $skills; do
     contains "$CLAUDE_CONFIG_DIR/skills/$s/SKILL.md" "disable-model-invocation: true"
     contains "$XDG_CONFIG_HOME/localhub/claude-files" "$CLAUDE_CONFIG_DIR/skills/$s/SKILL.md"
 done
-contains "$CLAUDE_CONFIG_DIR/settings.json" "lh check-deny"
+contains "$CLAUDE_CONFIG_DIR/settings.json" "lh hook check-deny"
 contains "$CLAUDE_CONFIG_DIR/settings.json" '"theme": "dark"'
 absent .claude
 cd "$work/claude" || exit 1
 ok "$lh" update
-lacks "lh install-claude"
+lacks "lh claude install"
 cd "$work/no-project" || exit 1
-ok "$lh" uninstall-claude --global
+ok "$lh" claude uninstall --global
 absent "$CLAUDE_CONFIG_DIR/skills/lh-work"
 absent "$XDG_CONFIG_HOME/localhub/claude-files"
 contains "$CLAUDE_CONFIG_DIR/settings.json" '"theme": "dark"'
@@ -103,10 +123,10 @@ if grep -qF 'lh' "$CLAUDE_CONFIG_DIR/settings.json"; then fail "lh settings left
 exists "$CLAUDE_CONFIG_DIR"
 
 # Without CLAUDE_CONFIG_DIR, in ~/.claude.
-ok env -u CLAUDE_CONFIG_DIR HOME="$work/home" "$lh" install-claude --global
+ok env -u CLAUDE_CONFIG_DIR HOME="$work/home" "$lh" claude install --global
 contains "$work/home/.claude/skills/lh-status/SKILL.md" "name: lh-status"
-contains "$work/home/.claude/settings.json" "lh session-start"
-ok env -u CLAUDE_CONFIG_DIR HOME="$work/home" "$lh" uninstall-claude --global
+contains "$work/home/.claude/settings.json" "lh hook session-start"
+ok env -u CLAUDE_CONFIG_DIR HOME="$work/home" "$lh" claude uninstall --global
 absent "$work/home/.claude/skills/lh-status"
 absent "$work/home/.claude/settings.json"
 exists "$work/home/.claude"
@@ -175,7 +195,7 @@ has "keep       .claude/commands/lh-issue.md (edited"
 has "remove     .localhub/hooks/check-deny.sh"
 has "edit       CLAUDE.local.md"
 has "edit       .claude/settings.local.json"
-has "lh install-claude --global"
+has "lh claude install --global"
 absent .claude/commands/lh-review.md
 absent .claude/commands/lh-work.md
 contains .claude/commands/lh-issue.md "issue"

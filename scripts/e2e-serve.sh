@@ -130,17 +130,17 @@ http 404 GET $api/nothing
 
 http 200 PATCH $api/items/1 '{"title":"Renamed","body":"New","revision":0}'
 has '"title":"Renamed"'
-ok "$lh" show 1 --json
+ok "$lh" issue show 1 --json
 has '"title":"Renamed"'
 ok "$lh" issue list --json
 has '"total":2,"counts":{"open":2,"closed":0,"all":2}'
 ok "$lh" pr list --state all --json
 has '"items":[]'
-ok "$lh" show 1 --web --no-open
+ok "$lh" issue show 1 --web --no-open
 has "/auth/$token?next=/projects/serve/1"
 ok "$lh" issue list --web --no-open
 has "next=/projects/serve/issues%3Fstate%3Dopen"
-ng "$lh" show 99 --web --no-open
+ng "$lh" issue show 99 --web --no-open
 http 409 PATCH $api/items/1 '{"title":"Again","body":"New","revision":0}'
 has '"code":"edit_conflict"'
 http 400 PATCH $api/items/1 '{"title":'
@@ -174,7 +174,7 @@ has '"related":[{"id":2,'
 http 200 DELETE $api/items/1/related/2
 has '"related":[]'
 # A refused change leaves nothing behind, not even the lock.
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "open issue"
 
 http 200 POST $api/items/1/comments '{"body":"**Hi** あ"}'
@@ -198,7 +198,7 @@ has '"kind":"asked"'
 http 409 POST $api/items/1/ask '{"note":""}'
 http 200 DELETE $api/items/1/ask
 # The pages edit what an agent wrote, but only the author deletes it.
-ok env LH_AGENT=helper "$lh" comment 1 "From an agent"
+ok env LH_AGENT=helper "$lh" comment add 1 "From an agent"
 http 200 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
 http 200 GET "$api/items/1/revisions?comment=3"
 has '"replacedBy":{"kind":"human","name":"e2e"}'
@@ -233,7 +233,7 @@ changes_revision() {
     fail "the revision did not change with $what"
 }
 # The revision changes with the data and with the branches.
-changes_revision "a comment" "$lh" comment 1 "Seen by the watcher"
+changes_revision "a comment" "$lh" comment add 1 "Seen by the watcher"
 changes_revision "a new branch" git branch other
 changes_revision "a deleted branch" git branch -q -d other
 git switch -qc deeper/other
@@ -456,7 +456,7 @@ http 200 GET $api/policy
 has '"body":"# Rules\n"'
 ng "$lh" policy set --file
 ng "$lh" policy nope
-printf '{"cwd":"%s"}' "$PWD" | "$lh" session-start >"$out" || fail "session-start failed"
+printf '{"cwd":"%s"}' "$PWD" | "$lh" hook session-start >"$out" || fail "session-start failed"
 has "# Rules"
 
 http 200 GET $api/patterns

@@ -1,5 +1,5 @@
-//! `lh session-start`: the SessionStart hook that tells a Claude Code session how
-//! to use lh, and the policy of the project.
+//! `lh hook session-start`: the SessionStart hook that tells a Claude Code
+//! session how to use lh, and the policy of the project.
 
 const std = @import("std");
 const Io = std.Io;
@@ -11,7 +11,7 @@ const Allocator = std.mem.Allocator;
 pub const usage_text = @embedFile("../resources/session-start.md");
 
 pub const usage =
-    \\Usage: lh session-start
+    \\Usage: lh hook session-start
     \\
     \\SessionStart hook: give the Claude Code session how to use lh and the policy
     \\of the project, in up to 10,000 characters. A policy that does not fit is

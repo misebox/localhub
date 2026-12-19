@@ -7,7 +7,7 @@ const paths = @import("../lib/paths.zig");
 const protected_names = [_][]const u8{ ".git", ".localhub" };
 
 pub const usage =
-    \\Usage: lh safe-rm <path> [<path>...]
+    \\Usage: lh hook safe-rm <path> [<path>...]
     \\
     \\Safely delete files/directories within the current directory or /tmp.
     \\  - Each path is judged as an absolute path, after resolving ., .. and
@@ -143,7 +143,7 @@ fn isInWorktree(rest: std.mem.SplitIterator(u8, .scalar)) bool {
 }
 
 fn printErr(io: Io, comptime fmt: []const u8, args: anytype) void {
-    cli.printErr(io, "[lh safe-rm] " ++ fmt, args);
+    cli.printErr(io, "[lh hook safe-rm] " ++ fmt, args);
 }
 
 test isUnderDir {

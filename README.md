@@ -15,7 +15,7 @@ scripts/install.sh                 # installs ~/.local/bin/lh
 scripts/install.sh --prefix /usr/local
 ```
 
-The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh install-claude`. To update, run the script again. To uninstall, delete the binary.
+The script builds with `-Doptimize=ReleaseSafe`, prints `lh version`, and warns if `lh` on `PATH` is not the installed one. The Claude Code hooks run `lh` from `PATH`, so install it before `lh claude install`. To update, run the script again. To uninstall, delete the binary.
 
 ## Test
 
@@ -29,11 +29,11 @@ scripts/docker-test.sh clean    # delete everything it made in Docker
 scripts/docker-test.sh update <project>   # try this lh's `lh update` on a copy of a project, in the container
 ```
 
-The e2e repositories live in `.zig-cache/e2e/`, not under `/tmp`, and `lh safe-rm` is only ever given paths inside them. `zig build e2e` refuses to run when a folder above them has `.localhub/`, so it never touches a real project. In a checkout that uses lh itself, run the e2e tests with `scripts/docker-test.sh e2e`.
+The e2e repositories live in `.zig-cache/e2e/`, not under `/tmp`, and `lh hook safe-rm` is only ever given paths inside them. `zig build e2e` refuses to run when a folder above them has `.localhub/`, so it never touches a real project. In a checkout that uses lh itself, run the e2e tests with `scripts/docker-test.sh e2e`.
 
 `scripts/docker-test.sh update <project>` sends a copy of the project's `.git` and `.localhub/` (without its worktrees) into the container, runs `lh update` with the lh built here, and then commands that read the data. It shows whether a new version upgrades the project's data cleanly before you install it. The project itself is not changed. Each safe-rm check compares every file in the test tree before and after: a refusal must change nothing, and a deletion must remove exactly the expected path.
 
-Tests that pass `/tmp`, `/` or system files to `lh safe-rm` are in `scripts/e2e-isolated.sh`. Run on your machine, it starts the container itself (`scripts/docker-test.sh isolated`). `scripts/docker-test.sh` builds lh for Linux, starts a container that mounts nothing from your machine, has no network, runs as a non-root user without extra privileges and has a read-only root, and sends lh and the e2e scripts into it through stdin. Every command meant for the container goes through `ctr` (`scripts/docker/container.sh`), which first checks inside the container that it is the test container (`/.dockerenv`, the marker `/etc/lh-test-container`, not root, read-only root) and stops the whole run if not. The container is removed at the end. The base image `lh-test-base` (Debian slim with git and sqlite3) is reused between runs; `--once` or `clean` deletes it. The `debian:trixie-slim` image it is built from is left in place. Run it after changing `safe_rm.zig`.
+Tests that pass `/tmp`, `/` or system files to `lh hook safe-rm` are in `scripts/e2e-isolated.sh`. Run on your machine, it starts the container itself (`scripts/docker-test.sh isolated`). `scripts/docker-test.sh` builds lh for Linux, starts a container that mounts nothing from your machine, has no network, runs as a non-root user without extra privileges and has a read-only root, and sends lh and the e2e scripts into it through stdin. Every command meant for the container goes through `ctr` (`scripts/docker/container.sh`), which first checks inside the container that it is the test container (`/.dockerenv`, the marker `/etc/lh-test-container`, not root, read-only root) and stops the whole run if not. The container is removed at the end. The base image `lh-test-base` (Debian slim with git and sqlite3) is reused between runs; `--once` or `clean` deletes it. The `debian:trixie-slim` image it is built from is left in place. Run it after changing `safe_rm.zig`.
 
 ## Release
 
@@ -48,7 +48,7 @@ The version is written only in `build.zig.zon`. The script must run on a clean `
 ```sh
 cd your-project
 lh init                            # creates .localhub/; the base branch is main or master
-lh install-claude                  # adds the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
+lh claude install                  # adds the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
 lh issue create "Add login page"   # creates issue #1; no branch yet
 lh issue start 1                   # creates feature/issue-1-add-login-page from base_branch and switches to it
 # ... edit files and commit ...
@@ -61,7 +61,7 @@ A proposal asks to merge a branch, like a pull request on GitHub. Issues and pro
 
 `lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.localhub/worktrees/` instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
 
-An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
+An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh issue edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
 
 Labels group issues your own way, any number per issue. `lh issue label <id> <name>...` adds them (a new name makes a label with one of 16 colors), `lh issue unlabel` takes them off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Settings > Labels rename, recolor and delete them.
 
@@ -96,20 +96,21 @@ It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/
 - lh's lines are taken out of `.git/info/exclude`, each once no file it covers is left
 - the worktrees in `.lh-worktrees/` move to `.localhub/worktrees/` with `git worktree move`. One that a run uses is moved by the next `lh update`
 
-`lh init` and `lh update` tell you to run `lh install-claude` while lh's hooks are in neither the project's settings nor yours.
+`lh init` and `lh update` tell you to run `lh claude install` while lh's hooks are in neither the project's settings nor yours, and `lh update` also when the installed hooks use the older command names.
 
 `lh uninstall` takes the project out of the global config and cleans up what older versions wrote, as `lh update` does; `lh uninstall --dry-run` shows what it would do. `.localhub/` (issues, proposals, memory) is kept. `lh uninstall --purge` deletes it too, and refuses while `.localhub/worktrees/` has worktrees.
 
 ## Claude Code
 
-`lh install-claude` writes only to the project's `.claude/`. With `--global`, it writes only to `~/.claude/` (`$CLAUDE_CONFIG_DIR` if set), for all projects.
+`lh claude install` writes only to the project's `.claude/`. With `--global`, it writes only to `~/.claude/` (`$CLAUDE_CONFIG_DIR` if set), for all projects.
 
-| What | `lh install-claude` | `lh install-claude --global` |
+| What | `lh claude install` | `lh claude install --global` |
 |---|---|---|
 | skills `/lh-work`, `/lh-review`, `/lh-issue`, `/lh-status` | `.claude/skills/<name>/SKILL.md` | `~/.claude/skills/<name>/SKILL.md` |
 | hooks and `Bash(lh:*)` | merged into `.claude/settings.local.json` | merged into `~/.claude/settings.json` |
 
 - Other settings are kept. If the settings cannot be parsed, nothing is changed and lh's are written next to them with the `.lh-new` suffix.
+- Hooks with the older command names, such as `lh session-start`, are replaced with `lh hook <name>`.
 - Running it again replaces a file only if you have not edited it since lh wrote it. An edited one is kept, and the new version is written next to it with the `.lh-new` suffix. The hashes of what lh wrote are in `.localhub/installed-files`, or with `--global` in `claude-files` of the global config folder.
 - The global skills have `disable-model-invocation: true`: they load only when you call them, so Claude does not load them in projects without lh.
 - After a project install, lh prints the commands that keep its files out of git, to run if you need them. It does not run them:
@@ -121,20 +122,20 @@ It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/
   echo '*' >> .claude/.gitignore
   ```
 
-- `lh uninstall-claude [--global]` takes out what lh added, from the same place: the skills you have not edited, and lh's hooks and `Bash(lh:*)`. A settings file left empty is removed.
+- `lh claude uninstall [--global]` takes out what lh added, from the same place: the skills you have not edited, and lh's hooks and `Bash(lh:*)`. A settings file left empty is removed.
 
 The hooks are lh commands. Each one finds `.localhub/` by looking upward from the `cwd` in its input, and does nothing if there is none, so projects without lh are not affected. Their errors never block Claude Code. If `lh` is not on `PATH`, the hooks fail, and `check-deny` cannot check commands.
 
 | Event | Command |
 |---|---|
-| `SessionStart` (`startup`, `resume`, `clear`, `compact`) | `lh session-start`: tells the session how to use lh, and the policy |
-| `PostToolUse` (`Write`, `Edit`) | `lh track`: records the edited file |
-| `PostToolUse`, `UserPromptSubmit` | `lh ask-watch`: tells the session about requests of `lh ask` |
-| `Stop` | `lh flush`: records the edited files on the branch's issue |
-| `PreToolUse` (`Bash`) | `lh check-deny`: denies destructive commands |
-| `PermissionRequest` | `lh log-permission`: logs the prompt to `.localhub/permission.log` |
+| `SessionStart` (`startup`, `resume`, `clear`, `compact`) | `lh hook session-start`: tells the session how to use lh, and the policy |
+| `PostToolUse` (`Write`, `Edit`) | `lh hook track`: records the edited file |
+| `PostToolUse`, `UserPromptSubmit` | `lh hook ask-watch`: tells the session about requests of `lh agent ask` |
+| `Stop` | `lh hook flush`: records the edited files on the branch's issue |
+| `PreToolUse` (`Bash`) | `lh hook check-deny`: denies destructive commands |
+| `PermissionRequest` | `lh hook log-permission`: logs the prompt to `.localhub/permission.log` |
 
-`lh session-start` gives at most 10,000 characters, Claude Code's limit. A policy that does not fit is cut, with a note to read all of it with `lh policy`.
+`lh hook session-start` gives at most 10,000 characters, Claude Code's limit. A policy that does not fit is cut, with a note to read all of it with `lh policy`.
 
 ## Usage
 
@@ -143,8 +144,8 @@ lh --root <path> <command> ...     Run the command on the project in that folder
 lh init [name] [--name <name>] [--dry-run]   Set up localhub in this repository and register it
 lh update [--name <name>] [--dry-run]        Bring .localhub/ up to date after upgrading lh, and register the project
 lh uninstall [--dry-run] [--purge] Take the project out of the global config (--purge: delete .localhub/ too)
-lh install-claude [--global] [--dry-run]     Add the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
-lh uninstall-claude [--global] [--dry-run]   Remove what install-claude added
+lh claude install [--global] [--dry-run]     Add the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
+lh claude uninstall [--global] [--dry-run]   Remove what lh claude install added
 lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
 lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
@@ -155,8 +156,13 @@ lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a 
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
 lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
+lh issue show <id> [--json|--web]  Show an issue with its comments, branches and events
+lh issue edit <id> [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type
+lh issue close <id> / reopen <id>  Close an issue, or open it again
+lh issue delete <id>               Delete an issue you wrote
+lh issue history <id>[.<n>]        Show the texts before each edit
 lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]
-                                   Propose to merge the current branch (pr is short for proposal)
+                                   Propose to merge the current branch
 lh pr list [--state open|closed|all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
 lh pr ready <id> / draft <id>      Take the draft mark off an open proposal / put it on
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
@@ -165,6 +171,15 @@ lh pr update <id>                  Merge the base branch into the branch, to sol
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them
 lh pr check <id>                   Run the triggers on proposal that match, on the newest commit
+lh pr show|edit|close|reopen|delete|history <id> ...   As for issues, on a proposal
+lh comment add <id> <text> [--at <path>[:<line>]] [--category <name>]   Add a comment
+lh comment reply <id>.<n> <text>   Reply to a comment
+lh comment edit <id>.<n> --body <text> / delete <id>.<n>   Change or delete a comment you wrote
+lh comment resolve <id>.<n>... [--note <text>] / unresolve <id>.<n>...   Mark comments as handled, or open them again
+lh comment react <id>[.<n>] <name> [--remove]   React: ok, not-sure, explain, what, done
+lh agent ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a proposal, or take it back
+lh agent wait [<id>...]            Wait until an agent is asked to look
+lh attach <id> <file>... [--original]   Attach files
 lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>
@@ -172,18 +187,6 @@ lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]..
                                    Run commands on proposal, approved, merged or closed; also list, show, edit, remove
 lh trigger require <name>... | --none   Replace the triggers that must pass before a merge
 lh label list / rename <name> <new> / color <name> <color> / delete <name>   Manage the labels of issues
-lh show <id> [--json|--web]        Show an issue or a proposal with its comments, commits and events
-lh edit <id>[.<n>] [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type of an issue
-lh history <id>[.<n>]              Show the texts before each edit
-lh delete <id>[.<n>]               Delete an issue, a proposal or a comment you wrote
-lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]   Add a comment
-lh reply <id>.<n> <text>           Reply to a comment
-lh resolve <id>.<n>... [--note <text>] / unresolve <id>.<n>...   Mark comments as handled, or open them again
-lh react <id>[.<n>] <name> [--remove]   React: ok, not-sure, explain, what, done
-lh ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a proposal, or take it back
-lh wait [<id>...]                  Wait until an agent is asked to look
-lh attach <id> <file>... [--original]   Attach files
-lh close <id> / reopen <id>        Close an issue or a proposal, or open it again
 lh policy                          Show the rules for all work in the project
 lh policy set <text> | --file <path>   Replace them
 lh memory add <pattern> [--context <ctx>]   Record pattern
@@ -195,28 +198,30 @@ lh settings [--json]               Every setting at once: policy, memory, comman
 lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
-lh generate hooks|skills           Print what lh install-claude writes
-lh safe-rm <path>...               Delete files/dirs inside the current directory or /tmp
+lh hook generate hooks|skills      Print what lh claude install writes
+lh hook safe-rm <path>...          Delete files/dirs inside the current directory or /tmp
                                    (never the current directory, its parents, .git or .localhub,
                                    except the files inside a worktree in .localhub/worktrees/)
 ```
 
-The hook commands (`lh session-start`, `lh track`, `lh flush`, `lh check-deny`, `lh log-permission`, `lh ask-watch`) are in "Claude Code" above.
+The other hook commands (`lh hook session-start`, `track`, `flush`, `check-deny`, `log-permission`, `ask-watch`) are in "Claude Code" above; lh runs `lh hook run-job` for background jobs.
+
+The older short forms still work, such as `lh show`, `lh reply`, `lh ask`, `lh proposal`, `lh install-claude` and the hook names without `lh hook` (`lh session-start`, `lh safe-rm`). `lh show` and the other shared verbs take both issues and proposals.
 
 ## Denied commands
 
-The PreToolUse hook `lh check-deny` denies:
+The PreToolUse hook `lh hook check-deny` denies:
 
 - `git reset --hard`, `git rebase`, `git branch -D`, `git commit --amend`, `git push --force` (and `+<refspec>`), `git clean -f`
 - commands that discard changes: `git checkout -- <path>`, `git checkout .`, `git checkout --force`, `git switch --discard-changes`, `git restore` (except `--staged` alone)
-- `rm -r` (use `lh safe-rm`), `chmod` other than `+x`, `chown`, `sudo`, `killall`, `pkill`
+- `rm -r` (use `lh hook safe-rm`), `chmod` other than `+x`, `chown`, `sudo`, `killall`, `pkill`
 - piping into a shell (`curl ... | sh`)
 
 The command is split the way a shell splits it, so extra spaces, `git -C <dir>`, `cd x;` prefixes, `$(...)`, `sh -c`, `eval`, `xargs` and `find -exec` do not hide a denied command. Heredoc bodies with a quoted delimiter are not checked, because they do not run. If the hook input cannot be read, the command is denied. Outside a localhub project, and if `lh` is not on `PATH`, nothing is checked.
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
-Commands that only read take `--json`: status, settings, policy, config get, history, memory list/search, command list/show, trigger list/show, run list/show, label list, issue list, pr list, show. The JSON has the shape of the matching API of `lh serve`.
+Commands that only read take `--json`: status, settings, policy, config get, memory list/search, command list/show, trigger list/show, run list/show, label list, issue list/show/history, pr list/show/history. The JSON has the shape of the matching API of `lh serve`.
 
 `lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, tips, commands, settings, policy, remember, safety, data, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
 

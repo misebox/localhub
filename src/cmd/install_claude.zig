@@ -1,4 +1,4 @@
-//! `lh install-claude` and `lh uninstall-claude`: the skills and hooks of lh
+//! `lh claude install` and `lh claude uninstall`: the skills and hooks of lh
 //! for Claude Code, in the project's .claude/ or, with --global, the user's.
 
 const std = @import("std");
@@ -12,14 +12,15 @@ const Allocator = std.mem.Allocator;
 const Place = claude.Place;
 
 pub const usage =
-    \\Usage: lh install-claude [--global] [--dry-run]
+    \\Usage: lh claude install [--global] [--dry-run]
     \\
     \\Install the skills /lh-work, /lh-review, /lh-issue and /lh-status, and merge
     \\lh's hooks and the permission Bash(lh:*) into the settings. Other settings
     \\are kept; settings that cannot be read are left as they are, and lh's are
     \\written next to them as .lh-new. Running it again installs the new version
     \\of each file you have not edited; for one you edited, the new version is
-    \\written next to it as .lh-new.
+    \\written next to it as .lh-new. Hooks with the older command names, such as
+    \\`lh session-start`, are replaced with `lh hook <name>`.
     \\
     \\  (default)  in this project: .claude/skills/<name>/SKILL.md and
     \\             .claude/settings.local.json
@@ -28,14 +29,14 @@ pub const usage =
     \\             The skills load only when you call them
     \\  --dry-run  list what would change without writing
     \\
-    \\The hooks do nothing outside a localhub project. Undo with `lh uninstall-claude`.
+    \\The hooks do nothing outside a localhub project. Undo with `lh claude uninstall`.
     \\
 ;
 
 pub const uninstall_usage =
-    \\Usage: lh uninstall-claude [--global] [--dry-run]
+    \\Usage: lh claude uninstall [--global] [--dry-run]
     \\
-    \\Remove what `lh install-claude` added, from the same place: the skills you
+    \\Remove what `lh claude install` added, from the same place: the skills you
     \\have not edited, and lh's hooks and Bash(lh:*) from the settings. A settings
     \\file left empty is deleted.
     \\
@@ -49,7 +50,7 @@ const Options = struct { global: bool = false, dry_run: bool = false };
 const Action = enum { create, update, unchanged, keep, merge, remove, edit };
 
 pub fn install(arena: Allocator, io: Io, environ: *const std.process.Environ.Map, args: []const [:0]const u8, in_project: bool) !void {
-    const options = parse(io, args, "install-claude");
+    const options = parse(io, args, "install");
     const place = try placeFor(arena, io, environ, options, in_project);
     if (options.dry_run) try cli.write(io, "Dry run: nothing is written.\n");
 
@@ -79,7 +80,7 @@ pub fn install(arena: Allocator, io: Io, environ: *const std.process.Environ.Map
 }
 
 pub fn uninstall(arena: Allocator, io: Io, environ: *const std.process.Environ.Map, args: []const [:0]const u8, in_project: bool) !void {
-    const options = parse(io, args, "uninstall-claude");
+    const options = parse(io, args, "uninstall");
     const place = try placeFor(arena, io, environ, options, in_project);
     if (options.dry_run) try cli.write(io, "Dry run: nothing is changed.\n");
 
@@ -109,7 +110,7 @@ pub fn uninstall(arena: Allocator, io: Io, environ: *const std.process.Environ.M
     if (!place.global) deleteEmptyDir(io, place.dir);
 }
 
-fn parse(io: Io, args: []const [:0]const u8, comptime command: []const u8) Options {
+fn parse(io: Io, args: []const [:0]const u8, comptime verb: []const u8) Options {
     var options: Options = .{};
     for (args) |arg| {
         if (std.mem.eql(u8, arg, "--global")) {
@@ -117,7 +118,7 @@ fn parse(io: Io, args: []const [:0]const u8, comptime command: []const u8) Optio
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
             options.dry_run = true;
         } else {
-            cli.fail(io, "unknown argument: {s} (usage: lh " ++ command ++ " [--global] [--dry-run])", .{arg});
+            cli.fail(io, "unknown argument: {s} (usage: lh claude " ++ verb ++ " [--global] [--dry-run])", .{arg});
         }
     }
     return options;

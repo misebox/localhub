@@ -106,7 +106,7 @@ pub fn runHere(app: *App, command: Command) !u8 {
     };
 }
 
-/// What `lh run-job` does: runs a job that waits, then the job of the same trigger
+/// What `lh hook run-job` does: runs a job that waits, then the job of the same trigger
 /// on `merged` that waits for it.
 pub fn runJob(app: *App, first_id: u32) !void {
     var next: ?u32 = first_id;
@@ -157,12 +157,12 @@ fn stoppedWaiting(app: *App) !u8 {
     return 1;
 }
 
-/// Starts `lh run-job <id>` in a process of its own that outlives this one.
+/// Starts `lh hook run-job <id>` in a process of its own that outlives this one.
 pub fn launch(app: *App, job_id: u32) !void {
     const lh = try std.process.executablePathAlloc(app.io, app.arena);
     const id = try std.fmt.allocPrint(app.arena, "{d}", .{job_id});
     var child = try std.process.spawn(app.io, .{
-        .argv = &.{ "sh", "-c", "\"$0\" run-job \"$1\" </dev/null >/dev/null 2>&1 &", lh, id },
+        .argv = &.{ "sh", "-c", "\"$0\" hook run-job \"$1\" </dev/null >/dev/null 2>&1 &", lh, id },
         .stdin = .ignore,
         .stdout = .ignore,
         .stderr = .ignore,
@@ -250,7 +250,7 @@ fn markStale(app: *App) !void {
 }
 
 /// How long a job may wait for its process to take it. Only a job on `merged`
-/// waits for another job; the others wait only for `lh run-job` to start.
+/// waits for another job; the others wait only for `lh hook run-job` to start.
 const start_timeout_seconds = 60;
 
 fn neverStarted(app: *App, job: jobs.Job) bool {

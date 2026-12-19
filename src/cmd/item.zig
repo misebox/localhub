@@ -1,4 +1,6 @@
-//! The commands that take a number and work on issues and proposals alike.
+//! The commands that take a number and work on issues and proposals alike:
+//! those that `lh issue` and `lh pr` share, `lh comment`, `lh agent ask`, and
+//! the older short forms such as `lh show`.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
@@ -23,21 +25,79 @@ const items = db_mod.items;
 
 pub const Command = enum { show, edit, comment, reply, delete, history, resolve, unresolve, react, ask, close, reopen };
 
-/// The usage of a command, without "lh " before it.
-fn syntax(command: Command) []const u8 {
+/// The command a command is run under, which decides its name and what it takes.
+pub const Group = enum {
+    /// The older short forms, such as `lh show 3`: an item of either kind, or a comment.
+    none,
+    issue,
+    proposal,
+    comment,
+    agent,
+
+    fn prefix(group: Group) []const u8 {
+        return switch (group) {
+            .none => "lh",
+            .issue => "lh issue",
+            .proposal => "lh pr",
+            .comment => "lh comment",
+            .agent => "lh agent",
+        };
+    }
+};
+
+/// The commands that `lh issue` and `lh pr` share.
+const shared = [_]Command{ .show, .edit, .close, .reopen, .delete, .history };
+
+/// The verbs of `lh comment`.
+const comment_verbs = [_]struct { []const u8, Command }{
+    .{ "add", .comment },     .{ "reply", .reply },         .{ "edit", .edit },   .{ "delete", .delete },
+    .{ "resolve", .resolve }, .{ "unresolve", .unresolve }, .{ "react", .react },
+};
+
+/// The command of `lh issue <verb>` and `lh pr <verb>` that works on both kinds.
+pub fn sharedCommand(verb: []const u8) ?Command {
+    const command = std.meta.stringToEnum(Command, verb) orelse return null;
+    return if (std.mem.findScalar(Command, &shared, command) != null) command else null;
+}
+
+/// The command of `lh comment <verb>`.
+pub fn commentCommand(verb: []const u8) ?Command {
+    for (comment_verbs) |entry| {
+        if (std.mem.eql(u8, entry[0], verb)) return entry[1];
+    }
+    return null;
+}
+
+pub const comment_usage = blk: {
+    var text: []const u8 = "Usage: lh comment <verb> [args]\n\n";
+    for (comment_verbs) |entry| text = text ++ "  " ++ entry[0] ++ " " ++ syntax(entry[1], .comment) ++ "\n";
+    break :blk text ++
+        \\
+        \\`lh comment <id> <text>` is short for `lh comment add`. Each verb:
+        \\lh comment <verb> --help
+        \\
+    ;
+};
+
+fn verbOf(command: Command) []const u8 {
+    return if (command == .comment) "add" else @tagName(command);
+}
+
+/// What a command takes, after its name.
+fn syntax(command: Command, group: Group) []const u8 {
     return switch (command) {
-        .show => "lh show <id> [--json | --web [--no-open]]",
-        .edit => "lh edit <id> [--title <title>] [--body <text>] [--type <type>] | lh edit <id>.<n> --body <text>",
-        .comment => "lh comment <id> <text> [--at <path>[:<line>]] [--category <name>]",
-        .reply => "lh reply <id>.<n> <text>",
-        .delete => "lh delete <id> | lh delete <id>.<n>",
-        .history => "lh history <id>[.<n>] [--json]",
-        .resolve => "lh resolve <id>.<n>... [--note <text>]",
-        .unresolve => "lh unresolve <id>.<n>...",
-        .react => "lh react <id>[.<n>] ok|not-sure|explain|what|done [--remove]",
-        .ask => "lh ask <id> [<note>] | lh ask <id> --cancel",
-        .close => "lh close <id>",
-        .reopen => "lh reopen <id>",
+        .show => "<id> [--json | --web [--no-open]]",
+        .edit => if (group == .comment) "<id>.<n> --body <text>" else "<id> [--title <title>] [--body <text>] [--type <type>]",
+        .comment => "<id> <text> [--at <path>[:<line>]] [--category <name>]",
+        .reply => "<id>.<n> <text>",
+        .delete => if (group == .comment) "<id>.<n>" else "<id>",
+        .history => "<id>[.<n>] [--json]",
+        .resolve => "<id>.<n>... [--note <text>]",
+        .unresolve => "<id>.<n>...",
+        .react => "<id>[.<n>] ok|not-sure|explain|what|done [--remove]",
+        .ask => "<id> [<note>] | <id> --cancel",
+        .close => "<id>",
+        .reopen => "<id>",
     };
 }
 
@@ -81,7 +141,8 @@ fn about(command: Command) []const u8 {
         ,
         .ask =>
         \\Ask an agent to look at an issue or a proposal, with a note if you like.
-        \\The request waits until an agent runs `lh show <id>`.
+        \\The request waits until an agent shows it with `lh issue show <id>` or
+        \\`lh pr show <id>`.
         \\--cancel: take back the waiting request.
         ,
         .close => "Close an issue, or a proposal without merging it.",
@@ -89,30 +150,64 @@ fn about(command: Command) []const u8 {
     };
 }
 
-pub fn writeUsage(io: std.Io, command: Command) !void {
-    try cli.print(io, "Usage: {s}\n\n{s}\n", .{ syntax(command), about(command) });
+pub fn writeUsage(io: std.Io, command: Command, group: Group) !void {
+    try cli.print(io, "Usage: {s} {s} {s}\n\n{s}\n", .{ group.prefix(), verbOf(command), syntax(command, group), about(command) });
 }
 
-pub fn runFor(comptime command: Command) *const fn (*App, []const [:0]const u8) anyerror!void {
+pub fn runFor(comptime command: Command, comptime group: Group) *const fn (*App, []const [:0]const u8) anyerror!void {
     return struct {
         fn run(app: *App, list: []const [:0]const u8) anyerror!void {
-            var args: Args = .{ .io = app.io, .list = list, .usage = syntax(command) };
-            return switch (command) {
-                .show => show(app, &args),
-                .edit => edit(app, &args),
-                .comment => comment(app, &args),
-                .reply => reply(app, &args),
-                .delete => delete(app, &args),
-                .history => showHistory(app, &args),
-                .resolve => resolve(app, &args, true),
-                .unresolve => resolve(app, &args, false),
-                .react => react(app, &args),
-                .ask => ask(app, &args),
-                .close => close(app, try onlyItem(&args)),
-                .reopen => reopen(app, try onlyItem(&args)),
-            };
+            return runIn(app, command, group, list);
         }
     }.run;
+}
+
+/// `lh comment <verb> ...`, and `lh comment <id> <text>` for `lh comment add`.
+pub fn runComment(app: *App, list: []const [:0]const u8) anyerror!void {
+    if (list.len == 0) return cli.write(app.io, comment_usage);
+    if (commentCommand(list[0])) |command| return runIn(app, command, .comment, list[1..]);
+    if (args_mod.parseTarget(list[0]) != null) return runIn(app, .comment, .comment, list);
+    app.fail("unknown comment verb: {s} (run `lh comment --help`)", .{list[0]});
+}
+
+pub fn runIn(app: *App, command: Command, group: Group, list: []const [:0]const u8) !void {
+    const usage = try std.fmt.allocPrint(app.arena, "{s} {s} {s}", .{ group.prefix(), verbOf(command), syntax(command, group) });
+    var args: Args = .{ .io = app.io, .list = list, .usage = usage };
+    try checkGroup(app, &args, command, group);
+    return switch (command) {
+        .show => show(app, &args),
+        .edit => edit(app, &args),
+        .comment => comment(app, &args),
+        .reply => reply(app, &args),
+        .delete => delete(app, &args),
+        .history => showHistory(app, &args),
+        .resolve => resolve(app, &args, true),
+        .unresolve => resolve(app, &args, false),
+        .react => react(app, &args),
+        .ask => ask(app, &args),
+        .close => close(app, try onlyItem(&args)),
+        .reopen => reopen(app, try onlyItem(&args)),
+    };
+}
+
+/// Refuses an item of the other kind under `lh issue` and `lh pr`, and an item
+/// that is not a comment for `lh comment edit` and `lh comment delete`.
+fn checkGroup(app: *App, args: *const Args, command: Command, group: Group) !void {
+    if (args.list.len == 0) return;
+    const target = args_mod.parseTarget(args.list[0]) orelse return;
+    const kind: items.Kind = switch (group) {
+        .issue => .issue,
+        .proposal => .proposal,
+        .comment => {
+            if ((command == .edit or command == .delete) and target.comment == null) args.unexpected(args.list[0]);
+            return;
+        },
+        .none, .agent => return,
+    };
+    const item = try items.get(&app.db, app.arena, target.item);
+    if (item.kind == kind) return;
+    const other = if (item.kind == .issue) "an issue" else "a proposal";
+    app.fail("#{d} is {s}: use `lh {s} {s} {d}`", .{ target.item, other, item.kind.command(), @tagName(command), target.item });
 }
 
 fn nextTarget(args: *Args) Target {
@@ -203,7 +298,7 @@ fn printDone(app: *App, done: []const u8, target: Target) !void {
 
 fn comment(app: *App, args: *Args) !void {
     const id = nextTarget(args);
-    if (id.comment != null) app.fail("to answer a comment, use `lh reply`", .{});
+    if (id.comment != null) app.fail("to answer a comment, use `lh comment reply`", .{});
     var body: ?[]const u8 = null;
     var at: ?[]const u8 = null;
     var category: ?[]const u8 = null;

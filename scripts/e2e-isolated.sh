@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lh safe-rm tests that ask lh to delete /tmp, / and /etc.
+# lh hook safe-rm tests that ask lh to delete /tmp, / and /etc.
 #
 # Every command of these tests runs in a throwaway Docker container through
 # ctr (docker exec, scripts/docker/container.sh), which checks inside the
@@ -55,7 +55,7 @@ show() {
     printf '%s\n' "$output" | sed 's/^/     | /'
 }
 verbose_note() { if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: $*)"; fi; }
-# ok <command>...: exits 0. ng <command>...: exits 1, as lh safe-rm does when
+# ok <command>...: exits 0. ng <command>...: exits 1, as lh hook safe-rm does when
 # it refuses or fails. The output is kept for has.
 ok() {
     local s=0
@@ -109,7 +109,7 @@ refused() {
     local reason=$1 before after
     shift
     before=$(snapshot)
-    ng ctr "$lh" safe-rm "$@"
+    ng ctr "$lh" hook safe-rm "$@"
     has "refused"
     has "$reason"
     after=$(snapshot)
@@ -123,7 +123,7 @@ removes() {
     local entry=$1 path=$2 before after
     before=$(snapshot)
     [ "$(printf '%s\n' "$before" | grep -cxF -- "$entry")" = 1 ] || fail "not in the snapshot: $entry"
-    ok ctr "$lh" safe-rm "$path"
+    ok ctr "$lh" hook safe-rm "$path"
     has "deleted: "
     after=$(snapshot)
     [ "$(printf '%s\n' "$before" | grep -vxF -- "$entry")" = "$after" ] ||
@@ -158,7 +158,7 @@ refused "$here" /tmp/..
 refused "$here" ../..
 for p in / ///; do
     before=$(snapshot)
-    ng ctr "$lh" safe-rm "$p"
+    ng ctr "$lh" hook safe-rm "$p"
     has "$p: InvalidPath"
     [ "$before" = "$(snapshot)" ] || fail "safe-rm $p changed files in the container"
     verbose_note "no file changed"
@@ -206,7 +206,7 @@ removes "T ./hlink" "$T/hlink"
 
 # Several paths: each is judged on its own; the refusals do not stop the rest.
 before=$(snapshot)
-ng ctr "$lh" safe-rm / /tmp "$T/junk2"
+ng ctr "$lh" hook safe-rm / /tmp "$T/junk2"
 has "/: InvalidPath"
 has "refused: /tmp "
 has "deleted: $T/junk2"

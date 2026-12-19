@@ -92,14 +92,23 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     try updateConfig(allocator, io, dry_run);
 }
 
-/// Tells how to set up Claude Code when lh's hooks are in neither this project nor the user's settings.
+/// Tells how to set up Claude Code when lh's hooks are in neither this project
+/// nor the user's settings, and how to update hooks with the older command names.
 pub fn hintClaude(arena: Allocator, io: Io, environ: *const std.process.Environ.Map) !void {
+    const user = claude.Place.user(arena, environ) catch null;
+    for ([_]?claude.Place{ claude.Place.project, user }) |found| {
+        const place = found orelse continue;
+        if (place.hooks(arena, io) != .older) continue;
+        try cli.print(io, "\nlh's hooks in {s} use the older command names, which still work. Update them\nand the skills with `lh claude install{s}`.\n", .{
+            place.settings, if (place.global) " --global" else "",
+        });
+    }
     if (claude.isInstalledAnywhere(arena, io, environ)) return;
     try cli.write(io,
         \\
         \\Claude Code does not have lh's skills and hooks yet. Add them with
-        \\  lh install-claude            in this project (.claude/)
-        \\  lh install-claude --global   in all projects (~/.claude/)
+        \\  lh claude install            in this project (.claude/)
+        \\  lh claude install --global   in all projects (~/.claude/)
         \\
     );
 }

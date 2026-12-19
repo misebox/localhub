@@ -9,7 +9,18 @@ const Author = db_mod.Author;
 const By = db_mod.By;
 const Db = db_mod.Db;
 
-pub const Kind = enum { issue, proposal };
+pub const Kind = enum {
+    issue,
+    proposal,
+
+    /// The lh command for items of this kind: `lh issue` or `lh pr`.
+    pub fn command(kind: Kind) []const u8 {
+        return switch (kind) {
+            .issue => "issue",
+            .proposal => "pr",
+        };
+    }
+};
 pub const State = enum { open, closed };
 
 /// Which states a list shows.
@@ -318,6 +329,7 @@ pub const Request = struct {
     /// Its event.
     id: u32,
     item: u32,
+    kind: Kind,
     title: []const u8,
     note: ?[]const u8,
     author: Author,
@@ -325,7 +337,7 @@ pub const Request = struct {
 };
 
 const select_requests =
-    \\SELECT e.id, e.item_id, i.title, e.detail, e.author_kind, e.author, e.created_at
+    \\SELECT e.id, e.item_id, i.kind, i.title, e.detail, e.author_kind, e.author, e.created_at
     \\FROM events e JOIN items i ON i.id = e.item_id
     \\WHERE e.kind = 'asked' AND i.is_deleted = 0 AND NOT EXISTS (
     \\  SELECT 1 FROM events later

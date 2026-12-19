@@ -3,7 +3,7 @@
 # Usage: scripts/e2e.sh <path-to-lh>   (or: zig build e2e)
 #
 # The repositories are created under .zig-cache/e2e/ in this repository, not
-# under /tmp: lh safe-rm allows deleting anything under /tmp, so a work
+# under /tmp: lh hook safe-rm allows deleting anything under /tmp, so a work
 # directory there would hide "outside the allowed directories" failures.
 # Nothing here touches /tmp; the /tmp cases are in scripts/e2e-isolated.sh.
 # The work directory is deleted at the end unless E2E_KEEP=1.
@@ -57,7 +57,7 @@ export PATH="$work/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID
 # The global config and the state of lh serve, away from the user's own.
 export XDG_CONFIG_HOME="$work/xdg-config" XDG_STATE_HOME="$work/xdg-state"
-# Where `lh install-claude --global` writes, instead of ~/.claude.
+# Where `lh claude install --global` writes, instead of ~/.claude.
 export CLAUDE_CONFIG_DIR="$work/claude-config"
 
 passed=0
@@ -104,7 +104,7 @@ new_repo() {
 }
 
 deny_json() {
-    printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$1" | "$lh" check-deny
+    printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$1" | "$lh" hook check-deny
 }
 
 # ── init ──────────────────────────────────────────────────────────────
@@ -117,18 +117,29 @@ ng "$lh" status
 has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
-for cmd in init update uninstall issue proposal show edit comment reply delete history resolve unresolve react attach close reopen \
-    ask wait memory policy label status settings config guide generate safe-rm check-deny track flush ask-watch session-start; do
-    ok "$lh" "$cmd" --help
+for cmd in init update uninstall issue "issue show" "issue edit" "issue close" "issue reopen" "issue delete" "issue history" \
+    pr "pr show" "pr edit" "pr close" comment "comment add" "comment reply" "comment edit" "comment delete" "comment resolve" \
+    "comment unresolve" "comment react" attach agent "agent ask" "agent wait" memory policy label status settings config guide \
+    claude "claude install" "claude uninstall" hook "hook generate" "hook safe-rm" "hook check-deny" "hook track" "hook flush" \
+    "hook ask-watch" "hook session-start" "hook log-permission" "hook run-job" show edit delete history close reopen; do
+    # shellcheck disable=SC2086 # a command and its verb
+    ok "$lh" $cmd --help
     has "Usage: lh $cmd"
 done
+# The older forms show the help of the command they stand for.
+ok "$lh" reply --help
+has "Usage: lh comment reply"
+ok "$lh" proposal --help
+has "Usage: lh pr"
 ok "$lh" init -h
 ok "$lh" issue create "x" --help
-ok "$lh" safe-rm a.txt --help
+ok "$lh" hook safe-rm a.txt --help
 ok "$lh" help init
 has "Usage: lh init"
-ok "$lh" help show
-has "Usage: lh show"
+ok "$lh" help issue show
+has "Usage: lh issue show"
+ok "$lh" help install-claude
+has "Usage: lh claude install"
 ok "$lh" --help
 has "Typical flow:"
 ok "$lh" --version
@@ -165,7 +176,7 @@ has "Set these up first; the rest of the work goes smoother:"
 has "lh trigger add <name> ...     run commands on proposals and merges"
 grep -qxF "base_branch = " .localhub/config || fail "init wrote a base_branch"
 git switch -q main
-has "lh install-claude --global"
+has "lh claude install --global"
 exists .localhub/config
 [ "$(cat .localhub/.gitignore)" = "*" ] || fail ".localhub/.gitignore is not *"
 absent .claude
@@ -179,7 +190,7 @@ ok "$lh" update --dry-run
 has "Dry run"
 lacks "create"
 ok "$lh" update
-has "lh install-claude --global"
+has "lh claude install --global"
 lacks ".localhub/config"
 printf 'cache/\n' >.localhub/.gitignore
 ok "$lh" update
@@ -283,13 +294,15 @@ ok deny_json '"git -C . reset --hard"'
 has '"permissionDecision":"deny"'
 ok deny_json '"git commit -m \"rm -rf is denied\""'
 lacks "deny"
-printf 'not json' | "$lh" check-deny >"$out" 2>&1
+printf 'not json' | "$lh" hook check-deny >"$out" 2>&1
 has '"permissionDecision":"deny"'
+ok deny_json '"rm -rf build"'
+has 'rm -r は禁止 (lh hook safe-rm を使用してください)'
 
 # ── log-permission ────────────────────────────────────────────────────
-printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | "$lh" log-permission
+printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | "$lh" hook log-permission
 contains .localhub/permission.log "Bash(git:*) | git push origin main"
-printf 'not json' | "$lh" log-permission >"$out" 2>&1 || fail "log-permission must not fail on bad input"
+printf 'not json' | "$lh" hook log-permission >"$out" 2>&1 || fail "log-permission must not fail on bad input"
 
 # ── session-start ─────────────────────────────────────────────────────
 here=$(pwd -P)
@@ -298,10 +311,10 @@ mkdir -p "$work/elsewhere"
 cd "$work/elsewhere" || exit 1
 # The project is found from the cwd in the input, not from where lh runs.
 printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s/.localhub"}' "$here" >"$work/input"
-ok sh -c '"$0" session-start <"$1"' "$lh" "$work/input"
+ok sh -c '"$0" hook session-start <"$1"' "$lh" "$work/input"
 has '"hookEventName":"SessionStart"'
-has 'lh ask-watch:'
-has 'lh wait'
+has 'lh hook ask-watch:'
+has 'lh agent wait'
 has 'lh guide tips'
 has 'Write tests first.'
 lacks 'lh policy` で読む'
@@ -309,6 +322,7 @@ cd "$here" || exit 1
 # A policy too long for Claude Code is cut, with a note.
 yes ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ | head -n 400 >"$work/policy.md"
 ok "$lh" policy set --file "$work/policy.md"
+# The older hook name still works.
 printf '{"cwd":"%s"}' "$here" | "$lh" session-start >"$out" 2>&1 || fail "session-start failed"
 has 'lh policy` で読む'
 zs=$(tr -cd Z <"$out" | wc -c | tr -d ' ')
@@ -320,7 +334,7 @@ cd "$work/elsewhere" || exit 1
 for hook in session-start track flush check-deny log-permission ask-watch; do
     printf '{"session_id":"s","hook_event_name":"PostToolUse","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git reset --hard","file_path":"%s/a"}}' \
         "$work/elsewhere" "$work/elsewhere" >"$work/input"
-    ok sh -c '"$0" "$1" <"$2"' "$lh" "$hook" "$work/input"
+    ok sh -c '"$0" hook "$1" <"$2"' "$lh" "$hook" "$work/input"
     [ ! -s "$out" ] || fail "$hook printed something outside a project"
 done
 absent .localhub
@@ -377,7 +391,7 @@ snapshot() {
 refused() {
     local before after
     before=$(snapshot)
-    ng "$lh" safe-rm "$@"
+    ng "$lh" hook safe-rm "$@"
     after=$(snapshot)
     [ "$before" = "$after" ] || fail "safe-rm $* changed files"
     if [ "${E2E_VERBOSE:-}" = "1" ]; then echo "     (checked: no file changed)"; fi
@@ -387,7 +401,7 @@ refused() {
 deleted() {
     local before after expected
     before=$(snapshot)
-    ok "$lh" safe-rm "$1"
+    ok "$lh" hook safe-rm "$1"
     has "deleted: $2"
     expected=$(printf '%s\n' "$before" | awk -v base="$(dirname "$2")" -v name="$(basename "$2")" '
         { split($0, a, ":"); dir = a[1]; rel = substr($0, length(dir) + 2) }
@@ -440,7 +454,8 @@ contains "$outside/data/keep.txt" keep
 
 # One refused path among several: the others are still deleted, exit code 1.
 mkdir -p build2
-ng "$lh" safe-rm build2 ../outside
+ng "$lh" hook safe-rm build2 ../outside
+has "[lh hook safe-rm] "
 absent build2
 exists "$outside/data/keep.txt"
 

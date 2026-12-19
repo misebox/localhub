@@ -26,7 +26,7 @@ pub const usage =
     \\
     \\It writes nothing else in the repository: not .gitignore, .git/info/exclude,
     \\the git config or .claude/. It does not commit, create or switch branches, or
-    \\touch remotes. `lh install-claude` adds the skills and hooks for Claude Code.
+    \\touch remotes. `lh claude install` adds the skills and hooks for Claude Code.
     \\
     \\Options:
     \\  [name]         repository name shown by lh status (default: the directory name)

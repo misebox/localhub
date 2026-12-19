@@ -114,17 +114,17 @@ exists .localhub/backup/issues/closed/001-login.md
 exists .localhub/backup/reviews/done/002/info
 if grep -q next_ .localhub/config; then fail "the old numbers are still in the config"; fi
 
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "closed issue, by e2e"
 has "more text"
 has "Half done"
 has "Edited files: 1"
 has "Branch: feature/issue-001-login (from main)"
-ok "$lh" show 3
+ok "$lh" issue show 3
 has "Blocked: No server yet"
 has "Depends on: #1 Add login (closed)"
 lacks "describe the issue here"
-ok "$lh" show 6
+ok "$lh" pr show 6
 has "closed (merged) proposal, by claude-code"
 has "Issue: #1 Add login (closed)"
 has "claude-code [security] login.txt:2 (resolved)"
@@ -134,7 +134,7 @@ has "requested changes at ${first:0:7}"
 has "approved at ${second:0:7}"
 has "Attachment: review-1.patch"
 has "Attachment: review-2.patch"
-ok "$lh" show 7
+ok "$lh" pr show 7
 has "closed proposal"
 has "\`login.txt:1\`"
 has "Verdict: approve"
@@ -156,9 +156,9 @@ printf -- '---\nid: 001\ntitle: Other\nstatus: open\ncreated: 2026-01-05\n---\n\
 ng "$lh" update
 has "nothing was changed"
 exists .localhub/issues/open/001-other.md
-ng "$lh" show 1
+ng "$lh" issue show 1
 mv .localhub/issues "$work/other-issues"
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "Add login"
 clean
 
@@ -189,7 +189,7 @@ EOF
     has "after-merge     on merged: build"
     ok "$lh" run list
     has "trigger proposal-check of #1 at c1"
-    ok "$lh" show 1
+    ok "$lh" pr show 1
     has "Trigger proposal-check on proposal (required): failed at c1"
     ok "$lh" command show test
     has "command:   true"
@@ -239,17 +239,17 @@ EOF
     has "open (draft)    Idea"
     has "closed (merged) Done"
     has "closed          Dropped"
-    ok "$lh" show 1
+    ok "$lh" issue show 1
     has "Branch: feature/old (from main)"
     has "Proposals: #2 Idea (open (draft))"
-    ok "$lh" show 3 --json
+    ok "$lh" pr show 3 --json
     has '"mergeCommit":"abc123"'
     has '"isMerged":true'
-    ng "$lh" reopen 4
+    ng "$lh" pr reopen 4
     has "feature/old already has #2"
-    ok "$lh" close 2
-    ok "$lh" reopen 4
-    ok "$lh" show 4
+    ok "$lh" pr close 2
+    ok "$lh" pr reopen 4
+    ok "$lh" pr show 4
     has "open (draft) proposal"
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
