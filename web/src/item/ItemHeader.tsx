@@ -26,13 +26,14 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
-  const [header, setHeader] = createSignal<HTMLElement>();
-  const isScrolledPast = createScrolledPast(header);
+  const [parts, setParts] = createSignal<ShrinkParts>({});
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
   const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
   const bodyPage = () => itemHref(item.id);
   // The text, with the button to save, is only on one of the tabs.
   const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
+
+  createShrinking(parts);
 
   function edit(): void {
     if (!session.draft()) {
@@ -43,12 +44,20 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
 
   return (
     <>
-      <header class="item-header" ref={setHeader}>
+      <div ref={(start) => setParts((old) => ({ ...old, start }))} />
+      <header
+        class={shownDraft() ? "item-header is-editing" : "item-header"}
+        ref={(header) => setParts((old) => ({ ...old, header }))}
+      >
         <PageTitle text={`${kindName()} #${item.id} ${item.title}`}>
           <Show
             when={shownDraft()}
             fallback={
               <>
+                <span class="item-title-marks" aria-hidden="true">
+                  <span class="item-kind">{kindName()}</span>
+                  <ItemStateLabel state={item.state} mark={markOf(item)} />
+                </span>
                 {item.title} <span class="id">#{item.id}</span>
               </>
             }
@@ -64,7 +73,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
             )}
           </Show>
         </PageTitle>
-        <div class="item-meta">
+        <div class="item-meta" ref={(meta) => setParts((old) => ({ ...old, meta }))}>
           <span class="item-kind">{kindName()}</span>
           <ItemStateLabel state={item.state} mark={markOf(item)} />
           <span>
@@ -73,36 +82,27 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
           <Show when={item.revision > 0 && !item.isDeleted}>
             <HistoryButton label="edited" />
           </Show>
-          <span class="actions">
-            <Show when={canChange() && !shownDraft()}>
+          <Show when={canChange() && !shownDraft()}>
+            <span class="actions">
               <Button size="sm" variant="ghost" onClick={edit}>
                 Edit
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
                 Delete
               </Button>
-            </Show>
-            <AskAgentButton />
-            {props.actions}
-          </span>
+            </span>
+          </Show>
         </div>
+        <span
+          class="actions item-state-actions"
+          ref={(actions) => setParts((old) => ({ ...old, actions }))}
+        >
+          <AskAgentButton />
+          {props.actions}
+        </span>
         <AgentRequestLine />
       </header>
-      <Show when={isScrolledPast()}>
-        <div class="item-bar">
-          <div class="inner">
-            <span class="item-kind">{kindName()}</span>
-            <ItemStateLabel state={item.state} mark={markOf(item)} />
-            <span class="item-bar-title">
-              {item.title} <span class="id">#{item.id}</span>
-            </span>
-            <span class="actions">
-              <AskAgentButton />
-              {props.actions}
-            </span>
-          </div>
-        </div>
-      </Show>
+      <div ref={(spacer) => setParts((old) => ({ ...old, spacer }))} />
       <ConfirmDialog
         open={isDeleting()}
         title={`Delete #${item.id}?`}
@@ -123,29 +123,82 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
 /** Height of the top bar, which covers the top of the page. */
 const TOP_BAR_PX = 57;
 
+/** Height of the header once it has shrunk all the way. */
+const SHRUNK_PX = 48;
+
+/** Where the state buttons sit in the shrunk header: in the middle of its height. */
+const SHRUNK_ACTIONS_TOP_PX = 10;
+
+interface ShrinkParts {
+  /** An empty element where the header starts, which does not move with it. */
+  start?: HTMLElement;
+  header?: HTMLElement;
+  meta?: HTMLElement;
+  actions?: HTMLElement;
+  /** Takes the room the header gives up, so the page under it does not move. */
+  spacer?: HTMLElement;
+}
+
 /**
- * Whether the element has gone up under the top bar.
- * While it has, the page carries `data-item-bar`, so the parts that stick under the top bar move below the item bar.
+ * The header sticks under the top bar and gets shorter by as much as the page has scrolled past it,
+ * down to one line of title and buttons. `--shrink` goes from 0 to 1 for the styles.
+ * While it is shrunk, the page carries `data-item-bar` and `--item-head`, so the parts that stick under the top bar move below it.
  */
-function createScrolledPast(element: () => HTMLElement | undefined): () => boolean {
-  const [isPast, setIsPast] = createSignal(false);
-  createEffect(element, (shown) => {
-    if (!shown) return;
-    const observer = new IntersectionObserver(
-      ([entry]) =>
-        setIsPast(
-          entry ? !entry.isIntersecting && entry.boundingClientRect.top < TOP_BAR_PX : false,
-        ),
-      { rootMargin: `-${TOP_BAR_PX}px 0px 0px 0px` },
+function createShrinking(parts: () => ShrinkParts): void {
+  createEffect(parts, ({ start, header, meta, actions, spacer }) => {
+    if (!start || !header || !meta || !actions || !spacer) return;
+    return followScroll({ start, header, meta, actions, spacer });
+  });
+}
+
+/** Lays the header out for the scroll now, and again at each scroll and resize until the returned function stops it. */
+function followScroll({ start, header, meta, actions, spacer }: Required<ShrinkParts>): () => void {
+  const root = document.documentElement;
+  let frame = 0;
+
+  // Measures the header as it is, then shrinks it by how far the page has scrolled past its start.
+  function layout(): void {
+    frame = 0;
+    root.removeAttribute("data-item-bar");
+    header.style.removeProperty("height");
+    header.style.setProperty("--shrink", "0");
+    spacer.style.height = "0px";
+    const fullHeight = header.offsetHeight;
+    const actionsTop = meta.offsetTop;
+    const scrolled = Math.max(0, TOP_BAR_PX - start.getBoundingClientRect().top);
+    const isShrinking = scrolled > 0 && !header.classList.contains("is-editing");
+    const height = isShrinking ? Math.max(SHRUNK_PX, fullHeight - scrolled) : fullHeight;
+    const shrink = Math.min(1, (fullHeight - height) / Math.max(1, fullHeight - SHRUNK_PX));
+    header.style.setProperty("--shrink", String(shrink));
+    header.style.setProperty("--actions-width", `${actions.offsetWidth}px`);
+    header.style.setProperty(
+      "--actions-top",
+      `${actionsTop + (SHRUNK_ACTIONS_TOP_PX - actionsTop) * shrink}px`,
     );
-    observer.observe(shown);
-    return () => observer.disconnect();
-  });
-  createEffect(isPast, (past) => {
-    document.documentElement.toggleAttribute("data-item-bar", past);
-    return () => document.documentElement.removeAttribute("data-item-bar");
-  });
-  return isPast;
+    if (isShrinking) header.style.height = `${height}px`;
+    spacer.style.height = `${fullHeight - height}px`;
+    root.toggleAttribute("data-item-bar", isShrinking);
+    root.style.setProperty("--item-head", `${height}px`);
+  }
+
+  function schedule(): void {
+    if (frame === 0) frame = requestAnimationFrame(layout);
+  }
+
+  layout();
+  const resized = new ResizeObserver(schedule);
+  resized.observe(meta);
+  resized.observe(actions);
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  return () => {
+    cancelAnimationFrame(frame);
+    resized.disconnect();
+    window.removeEventListener("scroll", schedule);
+    window.removeEventListener("resize", schedule);
+    root.removeAttribute("data-item-bar");
+    root.style.removeProperty("--item-head");
+  };
 }
 
 /** The text under the title, with its reactions. While it is edited, a field takes its place. */
