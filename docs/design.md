@@ -1065,7 +1065,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project` | 方針。表示と編集 |
 | `/project/memory` | メモリの一覧と検索 |
 | `/project/commands` | コマンドの一覧と登録 |
-| `/project/commands/<name>` | コマンドの編集とランの一覧 |
+| `/project/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
+| `/project/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
 | `/project/triggers` | トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
 | `/project/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |

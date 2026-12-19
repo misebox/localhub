@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
@@ -40,20 +41,7 @@ const COLUMNS: Column<Command>[] = [
   {
     key: "triggers",
     header: "Runs on",
-    render: (_, command) => (
-      <span class="row-actions">
-        <Show when={command.isShortcut}>
-          <span class="tag">shortcut</span>
-        </Show>
-        <For each={command.triggers}>
-          {(trigger) => (
-            <a class="tag" href={to("/project/triggers")}>
-              {trigger}
-            </a>
-          )}
-        </For>
-      </span>
-    ),
+    render: (_, command) => <RunsOn command={command} />,
   },
   {
     key: "lastRun",
@@ -104,51 +92,170 @@ export function CommandsPage() {
   );
 }
 
+type CommandWithRuns = { command: Command; runs: Run[] };
+
+function readCommand(name: () => string) {
+  return createRemote<CommandWithRuns>(() => apiPathOf(name()));
+}
+
+function apiPathOf(name: string): string {
+  return `/api/commands/${encodeURIComponent(name)}`;
+}
+
 export function CommandPage() {
   const params = useParams<{ name: string }>();
-  const navigate = useNavigate();
-  const found = createRemote<{ command: Command; runs: Run[] }>(
-    () => `/api/commands/${encodeURIComponent(params.name)}`,
-  );
+  const found = readCommand(() => params.name);
   const [isDeleting, setIsDeleting] = createSignal(false);
-  const path = () => `/api/commands/${encodeURIComponent(found().command.name)}`;
   return (
     <>
       <ProjectHeader tab="Commands" />
       <Loading fallback={<Skeleton height="16rem" />}>
-        <h2>{found().command.name}</h2>
-        <CommandForm
-          command={found().command}
-          submitLabel="Save command"
-          onSave={async (fields) => {
-            const command = await sendJson<Command>("PATCH", path(), fields);
-            if (command.name !== params.name) navigate(commandHref(command.name));
-          }}
-        />
-        <p>
-          <Button variant="danger" onClick={() => setIsDeleting(true)}>
-            Delete command
-          </Button>
-        </p>
+        <div class="title-bar">
+          <h2>{found().command.name}</h2>
+          <span class="row-actions">
+            <a
+              class="so-button so-button--neutral so-button--md"
+              href={`${commandHref(found().command.name)}/edit`}
+            >
+              Edit
+            </a>
+            <Button variant="danger" onClick={() => setIsDeleting(true)}>
+              Delete
+            </Button>
+          </span>
+        </div>
+        <CommandView command={found().command} />
         <h2>Runs</h2>
         <Show when={found().runs.length > 0} fallback={<p class="muted">It has not run yet.</p>}>
           <Table aria-label="Runs" columns={RUN_COLUMNS} data={found().runs} />
         </Show>
-        <ConfirmDialog
+        <DeleteCommandDialog
+          name={found().command.name}
           open={isDeleting()}
-          title={`Delete ${found().command.name}?`}
-          confirmLabel="Delete command"
-          variant="danger"
-          onConfirm={async () => {
-            await sendJson("DELETE", path());
-            navigate(to("/project/commands"));
-          }}
           onClose={() => setIsDeleting(false)}
-        >
-          <p>Its runs and their logs go too.</p>
-        </ConfirmDialog>
+        />
       </Loading>
     </>
+  );
+}
+
+export function EditCommandPage() {
+  const params = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const found = readCommand(() => params.name);
+  const [isDeleting, setIsDeleting] = createSignal(false);
+  return (
+    <>
+      <ProjectHeader tab="Commands" />
+      <Loading fallback={<Skeleton height="16rem" />}>
+        <h2>Edit {found().command.name}</h2>
+        <CommandForm
+          command={found().command}
+          submitLabel="Save command"
+          actions={
+            <>
+              <a
+                class="so-button so-button--ghost so-button--md"
+                href={commandHref(found().command.name)}
+              >
+                Cancel
+              </a>
+              <Button class="is-end" variant="danger" onClick={() => setIsDeleting(true)}>
+                Delete command
+              </Button>
+            </>
+          }
+          onSave={async (fields) => {
+            const path = apiPathOf(found().command.name);
+            const command = await sendJson<Command>("PATCH", path, fields);
+            navigate(commandHref(command.name));
+          }}
+        />
+        <DeleteCommandDialog
+          name={found().command.name}
+          open={isDeleting()}
+          onClose={() => setIsDeleting(false)}
+        />
+      </Loading>
+    </>
+  );
+}
+
+function DeleteCommandDialog(props: { name: string; open: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  return (
+    <ConfirmDialog
+      open={props.open}
+      title={`Delete ${props.name}?`}
+      confirmLabel="Delete command"
+      variant="danger"
+      onConfirm={async () => {
+        await sendJson("DELETE", apiPathOf(props.name));
+        navigate(to("/project/commands"));
+      }}
+      onClose={() => props.onClose()}
+    >
+      <p>Its runs and their logs go too.</p>
+    </ConfirmDialog>
+  );
+}
+
+function CommandView(props: { command: Command }) {
+  return (
+    <dl class="field-list">
+      <dt>Command</dt>
+      <dd>
+        <code>{props.command.line}</code>
+      </dd>
+      <dt>Directory</dt>
+      <dd>
+        <Show when={props.command.dir} fallback={<span class="muted">the root</span>}>
+          {(dir) => <code>{dir()}</code>}
+        </Show>
+      </dd>
+      <dt>Env files</dt>
+      <dd>
+        <Show when={props.command.envFiles.length > 0} fallback={<None />}>
+          <code class="pattern">{props.command.envFiles.join("\n")}</code>
+        </Show>
+      </dd>
+      <dt>Environment variables</dt>
+      <dd>
+        <Show when={props.command.env.length > 0} fallback={<None />}>
+          <code class="pattern">{formatEnv(props.command.env)}</code>
+        </Show>
+      </dd>
+      <dt>Runs on</dt>
+      <dd>
+        <Show
+          when={props.command.isShortcut || props.command.triggers.length > 0}
+          fallback={<span class="muted">only when started by hand</span>}
+        >
+          <RunsOn command={props.command} />
+        </Show>
+      </dd>
+    </dl>
+  );
+}
+
+function None() {
+  return <span class="muted">none</span>;
+}
+
+function RunsOn(props: { command: Command }) {
+  return (
+    <span class="row-actions">
+      <Show when={props.command.isShortcut}>
+        <span class="tag">shortcut</span>
+      </Show>
+      <For each={props.command.triggers}>
+        {(trigger) => (
+          <a class="tag" href={to("/project/triggers")}>
+            {trigger}
+          </a>
+        )}
+      </For>
+    </span>
   );
 }
 
@@ -187,6 +294,8 @@ export const RUN_COLUMNS: Column<Run>[] = [
 interface CommandFormProps {
   command?: Command;
   submitLabel: string;
+  /** Buttons after the submit button. */
+  actions?: JSX.Element;
   onSave: (fields: CommandFields) => Promise<void>;
 }
 
@@ -204,6 +313,7 @@ function CommandForm(props: CommandFormProps) {
     <PageForm
       submitLabel={props.submitLabel}
       isDisabled={isEmpty() || parsedEnv() === null}
+      actions={props.actions}
       onSubmit={() =>
         props.onSave({
           name: name().trim(),

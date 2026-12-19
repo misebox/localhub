@@ -431,6 +431,19 @@ main > .so-alert {
 .form-actions .is-end {
   margin-left: auto;
 }
+.field-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 24px;
+  margin: 0;
+}
+.field-list dt {
+  color: var(--muted);
+}
+.field-list dd {
+  margin: 0;
+  min-width: 0;
+}
 .checkbox-group {
   display: grid;
   gap: 8px;
