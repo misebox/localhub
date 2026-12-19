@@ -373,6 +373,20 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - コマンドの実行と worktree も、管理名から引いた登録フォルダと、その `.localhub/` の下で行う。
 - プロジェクトの DB のスキーマが新しすぎるなど、開けないプロジェクトは、ダッシュボードに理由を出し、ほかのプロジェクトは使える。
 
+#### 変更の見張り
+
+- serve のプロセスの中で、見張り役が OS のファイルの変更の通知を待つ。macOS は kqueue、Linux は inotify。待っている間は何もしない。
+- 見張るもの:
+  - グローバル設定のファイル
+  - 各プロジェクトの `.localhub/` の DB、設定、方針、メモリ
+  - git のフォルダ（`git rev-parse --git-common-dir`、worktree でも同じ）の `refs/heads/` とその下のフォルダ、`packed-refs`、`reftable/`
+- 通知が来たら 0.2 秒待って続く通知をまとめ、1 回だけ次のことをする。
+  - ブランチの先頭を前回と比べ、変わったブランチのトリガーを動かす（「トリガー」）。
+  - `/api/revision` の値を作り直す。
+- 取りこぼしに備えて、通知がなくても 60 秒ごとに同じことをする。
+- 通知を使えないとき（macOS と Linux 以外、開けるファイルの数の上限、見張れないフォルダ）は、そのプロジェクトを 2 秒ごとに確かめる。
+- `/api/revision` は作っておいた値を返し、リクエストのたびに git やファイルを読まない。
+
 ### URL
 
 - どの起動方法でも、同じ形の URL を使う。
@@ -528,7 +542,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `merged` | `lh pr merge` と画面のマージのあと | マージ先 | マージでできた commit | proposal の変更全体 |
 | `closed` | マージせずに閉じたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
 
-- ブランチの先頭と proposal の commit が変わったことは、動いている `lh serve` が見つける。止まっている間に変わった分は、次に起動したときに 1 回だけ実行する。
+- ブランチの先頭と proposal の commit が変わったことは、動いている `lh serve` が見つける（「変更の見張り」）。止まっている間に変わった分は、次に起動したときに 1 回だけ実行する。
 - マージでベースブランチの先頭も進むので、`merged` と、ベースブランチに当たる `pushed` の両方が動く。
 - 契機に `pushed` と `proposal` の両方を含むトリガーは、draft か open の proposal があるブランチでは `pushed` で実行しない。同じ commit を `proposal` で実行するため。
 
@@ -746,7 +760,7 @@ erDiagram
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
 | `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "path": "…/config.json" }` |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "" }`。変えるものだけを送る。応答は `GET` と同じ |
-| `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
 - グローバル設定のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
 - 開けないプロジェクトの API は 409 `project_unavailable`、登録にない管理名は 404 `not_found`。
