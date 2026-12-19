@@ -43,7 +43,7 @@ src/
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, access checks, pages, attached files
 │   ├── command.zig     lh command
 │   ├── run.zig         lh run, and lh run-job, which runs a job in the background
-│   ├── trigger.zig     lh trigger: Proposal Check and After Merge
+│   ├── trigger.zig     lh trigger: list, show, add, edit, remove
 │   ├── label.zig       lh label: rename, recolor and delete labels
 │   ├── memory.zig
 │   ├── policy.zig
@@ -77,6 +77,8 @@ src/
 │   ├── creating.zig    creating issues and proposals, for the CLI and the API
 │   ├── merging.zig     merging a proposal, for the CLI and the API
 │   ├── running.zig     running commands: jobs in their own process, worktrees, environment, logs
+│   ├── triggering.zig  which triggers an event starts, the jobs they replace or wait for, new branch heads
+│   ├── glob.zig        branch and path patterns, as in the paths of GitHub Actions
 │   ├── conflicts.zig   conflicts of a merge, and its tree once they are resolved
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write, checked changes
@@ -137,6 +139,8 @@ web/
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
 - Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
 - `lh wait` reads the database every second
+- `lh serve` looks at the branches every 2 seconds and keeps their heads in `branch_heads`. A head that moved starts the triggers on `pushed`, and on `proposal` for the branch's open or draft proposal. The first look, with no heads kept, only keeps them. The other events start triggers where they happen: `lh pr`, `lh close` and the API
+- A job keeps its own list of commands (`job_commands`), so a change to its trigger does not change a job that runs or waits. The paths of a trigger are matched against `git diff --name-only --no-renames`, so a renamed file counts by both names
 - `lh serve` has a task for each connection and closes it after the response. Requests are answered one at a time, as the user and never as an agent, each with its own database connection
 - One `lh serve` serves every registered project: `/api/projects/<name>/…` and `/projects/<name>/…` find the project's folder in the global config, change to it, and answer as a command run there would. Markdown and attachment URLs get the `/projects/<name>` prefix (`App.base`). git results are cached per project root
 - `$XDG_STATE_HOME/localhub/serve` (else `~/.local/state/localhub/serve`) holds `<port> <token> <auth|open>`; the token is reused, and the last port tried first, so open pages survive a restart. A port that is taken falls back to a free one unless `--port` or `strict_port` asks for that port

@@ -159,12 +159,12 @@ lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them
-lh pr check <id>                   Run Proposal Check on the newest commit
+lh pr check <id>                   Run the triggers on proposal that match, on the newest commit
 lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>
-lh trigger check <name>... [--required]   Commands that run on new commits of proposals
-lh trigger after-merge <name>...   Commands that run after each merge
+lh trigger add <name> --on <event> --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]
+                                   Run commands on pushed, proposal, approved, merged or closed; also list, show, edit, remove
 lh label list / rename <name> <new> / color <name> <color> / delete <name>   Manage the labels of issues
 lh show <id> [--json|--web]        Show an issue or a proposal with its comments, commits and events
 lh edit <id>[.<n>] [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type of an issue
