@@ -101,7 +101,7 @@ export function ThreadView(props: ThreadViewProps) {
           reply={<ReplyButton comment={props.thread.root.number} />}
           actions={
             <Show when={!session.item.isDeleted}>
-              <Show when={isUnresolved(props.thread)}>
+              <Show when={session.item.kind === "proposal" && isUnresolved(props.thread)}>
                 <Button
                   size="sm"
                   loading={resolution.isBusy()}

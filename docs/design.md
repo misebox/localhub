@@ -185,7 +185,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 - スレッドは、基本的には最初のコメントについて話す場所である。
 - 返信は 1 段だけ。返信への返信は、同じスレッドの末尾に付く。
-- resolve はスレッドの先頭のコメントに付く。issue のコメントも resolve できる。
+- resolve はスレッドの先頭のコメントに付く。issue のコメントも CLI と API で resolve できる。画面の Resolve ボタンは proposal のコメントにだけ出す。
 - AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
 
 ### リアクション
