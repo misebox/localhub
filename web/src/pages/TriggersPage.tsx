@@ -255,6 +255,43 @@ function TriggerForm(props: TriggerFormProps) {
     setSelected(next);
   };
 
+  const orderColumns: Column<{ command: string; index: number }>[] = [
+    { key: "index", header: "#", width: "3rem", render: (_, { index }) => index + 1 },
+    {
+      key: "command",
+      header: "Command",
+      render: (_, { command }) => <a href={commandHref(command)}>{command}</a>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "end",
+      nowrap: true,
+      render: (_, { command, index }) => (
+        <span class="row-actions">
+          <Button size="sm" variant="ghost" disabled={index === 0} onClick={() => move(index, -1)}>
+            Up
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={index === selected().length - 1}
+            onClick={() => move(index, 1)}
+          >
+            Down
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setSelected(selected().filter((other) => other !== command))}
+          >
+            Remove
+          </Button>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <PageForm
       submitLabel={props.submitLabel}
@@ -313,40 +350,11 @@ function TriggerForm(props: TriggerFormProps) {
       </div>
       <p>Commands, in order</p>
       <Show when={selected().length > 0} fallback={<p class="muted">No commands</p>}>
-        <ol>
-          <For each={selected()} keyed={false}>
-            {(command, index) => (
-              <li>
-                <span class="row-actions">
-                  <a href={commandHref(command())}>{command()}</a>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === 0}
-                    onClick={() => move(index, -1)}
-                  >
-                    Up
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === selected().length - 1}
-                    onClick={() => move(index, 1)}
-                  >
-                    Down
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setSelected(selected().filter((other) => other !== command()))}
-                  >
-                    Remove
-                  </Button>
-                </span>
-              </li>
-            )}
-          </For>
-        </ol>
+        <Table
+          aria-label="Commands, in order"
+          columns={orderColumns}
+          data={selected().map((command, index) => ({ command, index }))}
+        />
       </Show>
       <Show when={others().length > 0}>
         <span class="row-actions">
