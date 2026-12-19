@@ -192,7 +192,7 @@ ok "$lh" pr create --title Checked
 has "Started check;"
 lacks "docs"
 lacks "elsewhere"
-wait_for "Trigger check on proposal (required): failed" "$lh" show 1
+wait_for "Trigger check on proposal (required): failed" "$lh" pr show 1
 has "fail failed: \`lh run show"
 ok "$lh" pr approve 1
 ng "$lh" pr merge 1
@@ -203,8 +203,8 @@ ng "$lh" pr merge 1
 has "the trigger check is required and is failed"
 ok "$lh" pr check 1
 has "Started check on #1"
-wait_for "Trigger check on proposal (required): succeeded" "$lh" show 1
-ok "$lh" show 1 --json
+wait_for "Trigger check on proposal (required): succeeded" "$lh" pr show 1
+ok "$lh" pr show 1 --json
 has '"jobs":[{"id":'
 has '"trigger":"check","event":"proposal","isRequired":true,'
 has '"branch":"feature/check"'
@@ -217,7 +217,7 @@ ng "$lh" pr merge 1
 has "the trigger check is required and is not run at the newest commit"
 ok "$lh" pr check 1
 has "Started check, docs on #1"
-wait_for "Trigger docs on proposal: succeeded" "$lh" show 1
+wait_for "Trigger docs on proposal: succeeded" "$lh" pr show 1
 lacks "Trigger elsewhere"
 ok "$lh" run show "$(newest_run envs)"
 has "trigger docs of #1 at ${head:0:10}"
@@ -227,7 +227,7 @@ has_line "LH_BRANCH=feature/check"
 has_line "LH_BASE_BRANCH=main"
 has_line "LH_COMMIT=$head"
 has_line "LH_PROPOSAL=1"
-wait_for "Trigger check on proposal (required): succeeded" "$lh" show 1
+wait_for "Trigger check on proposal (required): succeeded" "$lh" pr show 1
 lacks "not the newest commit"
 
 # A required trigger that does not match does not count.
@@ -256,8 +256,8 @@ ok "$lh" trigger add nod --on approved --on closed --command envs
 has "on:        approved, closed"
 ok "$lh" trigger add after-elsewhere --on merged --command envs --branch 'release/**'
 ok "$lh" pr approve 1
-has "Started nod; \`lh show 1\` shows how they end"
-wait_for "Trigger nod on approved: succeeded" "$lh" show 1
+has "Started nod; \`lh pr show 1\` shows how they end"
+wait_for "Trigger nod on approved: succeeded" "$lh" pr show 1
 ok "$lh" run show "$(newest_run envs)"
 has_line "LH_EVENT=approved"
 ok "$lh" pr merge 1
@@ -271,7 +271,7 @@ ok "$lh" trigger edit after --command greet
 ng "$lh" command remove slow
 has "slow is running"
 ok "$lh" run cancel "$run"
-wait_for "Trigger after on merged: cancelled" "$lh" show 1
+wait_for "Trigger after on merged: cancelled" "$lh" pr show 1
 lacks "after-elsewhere"
 ok "$lh" command remove slow
 absent .localhub/logs/slow
@@ -282,10 +282,10 @@ ok "$lh" trigger add bye --on closed --command envs
 git switch -qc feature/dropped && echo e >e.txt && git add e.txt && git commit -qm "Add e"
 ok "$lh" pr create --title Dropped
 lacks "bye"
-ok "$lh" close 2
+ok "$lh" pr close 2
 has "Started nod, bye"
-wait_for "Trigger bye on closed: succeeded" "$lh" show 2
-wait_for "Trigger nod on closed: succeeded" "$lh" show 2
+wait_for "Trigger bye on closed: succeeded" "$lh" pr show 2
+wait_for "Trigger nod on closed: succeeded" "$lh" pr show 2
 ok "$lh" run show "$(newest_run envs)"
 has_line "LH_EVENT=closed"
 has_line "LH_PROPOSAL=2"
@@ -295,7 +295,7 @@ ok "$lh" trigger remove bye
 has "Removed bye"
 ng "$lh" trigger show bye
 has "there is no trigger bye"
-ok "$lh" show 2
+ok "$lh" pr show 2
 has "Trigger bye on closed: succeeded"
 git switch -q main
 settle
@@ -418,7 +418,7 @@ http 200 DELETE $api/commands/web
 git switch -qc pushed-work && echo g >g.txt && git add g.txt && git commit -qm "Add g"
 ok "$lh" pr create --title Pushed
 mkdir -p docs && echo j >docs/j.md && git add docs && git commit -qm "Add j"
-wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" show 3
+wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" pr show 3
 ok "$lh" run show "$(newest_run envs)"
 has_line "LH_EVENT=proposal"
 has_line "LH_BRANCH=pushed-work"
@@ -427,7 +427,7 @@ has_line "LH_PROPOSAL=3"
 stop_serve
 echo k >docs/k.md && git add docs && git commit -qm "Add k"
 start_serve
-wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" show 3
+wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" pr show 3
 git switch -q main
 
 # ── branches ──────────────────────────────────────────────────────────

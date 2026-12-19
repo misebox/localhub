@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the e2e tests in a throwaway Docker container, including the lh safe-rm
+# Run the e2e tests in a throwaway Docker container, including the lh hook safe-rm
 # tests that ask lh to delete /tmp, / and /etc (scripts/e2e-isolated.sh).
 #
 # Usage: scripts/docker-test.sh [all|e2e|isolated] [--once] [-v|--verbose]

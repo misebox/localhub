@@ -22,7 +22,7 @@ cd docs || exit 1
 ok "$lh" issue create --file second.md --depends 1
 cd .. || exit 1
 has "Created issue #2: Second"
-ok "$lh" show 2
+ok "$lh" issue show 2
 has "open issue, by e2e"
 has "Depends on: #1 Add login page (open)"
 has "From a file"
@@ -39,10 +39,10 @@ ng "$lh" issue create "Bad" --slug "Bad Slug"
 # The type: set when it is made, changed by anyone, cleared with "".
 ng "$lh" issue create "Bad" --type task
 has "there is no issue type task (types: bug, feature, refactor, docs, design, test, chore, research)"
-ok "$lh" show 2
+ok "$lh" issue show 2
 has "Type: none"
-ok as_agent "$lh" edit 2 --type research
-ok "$lh" show 2
+ok as_agent "$lh" issue edit 2 --type research
+ok "$lh" issue show 2
 has "Type: research"
 has "helper set the type: research"
 ok "$lh" issue list --type research
@@ -54,9 +54,9 @@ lacks "Second"
 ok "$lh" issue list --json --type research
 has '"issueType":"research"'
 lacks '"id":1,'
-ng "$lh" edit 1.1 --type bug
-ok "$lh" edit 2 --type ""
-ok "$lh" show 2
+ng "$lh" comment edit 1.1 --type bug
+ok "$lh" issue edit 2 --type ""
+ok "$lh" issue show 2
 has "Type: none"
 has "e2e cleared the type"
 
@@ -70,7 +70,7 @@ has "Second  {UI, 設計 メモ}"
 lacks "Add login page"
 ok "$lh" issue list --json --label ui
 has '"labels":[{"name":"UI","color":"red"}]'
-ok "$lh" show 2
+ok "$lh" issue show 2
 has "Labels: UI, 設計 メモ"
 has "e2e added the label: 設計 メモ"
 ng "$lh" issue label 2 "12345678901234567"
@@ -110,7 +110,7 @@ ng "$lh" issue import docs/a.md docs/c.md
 ok "$lh" issue import --dry-run docs/a.md docs/b.md
 has "#3  一つ目"
 has "branch: feature/issue-3-first-one"
-ng "$lh" show 3
+ng "$lh" issue show 3
 ok "$lh" issue import docs/a.md docs/b.md
 has "Created issue #4: Second import"
 mv docs "$work/"
@@ -120,18 +120,18 @@ has "already depends on"
 ng "$lh" issue depends 3 3
 ok "$lh" issue depends 4 ""
 ok "$lh" issue depends 4 3
-ng "$lh" delete 3
+ng "$lh" issue delete 3
 has "#4 depends on #3"
 
 ng "$lh" issue relate 3 3
 ng "$lh" issue relate 3
 ok "$lh" issue relate 3 1 2
 has "Linked #3 and #2"
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "Related: #3 "
 ok "$lh" issue unrelate 1 3
 ok "$lh" issue unrelate 3 2
-ok "$lh" show 3
+ok "$lh" issue show 3
 lacks "Related"
 
 echo dirty >>a.txt
@@ -140,7 +140,7 @@ has "commit or stash"
 git checkout -q -- a.txt
 ng "$lh" issue start 3 --from nope
 has "does not exist"
-ok "$lh" show 3
+ok "$lh" issue show 3
 lacks "Branch:"
 
 ok "$lh" issue block 2 "waiting"
@@ -150,51 +150,57 @@ ok "$lh" issue list --state closed
 lacks "Second"
 ng "$lh" issue list --state blocked
 has "--state must be one of open, closed, all"
-ng "$lh" reopen 2
+ng "$lh" issue reopen 2
 has "lh issue unblock"
 ok "$lh" issue unblock 2
 ng "$lh" issue unblock 2
-ok "$lh" close 2
-ng "$lh" close 2
-ok "$lh" reopen 2
-ng "$lh" show 99
+ok "$lh" issue close 2
+ng "$lh" issue close 2
+ok "$lh" issue reopen 2
+ng "$lh" issue show 99
 
 # An agent does not edit what a person wrote; the text before stays in the history.
-ng as_agent "$lh" edit 1 --title "Other"
+ng as_agent "$lh" issue edit 1 --title "Other"
 has "only e2e can edit it"
-ok "$lh" edit 1 --title "Login page" --body "The form"
-ok "$lh" history 1
+ok "$lh" issue edit 1 --title "Login page" --body "The form"
+ok "$lh" issue history 1
 has "Add login page"
 has "Login form"
-ok "$lh" history 1 --json
+ok "$lh" issue history 1 --json
 has_json '{"revisions":[{"title":"Add login page","body":"Login form","replacedBy":'
-ok as_agent "$lh" comment 1 "progress"
+ok as_agent "$lh" comment add 1 "progress"
 has "Added #1.1"
+# The older form still works.
 ok "$lh" reply 1.1 "thanks"
-ok "$lh" react 1.1 not-sure
-ng "$lh" react 1.1 nice
-ok "$lh" show 1
+ng "$lh" comment reply 1.1
+has "usage: lh comment reply <id>.<n> <text>"
+ok "$lh" comment react 1.1 not-sure
+ng "$lh" comment react 1.1 nice
+ok "$lh" issue show 1
 has "#1.1 helper"
 has "(e2e: Not sure)"
 has "#1.2 e2e"
-ok "$lh" react 1.1 not-sure --remove
+ok "$lh" comment react 1.1 not-sure --remove
 # A person edits what an agent wrote, but only the author deletes it.
-ok "$lh" edit 1.1 --body "progress, fixed"
-ok "$lh" history 1.1
+ok "$lh" comment edit 1.1 --body "progress, fixed"
+ok "$lh" issue history 1.1
 has "changed by e2e"
-ng "$lh" delete 1.1
+ng "$lh" comment delete 1.1
 has "only helper can change it"
-ng as_agent "$lh" edit 1.2 --body "x"
-ok "$lh" edit 1.2 --body "thank you"
-ok "$lh" delete 1.2
-ng "$lh" edit 1.2 --body "again"
+ng as_agent "$lh" comment edit 1.2 --body "x"
+ok "$lh" comment edit 1.2 --body "thank you"
+# comment edit and comment delete take a comment, not an issue.
+ng "$lh" comment delete 1
+ng "$lh" comment edit 1 --body "x"
+ok "$lh" comment delete 1.2
+ng "$lh" comment edit 1.2 --body "again"
 has "is deleted"
-ok "$lh" history 1.2
+ok "$lh" issue history 1.2
 has "thank you"
 
 # Project commands work from a subdirectory.
 mkdir -p sub/dir && cd sub/dir || exit 1
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "Login page"
 cd ../.. || exit 1
 absent sub/dir/.localhub
@@ -202,34 +208,44 @@ absent sub/dir/.localhub
 # flush records the files edited on the issue's branch.
 echo "$PWD/login.txt" >.localhub/tmp/edited-files.txt
 echo "$PWD/login.txt" >>.localhub/tmp/edited-files.txt
-printf '{"hook_event_name":"Stop","cwd":"%s"}' "$PWD" | "$lh" flush || fail "flush failed"
+printf '{"hook_event_name":"Stop","cwd":"%s"}' "$PWD" | "$lh" hook flush || fail "flush failed"
 [ ! -s .localhub/tmp/edited-files.txt ] || fail "flush left the edited files"
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "Edited files: 1"
 
 # ── proposals ─────────────────────────────────────────────────────────
 ok as_agent "$lh" pr create --body "Adds the form"
 has "Created proposal #5: Login page"
 has "feature/issue-1-add-login-page into main"
-ok "$lh" edit 5 --body "Adds the login form"
-ng env LH_AGENT=other "$lh" edit 5 --body "x"
+ok "$lh" pr edit 5 --body "Adds the login form"
+ng env LH_AGENT=other "$lh" pr edit 5 --body "x"
 has "only helper or a human can edit it"
-ng "$lh" delete 5
+ng "$lh" pr delete 5
 ng "$lh" pr create
 has "already has #5"
-ok "$lh" show 1
+ok "$lh" issue show 1
 has "Proposals: #5 Login page (open)"
+# lh issue and lh pr take only their own kind; the older lh show takes both.
+ng "$lh" pr show 1
+has "#1 is an issue: use \`lh issue show 1\`"
+ng "$lh" issue close 5
+has "#5 is a proposal: use \`lh pr close 5\`"
+ok "$lh" show 1
+has "Login page"
+ok "$lh" show 5
+has "Adds the login form"
 ok "$lh" pr diff 5
 has "+two"
 
-ok "$lh" comment 5 "Why two?" --at login.txt:2 --category style
+ok "$lh" comment add 5 "Why two?" --at login.txt:2 --category style
+# Short for comment add.
 ok "$lh" comment 5 "Keep three" --at login.txt:3
-ng "$lh" comment 5 "x" --at login.txt:4
+ng "$lh" comment add 5 "x" --at login.txt:4
 has "has 3 lines"
-ng "$lh" comment 5 "x" --at nope.txt:1
-ng "$lh" comment 5 "x" --at ../../x.txt:1
+ng "$lh" comment add 5 "x" --at nope.txt:1
+ng "$lh" comment add 5 "x" --at ../../x.txt:1
 has "outside the repository"
-ng "$lh" comment 1 "x" --at login.txt:1
+ng "$lh" comment add 1 "x" --at login.txt:1
 ok "$lh" pr request-changes 5
 ok "$lh" pr list
 has "Login page  (changes requested, 2 unresolved)"
@@ -238,16 +254,16 @@ has "Login page  (changes requested, 2 unresolved)"
 first=$(git rev-parse HEAD)
 printf 'zero\none\nTWO\nthree\n' >login.txt
 git commit -q --amend -am "Add the form again"
-ok "$lh" show 5
+ok "$lh" pr show 5
 has "login.txt:2 at ${first:0:7} (outdated)"
 has "login.txt:4"
 has "Add the form (replaced)"
 lacks "Verdict:"
 ng "$lh" pr merge 5
 has "not approved"
-ok "$lh" resolve 5.1 --note "Renamed"
-ok "$lh" unresolve 5.1
-ok "$lh" resolve 5.1
+ok "$lh" comment resolve 5.1 --note "Renamed"
+ok "$lh" comment unresolve 5.1
+ok "$lh" comment resolve 5.1
 
 ok "$lh" config set require_resolved true
 ng "$lh" pr approve 5
@@ -271,12 +287,12 @@ has "Deleted the branch"
 [ "$(git branch --show-current)" = "main" ] || fail "the merged branch is still checked out"
 exists more.txt
 [ "$(git log -1 --format=%s)" = "Merge proposal#5: Login page" ] || fail "unexpected merge commit"
-ok "$lh" show 5
+ok "$lh" pr show 5
 has "Add the form (replaced)"
 has "deleted the branch"
 ok "$lh" pr diff 5
 has "+TWO"
-ng "$lh" reopen 5
+ng "$lh" pr reopen 5
 has "#5 is closed (merged)"
 
 # A draft needs no branch; it is reopened as a draft.
@@ -285,14 +301,14 @@ has "Created draft proposal #6"
 ng "$lh" pr create --title "No branch"
 ng "$lh" pr ready 6
 has "has no branch"
-ok "$lh" close 6
-ok "$lh" reopen 6
-ok "$lh" show 6
+ok "$lh" pr close 6
+ok "$lh" pr reopen 6
+ok "$lh" pr show 6
 has "open (draft) proposal"
 ok "$lh" pr list
 has "open (draft)    An idea"
-ok "$lh" delete 6
-ng "$lh" comment 6 "late"
+ok "$lh" pr delete 6
+ng "$lh" comment add 6 "late"
 has "is deleted"
 ok "$lh" pr list --state all
 lacks "An idea"
@@ -306,9 +322,9 @@ clean
 echo ours >a.txt && git commit -qam "Change a on main"
 cd .localhub/worktrees/issue-3-first-one || exit 1
 # Files in a worktree of lh may be deleted; its .git may not.
-mkdir -p build && ok "$lh" safe-rm build
+mkdir -p build && ok "$lh" hook safe-rm build
 absent build
-ng "$lh" safe-rm .git
+ng "$lh" hook safe-rm .git
 exists .git
 echo theirs >a.txt && git commit -qam "Change a"
 ok "$lh" pr create
@@ -316,7 +332,7 @@ has "Created proposal #7: 一つ目"
 absent .localhub
 cd "$p1" || exit 1
 ok "$lh" pr approve 7
-ok "$lh" show 7
+ok "$lh" pr show 7
 has "Conflict with main: a.txt"
 ng "$lh" pr merge 7
 has "run \`lh pr update 7\`"
@@ -332,7 +348,7 @@ cd "$p1" || exit 1
 absent .localhub/worktrees/issue-3-first-one
 [ "$(cat a.txt)" = both ] || fail "main does not have the merged file"
 [ "$(git rev-list --parents -1 HEAD | wc -w | tr -d ' ')" = 2 ] || fail "a squash has one parent"
-ok "$lh" show 3
+ok "$lh" issue show 3
 has "open issue"
 
 # A branch that another proposal merges into is kept, and so is the issue it still needs.
@@ -349,16 +365,16 @@ has "kept feature/base: #9 merges into it"
 lacks "Closed #3"
 ok "$lh" pr unlink 9 3
 ok "$lh" pr link 9 3 4
-ok "$lh" show 4
+ok "$lh" issue show 4
 has "Proposals: #9"
 ok "$lh" pr draft 9
 ng "$lh" pr approve 9
 ok "$lh" pr ready 9
 git switch -q main
 git branch -m feature/top feature/renamed
-ok "$lh" show 9
+ok "$lh" pr show 9
 has "the branch is gone"
-ok "$lh" close 9
+ok "$lh" pr close 9
 
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main
@@ -369,7 +385,7 @@ printf '# Notes\n' >"$work/notes.md"
 ok "$lh" attach 2 "$work/notes.md"
 has "[notes.md](/files/1/notes.md)"
 ok "$lh" attach 2 "$work/notes.md"
-ok "$lh" show 2
+ok "$lh" issue show 2
 has "Attachment: notes.md (8 bytes)"
 ng "$lh" attach 2 "$work/nope.md"
 clean
