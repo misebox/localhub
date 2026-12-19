@@ -502,9 +502,55 @@ main > .so-alert {
 /* Lists */
 .title-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.shortcuts {
+  flex-wrap: wrap;
+}
+.shortcuts > .muted {
+  white-space: nowrap;
+}
+.shortcut-menu {
+  position-area: bottom span-left;
+  min-width: 14em;
+  max-width: min(32em, 90vw);
+  max-height: 60vh;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--page);
+  list-style: none;
+}
+.shortcut-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shortcut-menu button:hover,
+.shortcut-menu button:focus-visible {
+  background: var(--soft);
+}
+.shortcut-menu code {
+  padding: 0;
+  background: none;
+  overflow: hidden;
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .title-bar h1 {
   margin: 0;
