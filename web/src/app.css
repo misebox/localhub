@@ -1075,6 +1075,17 @@ a.label-chip {
 .prose > :first-child {
   margin-top: 0;
 }
+/* A Markdown file on the Files pages: framed like the code view it replaces. */
+.markdown-file {
+  max-width: none;
+  margin-top: 12px;
+  padding: 16px 24px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.markdown-file > * {
+  max-width: 76ch;
+}
 .prose > :last-child {
   margin-bottom: 0;
 }

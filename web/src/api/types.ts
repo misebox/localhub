@@ -330,6 +330,8 @@ export interface FileContent {
   isBinary: boolean;
   /** The highlighted lines; empty for a binary file. */
   lines: string[];
+  /** A Markdown file formatted as HTML; null for other files. */
+  html: string | null;
 }
 
 export type ConflictSide = "branch" | "base";
