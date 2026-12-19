@@ -216,6 +216,8 @@ const LOGIN_PAGE_BODY = `Users cannot sign in yet. Add a page with a form.
 - Show the error next to its field
 - Keep the session for 30 days
 
+<img src="/files/1/sketch.svg" alt="Sketch of the form" width="160">
+
 The session store is discussed in #116.
 
 \`\`\`ts

@@ -1110,6 +1110,13 @@ item を削除すると、`body` と `bodyHtml` が `null` になる。`title` �
 
 Markdown とリンク、シンタックスハイライト、diff の解析は Zig で行い、`bodyHtml` と解析済みの diff を返す。`bodyHtml` は生の HTML をエスケープしてある。時系列の並べ替えは画面の関数で行う。
 
+生の HTML のうち、画像の大きさを決める `<img>` だけは通す。
+
+- 形は `<img src="/files/5/a.webp" alt="…" width="100" height="80">`。末尾は `/>` でもよい。属性は `src`、`alt`、`width`、`height` だけ。`src` は必須で、ほかは省略できる。同じものは 1 回まで。値は `"` か `'` で囲む。
+- `src` は Markdown の画像と同じく、添付したファイル（`/files/…`）だけ。ほかのサイトの画像、`javascript:`、`data:` は通さない。
+- `width` と `height` は数字、数字と `px`、数字と `%` のどれか。`100px` は `100` にし、`50%` はそのまま属性に入れる。
+- 元の文字列は使わず、lh が値をエスケープして `<img>` を組み立てる。ほかの属性、引用符のない値、ほかのタグがあれば、全体をエスケープしたままにする。コードの中ではコードのまま。
+
 Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、画面が図にして出す。
 
 - Mermaid は CDN（jsDelivr）から、固定した版を読む。lh のバイナリには入れない。
