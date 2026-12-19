@@ -498,7 +498,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `PermissionRequest` | `lh log-permission`（`.localhub/permission.log` に書く） |
 
 - どの hook も、入力の `cwd` から上にたどって `.localhub/` を探す。見つからなければ何もしない。localhub を使わないプロジェクトには影響しない。
-- `lh session-start` は、lh の使い方と方針を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
+- `lh session-start` は、lh の使い方と方針を `additionalContext` で渡す。使い方は、issue と proposal を `lh` で扱うこと、作業の流れ、`lh guide tips`（うまく使うための習慣）への案内、`lh ask-watch:` で始まる文の扱い（「AI への届け方」）、`lh wait` の使い方。
 - 渡す文は 10,000 文字まで（Claude Code の上限）。方針が収まらなければ、収まるところまで渡し、全文は `lh policy` で読むと書き添える。
 - hook のエラーは無視し、Claude Code を止めない。`lh` が `PATH` になければ hook は失敗し、`check-deny` も確かめられない。
 
