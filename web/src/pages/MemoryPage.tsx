@@ -8,7 +8,18 @@ import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { formatCount } from "../format.ts";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
-import { Button, EmptyState, SearchField, Skeleton, TextArea, TextField } from "../ui";
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  DialogHeader,
+  EmptyState,
+  SearchField,
+  Skeleton,
+  TextArea,
+  TextField,
+} from "../ui";
 
 type PatternFields = Pick<Pattern, "pattern" | "context">;
 
@@ -17,6 +28,7 @@ const pathOf = (id: string) => `/api/patterns/${encodeURIComponent(id)}`;
 export function MemoryPage() {
   const memory = createRemote<{ patterns: Pattern[] }>(() => "/api/patterns");
   const [query, setQuery] = createSignal("");
+  const [isAdding, setIsAdding] = createSignal(false);
   const found = createMemo(() => {
     const wanted = query().trim().toLowerCase();
     return memory().patterns.filter(({ id, pattern, context }) =>
@@ -30,10 +42,17 @@ export function MemoryPage() {
       <p class="muted">
         Notes of what was learned, written here or with <code>lh memory add</code>.
       </p>
-      <h2>Add a pattern</h2>
-      <PatternForm
+      <p>
+        <Button variant="primary" onClick={() => setIsAdding(true)}>
+          Add pattern
+        </Button>
+      </p>
+      <PatternDialog
+        open={isAdding()}
+        title="Add a pattern"
         submitLabel="Add pattern"
         onSave={(fields) => sendJson("POST", "/api/patterns", fields)}
+        onClose={() => setIsAdding(false)}
       />
       <Loading fallback={<Skeleton height="12rem" />}>
         <Show
@@ -70,41 +89,29 @@ function PatternRow(props: { pattern: Pattern }) {
   const [isDeleting, setIsDeleting] = createSignal(false);
   return (
     <li>
-      <Show
-        when={isEditing()}
-        fallback={
-          <>
-            <div class="row-actions">
-              <span class="id">{props.pattern.id}</span>
-              <span class="tag">{props.pattern.context}</span>
-              <span class="muted">{props.pattern.addedOn}</span>
-              <span class="actions">
-                <CopyButton
-                  text={() => props.pattern.pattern}
-                  label={`pattern ${props.pattern.id}`}
-                />
-                <Button size="sm" variant="ghost" onClick={() => setIsEditing(true)}>
-                  Edit
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
-                  Delete
-                </Button>
-              </span>
-            </div>
-            <p class="pattern">{props.pattern.pattern}</p>
-          </>
-        }
-      >
-        <PatternForm
-          pattern={props.pattern}
-          submitLabel="Save"
-          onSave={async (fields) => {
-            await sendJson("PATCH", pathOf(props.pattern.id), fields);
-            setIsEditing(false);
-          }}
-          onCancel={() => setIsEditing(false)}
-        />
-      </Show>
+      <div class="row-actions">
+        <span class="id">{props.pattern.id}</span>
+        <span class="tag">{props.pattern.context}</span>
+        <span class="muted">{props.pattern.addedOn}</span>
+        <span class="actions">
+          <CopyButton text={() => props.pattern.pattern} label={`pattern ${props.pattern.id}`} />
+          <Button size="sm" variant="ghost" onClick={() => setIsEditing(true)}>
+            Edit
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setIsDeleting(true)}>
+            Delete
+          </Button>
+        </span>
+      </div>
+      <p class="pattern">{props.pattern.pattern}</p>
+      <PatternDialog
+        open={isEditing()}
+        pattern={props.pattern}
+        title={`Edit pattern ${props.pattern.id}`}
+        submitLabel="Save"
+        onSave={(fields) => sendJson("PATCH", pathOf(props.pattern.id), fields)}
+        onClose={() => setIsEditing(false)}
+      />
       <ConfirmDialog
         open={isDeleting()}
         title={`Delete pattern ${props.pattern.id}?`}
@@ -119,18 +126,31 @@ function PatternRow(props: { pattern: Pattern }) {
   );
 }
 
-interface PatternFormProps {
-  /** The one being edited; none for a new one, whose fields empty after it is added. */
+interface PatternDialogProps {
+  open: boolean;
+  /** The one being edited; none for a new one. */
   pattern?: Pattern;
+  title: string;
   submitLabel: string;
   onSave: (fields: PatternFields) => Promise<unknown>;
-  onCancel?: () => void;
+  onClose: () => void;
 }
 
-function PatternForm(props: PatternFormProps) {
+/** Each opening starts from the saved fields, or empty ones for a new pattern. */
+function PatternDialog(props: PatternDialogProps) {
+  return (
+    <Dialog open={props.open} onClose={() => props.onClose()}>
+      <Show when={props.open}>
+        <PatternForm {...props} />
+      </Show>
+    </Dialog>
+  );
+}
+
+function PatternForm(props: PatternDialogProps) {
   const task = createTask();
-  const [pattern, setPattern] = createSignal(() => props.pattern?.pattern ?? "");
-  const [context, setContext] = createSignal(() => props.pattern?.context ?? "");
+  const [pattern, setPattern] = createSignal(props.pattern?.pattern ?? "");
+  const [context, setContext] = createSignal(props.pattern?.context ?? "");
   const isEmpty = () => pattern().trim() === "";
 
   async function save(): Promise<void> {
@@ -138,14 +158,11 @@ function PatternForm(props: PatternFormProps) {
     const isDone = await task.run(() =>
       props.onSave({ pattern: pattern(), context: context().trim() }),
     );
-    if (!isDone || props.pattern) return;
-    setPattern("");
-    setContext("");
+    if (isDone) props.onClose();
   }
 
   return (
     <form
-      class="pattern-form"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -156,22 +173,23 @@ function PatternForm(props: PatternFormProps) {
         void save();
       }}
     >
-      <TextArea label="Pattern" rows={2} value={pattern()} onInput={setPattern} />
-      <TextField
-        label="Context"
-        hint="Such as zig or test; empty for general"
-        value={context()}
-        onInput={setContext}
-      />
-      <ErrorText message={task.error()} />
-      <div class="form-actions">
+      <DialogHeader>{props.title}</DialogHeader>
+      <DialogBody class="pattern-form">
+        <TextArea label="Pattern" rows={3} value={pattern()} onInput={setPattern} />
+        <TextField
+          label="Context"
+          hint="Such as zig or test; empty for general"
+          value={context()}
+          onInput={setContext}
+        />
+        <ErrorText message={task.error()} />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={() => props.onClose()}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={isEmpty()} loading={task.isBusy()}>
           {props.submitLabel}
         </Button>
-        <Show when={props.onCancel}>
-          <Button onClick={() => props.onCancel?.()}>Cancel</Button>
-        </Show>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
