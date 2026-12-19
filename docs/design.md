@@ -9,6 +9,8 @@
 | issue | やること。0 個以上のブランチと proposal がつながる |
 | proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、判定、添付を持つ。`pr` とも書ける |
 | item | issue と proposal の総称 |
+| 状態 | item の `open` か `closed` |
+| 印 | 状態に添える `blocked`、`draft`、`merged` |
 | 種類 | issue の `issue_type`。下の 8 つのどれか、または未分類 |
 | ラベル | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
 | コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
@@ -24,6 +26,31 @@
 - コメントは item ごとに番号を持ち、`#13.2` と書く。返信も同じ並びの番号を使う。
 - 削除した番号は再利用しない。
 - 本文とコメントの中の `#13`、`#13.2`、`#13@src/a.zig:10` は画面でリンクになる。`issue#13` と `proposal#13` も同じ意味で使える。
+
+## 状態
+
+item の状態は、閉じていない `open` と、閉じた `closed` の 2 つ。状態には次の印が添わる。印は状態を変えない。
+
+| 印 | item | 状態 | 意味 |
+|---|---|---|---|
+| `blocked` | issue | open | 先に進めない。理由を持つ |
+| `draft` | proposal | open | まだ途中のもの、マージするつもりのないもの |
+| `merged` | proposal | closed | マージして閉じた。マージの commit を持つ |
+
+```mermaid
+%%{init: {'theme': 'neutral'}}%%
+stateDiagram-v2
+    [*] --> open
+    open --> closed: close
+    open --> closed: merge
+    closed --> open: reopen
+```
+
+- `lh issue block` と `unblock`、`lh pr draft` と `ready` は、open の item の印だけを変える。
+- 閉じると `blocked` と `draft` の印は外れる。`reopen` は、閉じる前に `draft` の印があれば戻す。`blocked` の印は戻さない。
+- merged の proposal は reopen できない。
+- 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
+- 印は、一覧の行と item の見出しで状態の横に出す。
 
 ## issue の種類
 
@@ -61,27 +88,13 @@ issue にはラベルをいくつでも付けられる。proposal には付け�
 
 ### 状態
 
-```mermaid
-%%{init: {'theme': 'neutral'}}%%
-stateDiagram-v2
-    [*] --> draft
-    [*] --> open
-    draft --> open: ready
-    open --> draft: draft
-    open --> merged: merge
-    draft --> closed: close
-    open --> closed: close
-    closed --> open: reopen
-    merged --> [*]
-```
-
-- **draft:** マージするつもりのないもの、まだ途中のもの。コメントはできる。判定とマージはできない。ブランチなしでも作れる。
 - **open:** 判定とマージができる。ブランチが必要。
-- `reopen` は、閉じる前の状態が draft なら draft に、open なら open に戻す。
+- **open (draft):** コメントはできる。判定とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
+- **closed (merged):** マージした。閉じる操作ではこの印は付かない。
 
 ### ブランチとの関係
 
-- 1 つのブランチが持てる draft / open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。merged か closed になれば、同じブランチで新しく作れる。
+- 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。
 - 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
 - proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、判定の際に警告する。
 
@@ -165,8 +178,8 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 
 マージした後の処理は次のとおり。
 
-1. proposal を merged にする。
-2. つながっている issue のうち、ほかに open の proposal がないものを閉じる。draft は数えない。`--keep-open` を付けると閉じない。
+1. proposal を閉じ、merged の印とマージの commit を付ける。
+2. つながっている issue のうち、ほかに draft でない open の proposal がないものを閉じる。`--keep-open` を付けると閉じない。
 3. `delete_branch_on_merge` が `true` なら、ブランチを削除する。`--keep-branch` と `--delete-branch` で 1 回だけ変えられる。
 
 ブランチの削除は次の規則に従う。
@@ -176,7 +189,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 | `.localhub/worktrees/` の worktree にある | worktree も削除する |
 | メインの worktree で使っている | ベースブランチに切り替えてから削除する |
 | それ以外の worktree で使っている、または切り替えや worktree の削除に失敗した | ブランチを残し、理由を表示する |
-| 別の draft / open の proposal のベースになっている | ブランチを残し、理由を表示する |
+| 別の open の proposal のベースになっている | ブランチを残し、理由を表示する |
 | マージした commit から先に進んでいる | ブランチを残し、理由を表示する |
 
 ブランチの削除に失敗しても、マージは成功とする。削除したブランチのファイル一覧は画面から見られなくなる。proposal の diff と当時のファイルは見られる。
@@ -275,7 +288,7 @@ issue、proposal、コメントは、書いた人だけが編集と削除をで�
 
 - **編集:** タイトルと本文を変えられる。前の文章を履歴に残し、画面では `edited` を付ける。
 - **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。
-- **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open、blocked、draft なら同時に closed にする。git のブランチは残す。
+- **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open なら同時に閉じる。git のブランチは残す。
 - ほかの issue が依存している issue は削除できない。
 - 削除したものは編集できず、コメントも付けられない。
 
@@ -580,7 +593,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つコ�
 - 一覧はローカルのブランチを毎回 git から読む。DB には持たない。
 - 各ブランチに、最後の commit、proposal へのリンク、issue へのリンク、実行ボタン、削除ボタンを出す。issue は、ブランチに直接つながるものと proposal を通してつながるものを出す。
 - 削除できるのは、proposal がマージ済みでその後の commit がないブランチと、ベースブランチに全 commit が含まれ open の issue につながっていないブランチ。
-- ベースブランチ、draft か open の proposal があるブランチ、別の proposal のマージ先は削除できない。
+- ベースブランチ、open の proposal があるブランチ、別の proposal のマージ先は削除できない。
 - worktree の扱いはマージ後の削除と同じ。
 
 ## CLI
@@ -614,7 +627,7 @@ lh reopen 13
 ```
 lh issue create <title> [--body <text> | --file <path>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...
 lh issue import [--dry-run] <file>...
-lh issue list [--all | --blocked] [--type <type>] [--label <name>]... [--json] [--web]
+lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json] [--web]
 lh issue label 3 <name>...
 lh issue unlabel 3 <name>...
 lh issue start 3 [--branch <name>] [--from <branch>] [--worktree]
@@ -627,7 +640,7 @@ lh issue unblock 3
 
 lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue]
              [--branch <name>] [--base <branch>] [--draft]
-lh pr list [--all] [--json] [--web]
+lh pr list [--state open|closed|all] [--json] [--web]
 lh pr ready 13
 lh pr draft 13
 lh pr diff 13 [--from <commit>] [--to <commit>]
@@ -691,6 +704,8 @@ lh label delete <name>
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
 - `lh pr diff --from <commit>` は、前回見た commit からの変更だけを表示する。
+- `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。状態の横に印を `open (draft)`、`closed (merged)`、`open (blocked: <理由>)` の形で出す。
+- `lh status` は件数を `Issues: 3 open (1 blocked), 1 closed`、`Proposals: 2 open (1 draft), 4 closed (3 merged)` の形で出す。
 - `lh issue list` はラベルを `{UI, 設計}` の形で出す。`--label` を重ねると、すべてを持つ issue だけを出す。`lh show` は `Labels:` の行に出す。
 - `--json` は API と同じ形を出す。
 
@@ -704,6 +719,8 @@ lh label delete <name>
 - `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - トリガーを持たないバージョンの DB を最新にするとき、Proposal Check の設定はトリガー `proposal-check`（契機 `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定はトリガー `after-merge`（契機 `merged`）にする。コマンドがない設定は移さない。過去のジョブとランは、これらのトリガーのものにする。
+- 印を状態と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
+- 最新にする間は外部キーの検査を止め、テーブルを作り直す。コミットの前に `PRAGMA foreign_key_check` で確かめる。
 - DB を読み書きするコードは `src/lib/db.zig` と `src/lib/db/` だけに置く。
 - `config`、`policy.md`、`memory/` はファイルのまま。ランのログは `logs/` にファイルで置く。
 
@@ -737,6 +754,10 @@ erDiagram
 
 テーブルの定義は [`src/lib/schema/`](../src/lib/schema/) にある。`1.sql` が最初のバージョンで、`2.sql` 以降は前のバージョンとの差分。
 
+- `issues.state` と `proposals.state` は `open` か `closed`。印の規則は CHECK 制約で守る。
+  - `issues.blocked_reason` は blocked の間だけ値を持ち、open のときだけ持てる。`closed_at` は closed のときだけ持つ。
+  - `proposals.is_draft` は open のときだけ 1 にできる。`merge_commit` は closed のときだけ持てる。`finished_at` は closed のときだけ持つ。`branch` は draft でない open のとき必須。
+  - 1 つのブランチの open の proposal は、部分インデックス（`WHERE state = 'open'`）で 1 つに限る。
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue かラベルが消えると一緒に消える。
 
@@ -745,8 +766,8 @@ erDiagram
 - `reactions.comment_id` が NULL なら item へのリアクション。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。
 - 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
-- `closed` のイベントの `detail` に、閉じる前の状態を入れる。`reopen` はこれを使う。
-- `proposals.base_commit` と `head_commit` は、マージまたは close の時点で書く。draft と open の間は git から求める。
+- `closed` のイベントの `detail` に、閉じる前の印（`draft`、`blocked`）か、印がなければ `open` を入れる。`reopen` はこれを使う。
+- `proposals.base_commit` と `head_commit` は、マージまたは close の時点で書く。open の間は git から求める。
 
 ## API
 
@@ -796,7 +817,7 @@ erDiagram
 |---|---|
 | `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] } }`。`requiredTriggers` はマージ前に成功が必要なトリガーの名前。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
 | `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。`requiredTriggers` は一覧を置き換え、契機に `proposal` を含まないトリガーやないトリガーなら 400。応答は `GET /api/repository` と同じ |
-| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は draft か open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
+| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
 | `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }], "maxCount": 16 }`。名前の順 |
 | `POST /api/commands` | `{ "name": "test", "line": "bun test", "dir": "", "envFiles": [], "env": [], "isShortcut": false }`。`name` と `line` 以外は省ける。応答は作ったコマンド |
@@ -815,13 +836,15 @@ erDiagram
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
 | `POST /api/issues` | `{ "title": "…", "body": "…", "issueType": "bug", "labels": ["UI"], "dependsOn": [2], "related": [] }`。`title` 以外は省ける。応答は作った item |
-| `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` がないのは draft だけ。応答は作った item |
+| `POST /api/proposals` | `{ "title": null, "body": "…", "branch": "feature/login", "baseBranch": "main", "issues": [3], "isDraft": false }`。省いたものは `lh pr create` と同じ初期値になる。`branch` を省けるのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
 | `GET /api/items/13` | item とコメント、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴。`comment` を省くと item の履歴。`{ "revisions": [{ "title": null, "body": "…", "replacedAt": "…" }] }` を古い順に返す。`title` はコメントでは `null` |
-| `PUT /api/items/13/state` | `{ "state": "closed" }`。`blocked` には `reason` が要る |
+| `PUT /api/items/13/state` | `{ "state": "closed" }` で閉じる。`"open"` で reopen する |
+| `PUT /api/items/3/blocked` | `{ "blockedReason": "…" }` で blocked の印を付ける。`null` で外す。open の issue だけ |
+| `PUT /api/items/13/draft` | `{ "isDraft": true }`。draft の印を付ける、外す。open の proposal だけ |
 | `PUT /api/items/3/type` | `{ "issueType": "bug" }`。`null` で未分類に戻す。issue だけ |
 | `PUT /api/items/3/labels` | `{ "labels": ["UI", "設計"] }`。issue のラベルをこの名前の集まりにする。ない名前はラベルを作る。issue だけ |
 | `GET /api/labels` | `{ "labels": [{ "name": "UI", "color": "red", "issueCount": 2 }], "colors": ["red", …], "maxCount": 100, "maxName": 16 }`。名前の順。`issueCount` は削除していない issue の数 |
@@ -867,6 +890,8 @@ erDiagram
       "kind": "proposal",
       "title": "Add login page",
       "state": "open",
+      "isDraft": false,
+      "isMerged": false,
       "branch": "feature/issue-3-login",
       "issues": [3],
       "verdict": "changes_requested",
@@ -880,24 +905,24 @@ erDiagram
   "page": 1,
   "perPage": 50,
   "total": 1,
-  "counts": { "open": 1, "merged": 4, "all": 5 }
+  "counts": { "open": 1, "closed": 4, "all": 5 }
 }
 ```
 
-issue は `branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`dependsOn` は依存先、`waitsFor` はそのうち閉じていない issue。
+issue は `isDraft`、`isMerged`、`branch`、`issues`、`verdict`、`mergeability` の代わりに次を持つ。`blockedReason` は blocked の理由で、ほかは `null`。`dependsOn` は依存先、`waitsFor` はそのうち閉じていない issue。
 
 ```json
-{ "issueType": "bug", "labels": [{ "name": "UI", "color": "red" }], "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
+{ "blockedReason": null, "issueType": "bug", "labels": [{ "name": "UI", "color": "red" }], "branches": ["feature/issue-3-login"], "dependsOn": [1, 2], "waitsFor": [2] }
 ```
 
-- `state` は状態の名前か、`active`（closed と merged 以外）か、`all`。
+- `state` は `open`、`closed`、`all`。省くと `all`。
 - `perPage` は件数か `all`。省くと 50。
 - `q` はタイトルの一部。大文字と小文字を区別しない。
 - `verdict` は `approved`、`changes_requested`、`none`。proposal だけに使う。
 - `type` は issue の種類か、未分類の `none`。issue だけに使う。`issueType` は未分類なら `null`。
 - `label` は重ねられる。すべてのラベルを持つ issue だけを出す。大文字と小文字は区別しない。issue だけに使う。`labels` は名前の順。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
-- `counts` は、`state` 以外の条件に合う item の状態ごとの件数。0 件の状態は省く。
+- `counts` は、`state` 以外の条件に合う item の、open と closed とその合計の件数。
 
 proposal の応答:
 
@@ -909,11 +934,13 @@ proposal の応答:
   "body": "Adds the form.",
   "bodyHtml": "<p>Adds the form.</p>",
   "state": "open",
+  "isDraft": false,
+  "isMerged": false,
   "branch": "feature/issue-3-login",
   "baseBranch": "main",
   "headCommit": "d4e5f6…",
   "mergeCommit": null,
-  "issues": [{ "id": 3, "title": "Login", "state": "open" }],
+  "issues": [{ "id": 3, "title": "Login", "state": "open", "mark": null }],
   "verdict": null,
   "approveBlockers": ["unresolved_comments"],
   "mergeability": { "status": "conflicting", "paths": ["login.ts"] },
@@ -968,12 +995,14 @@ proposal の応答:
 }
 ```
 
+- `isDraft` は draft の印、`isMerged` は merged の印。
+- ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
 - `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
 - `approveBlockers` は approve を止めている理由のエラーコード。
 - `jobs` は、この proposal のジョブを、トリガーと契機の組ごとに最新のものだけ並べたもの。この形をジョブと呼ぶ。`trigger` は実行したときのトリガーの名前、`event` は動いた契機。`isRequired` は、`event` が `proposal` で、今のトリガーがマージの条件に入っているとき `true`。トリガーが消えていれば `false`。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
-イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
+イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の印か `open`、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
 
 issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`issues`、`verdict`、`approveBlockers`、`mergeability`、`jobs`、`commits` の代わりに次を持つ。`dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
@@ -983,8 +1012,8 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
   "labels": [{ "name": "UI", "color": "red" }],
   "blockedReason": null,
   "branches": [{ "name": "feature/issue-3-login", "baseBranch": "main" }],
-  "proposals": [{ "id": 13, "title": "Add login page", "state": "open" }],
-  "dependsOn": [{ "id": 2, "title": "Add sessions", "state": "open" }],
+  "proposals": [{ "id": 13, "title": "Add login page", "state": "closed", "mark": "merged" }],
+  "dependsOn": [{ "id": 2, "title": "Add sessions", "state": "open", "mark": "blocked" }],
   "dependents": [],
   "related": []
 }
@@ -1058,8 +1087,8 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 | パス | 画面 |
 |---|---|
-| `/` | 進行中の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
-| `/issues`、`/proposals` | 一覧。状態、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
+| `/` | open の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
+| `/issues`、`/proposals` | 一覧。状態（Open と Closed。それぞれの件数を出す）、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
 | `/branches` | ブランチの一覧。上部メニューの Branches |
 | `/project` | 方針。表示と編集 |
@@ -1084,6 +1113,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 - 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
 
+- 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と印を出す。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
@@ -1158,6 +1188,6 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 
 書いた人の記録がないものは、視点が `human` の指摘と issue を `human`（`user_name`）、ほかの指摘と proposal を `agent`（`claude-code`）にする。返信と issue のコメントは `human` にする。
 
-proposal の状態は最後の review で決める。マージ済みなら merged、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
+proposal の状態は最後の review で決める。マージ済みなら merged の印を付けて closed、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
 
 commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体へのコメントにする。
