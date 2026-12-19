@@ -190,7 +190,7 @@ EOF
     ok "$lh" run list
     has "trigger proposal-check of #1 at c1"
     ok "$lh" show 1
-    has "Trigger proposal-check (required): failed at c1"
+    has "Trigger proposal-check on proposal (required): failed at c1"
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"

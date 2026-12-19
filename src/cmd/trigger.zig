@@ -1,4 +1,4 @@
-//! `lh trigger`: commands that run in order on events of branches and proposals.
+//! `lh trigger`: commands that run in order on events of proposals.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
@@ -14,32 +14,31 @@ const triggers = db_mod.triggers;
 pub const usage =
     \\Usage: lh trigger <subcommand> [args]
     \\
-    \\A trigger runs commands in order, in the background, when its event comes
-    \\and its branch and path patterns match.
+    \\A trigger runs commands in order, in the background, when one of its events
+    \\comes and its branch and path patterns match.
     \\
     \\  list                 The triggers
     \\  show <name>          One trigger
-    \\  add <name> --on <event> --command <name>... [--branch <pattern>]...
+    \\  add <name> --on <event>... --command <name>... [--branch <pattern>]...
     \\      [--path <pattern>]... [--required]
-    \\                       Add a trigger. The events:
-    \\                         pushed    a branch moved (seen by `lh serve`)
+    \\                       Add a trigger. The events, one or more:
     \\                         proposal  a proposal was made or has new commits
     \\                                   (seen by `lh serve`), or `lh pr check`
     \\                         approved  its newest commit was approved
     \\                         merged    it was merged
     \\                         closed    it was closed without a merge
-    \\                       --branch: matches the branch on pushed, else the base
-    \\                       branch of the proposal. --path: matches the changed
-    \\                       files. `*` is any text but /, `**` any text, `?` one
-    \\                       character but /, a leading `!` excludes, and the last
-    \\                       line that matches decides. No patterns match all.
-    \\                       --required, on proposal only: a proposal is merged
-    \\                       only when it passed on the newest commit. 16 at most
-    \\  edit <name> [--name <new>] [--on <event>] [--command <name>]...
+    \\                       --branch: matches the base branch of the proposal.
+    \\                       --path: matches the changed files. `*` is any text
+    \\                       but /, `**` any text, `?` one character but /, a
+    \\                       leading `!` excludes, and the last line that matches
+    \\                       decides. No patterns match all. --required, with
+    \\                       proposal only: a proposal is merged only when it
+    \\                       passed on the newest commit. 16 at most
+    \\  edit <name> [--name <new>] [--on <event>...] [--command <name>]...
     \\      [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths]
     \\      [--required | --optional]
-    \\                       Change a trigger. --command, --branch and --path replace
-    \\                       the lists. Another event than proposal is not required
+    \\                       Change a trigger. --on, --command, --branch and --path
+    \\                       replace the lists. Without proposal it is not required
     \\  remove <name>        Delete a trigger. Its running jobs go on
     \\
     \\Each job runs in its own worktree of lh under .localhub/worktrees/, with
@@ -58,8 +57,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .list => "lh trigger list",
         .show => "lh trigger show <name>",
-        .add => "lh trigger add <name> --on <event> --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]",
-        .edit => "lh trigger edit <name> [--name <new>] [--on <event>] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required | --optional]",
+        .add => "lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]",
+        .edit => "lh trigger edit <name> [--name <new>] [--on <event>...] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required | --optional]",
         .remove => "lh trigger remove <name>",
     } };
     switch (sub) {
@@ -101,19 +100,23 @@ fn readOptions(app: *App, args: *Args) !triggers.Fields {
     var command_ids: std.ArrayList(u32) = .empty;
     var branches: std.ArrayList([]const u8) = .empty;
     var paths: std.ArrayList([]const u8) = .empty;
-    // After --command, more names may follow without it.
-    var takes_commands = false;
+    var events: std.ArrayList(triggers.Event) = .empty;
+    // After --command and --on, more values may follow without them.
+    var takes: enum { none, commands, events } = .none;
     while (args.next()) |arg| {
-        const name = if (takes_commands and !args_mod.isOption(arg)) arg else args.option(arg, "--command");
-        takes_commands = name != null;
-        if (name) |command| {
-            try command_ids.append(app.arena, (try commands.get(&app.db, app.arena, command)).id);
+        const follows = !args_mod.isOption(arg);
+        const command = if (takes == .commands and follows) arg else args.option(arg, "--command");
+        const event = if (takes == .events and follows) arg else if (command == null) args.option(arg, "--on") else null;
+        takes = if (command != null) .commands else if (event != null) .events else .none;
+        if (command) |name| {
+            try command_ids.append(app.arena, (try commands.get(&app.db, app.arena, name)).id);
             fields.command_ids = command_ids.items;
+        } else if (event) |name| {
+            try events.append(app.arena, std.meta.stringToEnum(triggers.Event, name) orelse
+                app.fail("there is no event {s}: proposal, approved, merged or closed", .{name}));
+            fields.events = events.items;
         } else if (args.option(arg, "--name")) |value| {
             fields.name = value;
-        } else if (args.option(arg, "--on")) |value| {
-            fields.event = std.meta.stringToEnum(triggers.Event, value) orelse
-                app.fail("there is no event {s}: pushed, proposal, approved, merged or closed", .{value});
         } else if (args.option(arg, "--branch")) |value| {
             try branches.append(app.arena, value);
             fields.branches = branches.items;
@@ -133,7 +136,7 @@ fn readOptions(app: *App, args: *Args) !triggers.Fields {
     return fields;
 }
 
-/// "check  on proposal: test, lint (required)" per trigger.
+/// "check  on proposal, approved: test, lint (required)" per trigger.
 fn list(app: *App) !void {
     const all = try triggers.list(&app.db, app.arena);
     if (all.len == 0) return app.print("No triggers. Add one with `lh trigger add <name> --on <event> --command <name>`\n", .{});
@@ -142,14 +145,14 @@ fn list(app: *App) !void {
     for (all) |trigger| {
         try app.print("{s}", .{trigger.name});
         for (0..width - trigger.name.len + 2) |_| try app.print(" ", .{});
-        try app.print("on {t}: {s}", .{ trigger.event, try commandNames(app, trigger) });
+        try app.print("on {s}: {s}", .{ try eventNames(app, trigger), try commandNames(app, trigger) });
         if (trigger.is_required) try app.print(" (required)", .{});
         try app.print("\n", .{});
     }
 }
 
 fn show(app: *App, trigger: triggers.Trigger) !void {
-    try app.print("{s}\n  on:        {t}\n", .{ trigger.name, trigger.event });
+    try app.print("{s}\n  on:        {s}\n", .{ trigger.name, try eventNames(app, trigger) });
     try showPatterns(app, "branch:    ", try triggers.listPatterns(&app.db, app.arena, trigger.id, .branch));
     try showPatterns(app, "path:      ", try triggers.listPatterns(&app.db, app.arena, trigger.id, .path));
     try app.print("  commands:  {s}\n", .{try commandNames(app, trigger)});
@@ -159,6 +162,13 @@ fn show(app: *App, trigger: triggers.Trigger) !void {
 fn showPatterns(app: *App, label: []const u8, patterns: []const []const u8) !void {
     if (patterns.len == 0) return app.print("  {s}all\n", .{label});
     for (patterns) |pattern| try app.print("  {s}{s}\n", .{ label, pattern });
+}
+
+fn eventNames(app: *App, trigger: triggers.Trigger) ![]const u8 {
+    const events = try triggers.listEvents(&app.db, app.arena, trigger.id);
+    const names = try app.arena.alloc([]const u8, events.len);
+    for (events, names) |event, *name| name.* = @tagName(event);
+    return std.mem.join(app.arena, ", ", names);
 }
 
 fn commandNames(app: *App, trigger: triggers.Trigger) ![]const u8 {

@@ -431,6 +431,17 @@ main > .so-alert {
 .form-actions .is-end {
   margin-left: auto;
 }
+.checkbox-group {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.checkbox-group legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
 .fields {
   display: grid;
   gap: 18px;

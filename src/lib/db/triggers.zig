@@ -1,5 +1,5 @@
-//! Triggers: the commands that run in order when an event matches the patterns of
-//! a branch and of the changed files.
+//! Triggers: the commands that run in order when an event of a proposal matches
+//! the patterns of a branch and of the changed files.
 
 const std = @import("std");
 const commands = @import("commands.zig");
@@ -13,9 +13,8 @@ const Command = commands.Command;
 
 pub const max_count = 16;
 
+/// In the order of the table of events in the design.
 pub const Event = enum {
-    /// The head of a branch moved.
-    pushed,
     /// A proposal was made, or its branch has new commits.
     proposal,
     /// The newest commit of a proposal was approved.
@@ -28,7 +27,6 @@ pub const Event = enum {
 pub const Trigger = struct {
     id: u32,
     name: []const u8,
-    event: Event,
     is_required: bool,
     created_at: []const u8,
     updated_at: []const u8,
@@ -39,47 +37,59 @@ pub const PatternKind = enum { branch, path };
 /// What a new trigger has, or what an edit changes: null keeps it.
 pub const Fields = struct {
     name: ?[]const u8 = null,
-    event: ?Event = null,
+    events: ?[]const Event = null,
     branches: ?[]const []const u8 = null,
     paths: ?[]const []const u8 = null,
     command_ids: ?[]const u32 = null,
     is_required: ?bool = null,
 };
 
-const columns = "id, name, event, is_required, created_at, updated_at";
+const columns = "id, name, is_required, created_at, updated_at";
 
 pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
     const Count = struct { count: u32 };
     const count = (try db.first(arena, Count, "SELECT count(*) FROM triggers", .{})) orelse Count{ .count = 0 };
     if (count.count >= max_count) return db.refuse(error.InvalidRequest, "a project can have {d} triggers at most", .{max_count});
     const name = fields.name orelse return db.refuse(error.InvalidRequest, "a trigger needs a name", .{});
-    const event = fields.event orelse return db.refuse(error.InvalidRequest, "a trigger needs an event", .{});
+    const events = fields.events orelse return db.refuse(error.InvalidRequest, "a trigger needs an event", .{});
     if (fields.command_ids == null) return db.refuse(error.InvalidRequest, "a trigger needs a command", .{});
     try checkFields(db, arena, fields, null);
     const is_required = fields.is_required orelse false;
-    try checkRequired(db, event, is_required);
+    try checkRequired(db, events, is_required);
     try db.run(
-        "INSERT INTO triggers (name, event, is_required, created_at, updated_at) VALUES (?, ?, ?, ?4, ?4)",
-        .{ name, event, is_required, by.at },
+        "INSERT INTO triggers (name, is_required, created_at, updated_at) VALUES (?, ?, ?3, ?3)",
+        .{ name, is_required, by.at },
     );
     const id = try db.lastId();
     try setLists(db, id, fields);
     return id;
 }
 
-/// Changes what `fields` has. A trigger whose event is no more `proposal` is not
-/// required.
+/// Changes what `fields` has. A trigger whose events no more have `proposal` is
+/// not required.
 pub fn edit(db: *Db, arena: Allocator, id: u32, fields: Fields, by: By) !void {
     const old = try getById(db, arena, id);
     try checkFields(db, arena, fields, id);
-    const event = fields.event orelse old.event;
-    const is_required = fields.is_required orelse (old.is_required and event == .proposal);
-    try checkRequired(db, event, is_required);
+    const events = fields.events orelse try listEvents(db, arena, id);
+    const has_proposal = std.mem.findScalar(Event, events, .proposal) != null;
+    const is_required = fields.is_required orelse (old.is_required and has_proposal);
+    try checkRequired(db, events, is_required);
     try db.run(
-        "UPDATE triggers SET name = ?, event = ?, is_required = ?, updated_at = ? WHERE id = ?",
-        .{ fields.name orelse old.name, event, is_required, by.at, id },
+        "UPDATE triggers SET name = ?, is_required = ?, updated_at = ? WHERE id = ?",
+        .{ fields.name orelse old.name, is_required, by.at, id },
     );
     try setLists(db, id, fields);
+}
+
+/// Its events, in the order of `Event`.
+pub fn listEvents(db: *Db, arena: Allocator, id: u32) ![]const Event {
+    const Row = struct { event: Event };
+    const rows = try db.all(arena, Row, "SELECT event FROM trigger_events WHERE trigger_id = ?", .{id});
+    var events: std.ArrayList(Event) = .empty;
+    for (std.enums.values(Event)) |event| {
+        for (rows) |row| if (row.event == event) try events.append(arena, event);
+    }
+    return events.items;
 }
 
 /// Its running jobs go on; those that wait for one are cancelled.
@@ -109,7 +119,8 @@ pub fn list(db: *Db, arena: Allocator) ![]Trigger {
 }
 
 pub fn listOf(db: *Db, arena: Allocator, event: Event) ![]Trigger {
-    return db.all(arena, Trigger, "SELECT " ++ columns ++ " FROM triggers WHERE event = ? ORDER BY id", .{event});
+    return db.all(arena, Trigger, "SELECT " ++ columns ++ " FROM triggers t WHERE EXISTS " ++
+        "(SELECT 1 FROM trigger_events e WHERE e.trigger_id = t.id AND e.event = ?) ORDER BY id", .{event});
 }
 
 pub fn listPatterns(db: *Db, arena: Allocator, id: u32, kind: PatternKind) ![]const []const u8 {
@@ -136,6 +147,10 @@ pub fn listNamesWith(db: *Db, arena: Allocator, command_id: u32) ![]const []cons
 }
 
 fn setLists(db: *Db, id: u32, fields: Fields) !void {
+    if (fields.events) |events| {
+        try db.run("DELETE FROM trigger_events WHERE trigger_id = ?", .{id});
+        for (events) |event| try db.run("INSERT OR IGNORE INTO trigger_events (trigger_id, event) VALUES (?, ?)", .{ id, event });
+    }
     if (fields.branches) |patterns| try setPatterns(db, id, .branch, patterns);
     if (fields.paths) |patterns| try setPatterns(db, id, .path, patterns);
     if (fields.command_ids) |ids| {
@@ -160,6 +175,7 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
             return db.refuse(error.InvalidRequest, "there is a trigger {s} already", .{other.name});
         };
     }
+    if (fields.events) |events| if (events.len == 0) return db.refuse(error.InvalidRequest, "a trigger needs an event", .{});
     if (fields.branches) |patterns| if (glob.problemOfList(patterns)) |problem| {
         return db.refuse(error.InvalidRequest, "branches: {s}", .{problem});
     };
@@ -177,16 +193,18 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
     }
 }
 
-fn checkRequired(db: *Db, event: Event, is_required: bool) !void {
-    if (is_required and event != .proposal) return db.refuse(error.InvalidRequest, "only a trigger on proposal can be required", .{});
+fn checkRequired(db: *Db, events: []const Event, is_required: bool) !void {
+    if (is_required and std.mem.findScalar(Event, events, .proposal) == null) {
+        return db.refuse(error.InvalidRequest, "only a trigger on proposal can be required", .{});
+    }
 }
 
-/// Where the newest job of each required trigger stands, among those that match.
-/// Refuses to merge unless all succeeded at `head`.
+/// Where the newest job on `proposal` of each required trigger stands, among
+/// those that match. Refuses to merge unless all succeeded at `head`.
 pub fn checkPassed(db: *Db, arena: Allocator, proposal_id: u32, head: []const u8, required: []const Trigger) !void {
     const Job = struct { state: []const u8, commit_hash: ?[]const u8 };
     for (required) |trigger| {
-        const found = try db.first(arena, Job, "SELECT state, commit_hash FROM jobs WHERE proposal_id = ? AND trigger_id = ? ORDER BY id DESC LIMIT 1", .{ proposal_id, trigger.id });
+        const found = try db.first(arena, Job, "SELECT state, commit_hash FROM jobs WHERE proposal_id = ? AND trigger_id = ? AND event = 'proposal' ORDER BY id DESC LIMIT 1", .{ proposal_id, trigger.id });
         const why: []const u8 = if (found) |job| blk: {
             if (!std.mem.eql(u8, job.commit_hash orelse "", head)) break :blk "not run at the newest commit";
             if (std.mem.eql(u8, job.state, "succeeded")) continue;

@@ -367,10 +367,10 @@ test "Proposal Check and After Merge become triggers with their jobs and runs" {
     const all = try triggers.list(&db, a);
     try testing.expectEqual(2, all.len);
     try testing.expectEqualStrings("proposal-check", all[0].name);
-    try testing.expectEqual(.proposal, all[0].event);
+    try testing.expectEqualSlices(triggers.Event, &.{.proposal}, try triggers.listEvents(&db, a, all[0].id));
     try testing.expect(all[0].is_required);
     try testing.expectEqualStrings("after-merge", all[1].name);
-    try testing.expectEqual(.merged, all[1].event);
+    try testing.expectEqualSlices(triggers.Event, &.{.merged}, try triggers.listEvents(&db, a, all[1].id));
     const checked = try triggers.listCommands(&db, a, all[0].id);
     try testing.expectEqual(2, checked.len);
     try testing.expectEqualStrings("lint", checked[0].name);

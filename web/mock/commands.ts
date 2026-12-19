@@ -49,7 +49,7 @@ interface JobRecord {
   event: TriggerEvent | null;
   proposal: number | null;
   branch: string;
-  /** What the branch patterns matched: the branch on `pushed`, else the base branch. */
+  /** What the branch patterns matched: the base branch of the proposal. */
   target: string;
   commit: string | null;
   createdAt: string;
@@ -68,7 +68,7 @@ interface Where {
 /** An event, with what the patterns of the triggers match. */
 export interface Occasion {
   event: TriggerEvent;
-  proposal: number | null;
+  proposal: number;
   branch: string;
   target: string;
   commit: string;
@@ -192,8 +192,12 @@ export class Commands {
   /** `baseBranch` is what the jobs on the base branch are of. */
   viewTriggers(baseBranch: string): Triggers {
     const baseJobs = this.triggers
-      .filter((t) => t.event === "pushed" || t.event === "merged")
-      .map((t) => this.jobs.findLast((job) => job.triggerId === t.id && job.target === baseBranch))
+      .filter((t) => t.events.includes("merged"))
+      .map((t) =>
+        this.jobs.findLast(
+          (job) => job.triggerId === t.id && job.event === "merged" && job.target === baseBranch,
+        ),
+      )
       .filter((job) => job !== undefined)
       .map((job) => this.viewJob(job));
     return { triggers: this.triggers.map(this.viewTrigger), baseJobs, maxCount: MAX_TRIGGERS };
@@ -201,6 +205,7 @@ export class Commands {
 
   private viewTrigger = ({ commandIds, ...rest }: TriggerRecord): Trigger => ({
     ...rest,
+    events: [...rest.events],
     branches: [...rest.branches],
     paths: [...rest.paths],
     commands: commandIds.map((id) => this.commands.find((c) => c.id === id)?.name ?? ""),
@@ -211,12 +216,12 @@ export class Commands {
       throw invalid(`a project can have ${MAX_TRIGGERS} triggers at most`);
     }
     if (fields.name === undefined) throw invalid("a trigger needs a name");
-    if (fields.event === undefined) throw invalid("a trigger needs an event");
+    if (fields.events === undefined) throw invalid("a trigger needs an event");
     if (fields.commands === undefined) throw invalid("a trigger needs a command");
     const trigger: TriggerRecord = {
       id: this.nextId++,
       name: "",
-      event: fields.event,
+      events: [],
       branches: [],
       paths: [],
       commandIds: [],
@@ -243,7 +248,7 @@ export class Commands {
   }
 
   private applyTrigger(trigger: TriggerRecord, fields: TriggerFields): void {
-    const { name, event, branches, paths, commands, isRequired } = fields;
+    const { name, events, branches, paths, commands, isRequired } = fields;
     if (name !== undefined) {
       if (!NAME.test(name) || name.length > 64) throw invalid(`${name} cannot be a name`);
       const other = this.triggers.find(
@@ -251,9 +256,9 @@ export class Commands {
       );
       if (other) throw invalid(`there is a trigger ${other.name} already`);
     }
-    if (event !== undefined && !TRIGGER_EVENTS.includes(event)) {
-      throw invalid(`there is no event ${String(event)}`);
-    }
+    const unknown = events?.find((event) => !TRIGGER_EVENTS.includes(event));
+    if (unknown !== undefined) throw invalid(`there is no event ${String(unknown)}`);
+    if (events !== undefined && events.length === 0) throw invalid("a trigger needs an event");
     for (const [label, patterns] of [
       ["branches", branches],
       ["paths", paths],
@@ -265,14 +270,13 @@ export class Commands {
     if (ids !== undefined && ids.length === 0) throw invalid("a trigger needs a command");
     const twice = commands?.find((command, i) => commands.indexOf(command) !== i);
     if (twice !== undefined) throw invalid(`${twice} is in the commands twice`);
-    const nextEvent = event ?? trigger.event;
-    const required = isRequired ?? (trigger.isRequired && nextEvent === "proposal");
-    if (required && nextEvent !== "proposal") {
-      throw invalid("only a trigger on proposal can be required");
-    }
+    const nextEvents = events ? TRIGGER_EVENTS.filter((e) => events.includes(e)) : trigger.events;
+    const hasProposal = nextEvents.includes("proposal");
+    const required = isRequired ?? (trigger.isRequired && hasProposal);
+    if (required && !hasProposal) throw invalid("only a trigger on proposal can be required");
     Object.assign(trigger, {
       name: name ?? trigger.name,
-      event: nextEvent,
+      events: nextEvents,
       branches: branches ?? trigger.branches,
       paths: paths ?? trigger.paths,
       commandIds: ids ?? trigger.commandIds,
@@ -280,34 +284,35 @@ export class Commands {
     });
   }
 
-  /** The triggers on the event of `occasion` whose patterns match it. */
+  /** The triggers with the event of `occasion` whose patterns match it. */
   private matching(occasion: Occasion, candidates: readonly TriggerRecord[]): TriggerRecord[] {
     return candidates.filter(
       (t) =>
-        t.event === occasion.event &&
+        t.events.includes(occasion.event) &&
         matches(t.branches, occasion.target) &&
         matchesAny(t.paths, occasion.changed),
     );
   }
 
   /**
-   * Starts a job for each trigger that matches. `pushed` and `proposal` cancel the job of
-   * the same branch or proposal; `merged` waits for the one that runs. With `skipsDone`, a
-   * trigger that ran on the commit already is skipped. Returns the names of the triggers.
+   * Starts a job for each trigger that matches. `proposal` cancels the job of the same
+   * proposal; `merged` waits for the one that runs. With `skipsDone`, a trigger that ran on
+   * `proposal` on the commit already is skipped. Returns the names of the triggers.
    */
   startTriggers(occasion: Occasion, skipsDone: boolean, at = this.stamp()): string[] {
     const names: string[] = [];
     for (const trigger of this.matching(occasion, this.triggers)) {
-      const mine = this.jobs.filter((job) => job.triggerId === trigger.id);
+      const mine = this.jobs.filter(
+        (job) => job.triggerId === trigger.id && job.event === occasion.event,
+      );
       const latest = mine.findLast((job) => job.proposal === occasion.proposal);
-      if (skipsDone && occasion.proposal !== null && latest?.commit === occasion.commit) continue;
+      if (skipsDone && occasion.event === "proposal" && latest?.commit === occasion.commit) {
+        continue;
+      }
       const active = mine.filter((job) => !isFinished(this.viewJob(job).state));
       let waits = false;
       for (const job of active) {
         switch (occasion.event) {
-          case "pushed":
-            if (job.branch === occasion.branch) this.cancelJob(job, at);
-            break;
           case "proposal":
             if (job.proposal === occasion.proposal) this.cancelJob(job, at);
             break;
@@ -326,7 +331,7 @@ export class Commands {
         },
         trigger.commandIds.map((id) => this.commands.find((c) => c.id === id)).filter(isDefined),
         at,
-        { trigger, target: occasion.target },
+        { trigger, event: occasion.event, target: occasion.target },
       );
       if (!waits) this.next(job, at);
       names.push(trigger.name);
@@ -339,7 +344,8 @@ export class Commands {
     const required = this.triggers.filter((t) => t.isRequired);
     for (const trigger of this.matching(occasion, required)) {
       const job = this.jobs.findLast(
-        (j) => j.triggerId === trigger.id && j.proposal === occasion.proposal,
+        (j) =>
+          j.triggerId === trigger.id && j.event === "proposal" && j.proposal === occasion.proposal,
       );
       const state = job ? this.viewJob(job).state : null;
       if (job?.commit === occasion.commit && state === "succeeded") continue;
@@ -357,12 +363,13 @@ export class Commands {
     }
   }
 
-  /** The newest job of each trigger for a proposal, also of triggers deleted since. */
+  /** The newest job of each trigger and event for a proposal, also of triggers deleted since. */
   jobsOf(proposal: number): Job[] {
     const newest = new Map<string, JobRecord>();
     for (const job of this.jobs) {
       if (job.proposal !== proposal || job.origin !== "trigger") continue;
-      newest.set(job.triggerId === null ? `name:${job.triggerName}` : String(job.triggerId), job);
+      const trigger = job.triggerId === null ? `name:${job.triggerName}` : String(job.triggerId);
+      newest.set(`${trigger} ${job.event}`, job);
     }
     return [...newest.values()].toSorted((a, b) => a.id - b.id).map((job) => this.viewJob(job));
   }
@@ -386,14 +393,14 @@ export class Commands {
     where: Where,
     queue: CommandRecord[],
     at: string,
-    of: { trigger: TriggerRecord; target: string } | null,
+    of: { trigger: TriggerRecord; event: TriggerEvent; target: string } | null,
   ): JobRecord {
     const job: JobRecord = {
       id: this.nextId++,
       ...where,
       triggerId: of?.trigger.id ?? null,
       triggerName: of?.trigger.name ?? null,
-      event: of?.trigger.event ?? null,
+      event: of?.event ?? null,
       target: of?.target ?? where.branch,
       createdAt: at,
       isCancelled: false,
@@ -521,7 +528,7 @@ export class Commands {
       id: job.id,
       trigger: job.triggerName ?? "",
       event: job.event ?? "proposal",
-      isRequired: trigger?.isRequired ?? false,
+      isRequired: job.event === "proposal" && (trigger?.isRequired ?? false),
       state,
       proposal: job.proposal,
       branch: job.branch,

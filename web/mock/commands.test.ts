@@ -65,20 +65,24 @@ test("triggers are added, changed and deleted, and wrong ones are refused", asyn
   expect(listed.maxCount).toBe(16);
   const body: Omit<Trigger, "id"> = {
     name: "api",
-    event: "proposal",
+    events: ["proposal", "approved"],
     branches: ["main"],
     paths: ["src/**", "!src/**/*.test.ts"],
     commands: ["test"],
     isRequired: true,
   };
-  const created = (await api.send("POST", "triggers", body)).body as Triggers;
+  const created = (
+    await api.send("POST", "triggers", { ...body, events: ["approved", "proposal"] })
+  ).body as Triggers;
   expect(created.triggers.at(-1)).toEqual({ id: expect.any(Number), ...body });
   for (const wrong of [
     { ...body, name: "API" },
     { ...body, name: "x", paths: ["!src/**"] },
     { ...body, name: "x", branches: [""] },
-    { ...body, name: "x", event: "someday" },
-    { ...body, name: "x", event: "pushed" },
+    { ...body, name: "x", events: ["someday"] },
+    { ...body, name: "x", events: ["pushed"] },
+    { ...body, name: "x", events: [] },
+    { ...body, name: "x", events: ["merged"] },
     { ...body, name: "x", commands: [] },
   ]) {
     expect((await api.send("POST", "triggers", wrong)).status).toBe(400);
@@ -86,8 +90,9 @@ test("triggers are added, changed and deleted, and wrong ones are refused", asyn
   expect(
     (await api.send("POST", "triggers", { ...body, name: "x", commands: ["no"] })).status,
   ).toBe(404);
-  const changed = (await api.send("PATCH", "triggers/API", { event: "merged" })).body as Triggers;
-  expect(changed.triggers.at(-1)).toMatchObject({ event: "merged", isRequired: false });
+  const changed = (await api.send("PATCH", "triggers/API", { events: ["merged"] }))
+    .body as Triggers;
+  expect(changed.triggers.at(-1)).toMatchObject({ events: ["merged"], isRequired: false });
   const deleted = (await api.send("DELETE", "triggers/api")).body as Triggers;
   expect(deleted.triggers.map((trigger) => trigger.name)).not.toContain("api");
 });
@@ -126,13 +131,31 @@ test("a required trigger that matches stops a merge until the newest commit pass
 
 test("a run of a trigger has its name, and a closed proposal runs the triggers on closed", async () => {
   const api = createApi();
-  await api.send("POST", "triggers", { name: "bye", event: "closed", commands: ["test"] });
+  await api.send("POST", "triggers", { name: "bye", events: ["closed"], commands: ["test"] });
   const closed = (await api.send("PUT", "items/118/state", { state: "closed" })).body as Proposal;
   const bye = closed.jobs.find((job) => job.trigger === "bye");
   expect(bye?.event).toBe("closed");
   const run = (await api.send("GET", `runs/${bye?.runs[0]?.id}`)).body as RunWithLog;
   expect([run.origin, run.trigger, run.proposal]).toEqual(["trigger", "bye", 118]);
   expect((await api.send("POST", "proposals/118/check")).status).toBe(409);
+});
+
+test("a trigger with two events keeps the newest job of each", async () => {
+  const api = createApi();
+  const events = ["proposal", "approved"];
+  await api.send("POST", "triggers", { name: "both", events, commands: ["test"] });
+  const checked = (await api.send("POST", "proposals/118/check")).body as Proposal;
+  api.wait();
+  await api.send("POST", "proposals/118/verdicts", {
+    verdict: "approved",
+    commit: checked.headCommit,
+  });
+  const approved = (await api.send("GET", "items/118")).body as Proposal;
+  const jobs = approved.jobs.filter((job) => job.trigger === "both");
+  expect(jobs.map((job) => [job.event, job.state])).toEqual([
+    ["proposal", "succeeded"],
+    ["approved", "running"],
+  ]);
 });
 
 test("a branch is deleted only when it is merged and not the base", async () => {

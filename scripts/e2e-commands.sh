@@ -121,7 +121,9 @@ ng "$lh" trigger add check --command greet
 has "a trigger needs an event"
 ng "$lh" trigger add 'a b' --on proposal --command greet
 has "a name has only letters"
-ng "$lh" trigger add check --on pushed --command greet --required
+ng "$lh" trigger add check --on pushed --command greet
+has "there is no event pushed"
+ng "$lh" trigger add check --on merged closed --command greet --required
 has "only a trigger on proposal can be required"
 ng "$lh" trigger add check --on proposal --command greet --path '!docs/**' --path '!*.md'
 has "paths: a list with only ! patterns matches nothing"
@@ -157,7 +159,7 @@ ok "$lh" pr create --title Checked
 has "Started check;"
 lacks "docs"
 lacks "elsewhere"
-wait_for "Trigger check (required): failed" "$lh" show 1
+wait_for "Trigger check on proposal (required): failed" "$lh" show 1
 has "fail failed: \`lh run show"
 ok "$lh" pr approve 1
 ng "$lh" pr merge 1
@@ -168,7 +170,7 @@ ng "$lh" pr merge 1
 has "the trigger check is required and is failed"
 ok "$lh" pr check 1
 has "Started check on #1"
-wait_for "Trigger check (required): succeeded" "$lh" show 1
+wait_for "Trigger check on proposal (required): succeeded" "$lh" show 1
 ok "$lh" show 1 --json
 has '"jobs":[{"id":'
 has '"trigger":"check","event":"proposal","isRequired":true,'
@@ -182,7 +184,7 @@ ng "$lh" pr merge 1
 has "the trigger check is required and is not run at the newest commit"
 ok "$lh" pr check 1
 has "Started check, docs on #1"
-wait_for "Trigger docs: succeeded" "$lh" show 1
+wait_for "Trigger docs on proposal: succeeded" "$lh" show 1
 lacks "Trigger elsewhere"
 ok "$lh" run show "$(newest_run envs)"
 has "trigger docs of #1 at ${head:0:10}"
@@ -192,7 +194,7 @@ has_line "LH_BRANCH=feature/check"
 has_line "LH_BASE_BRANCH=main"
 has_line "LH_COMMIT=$head"
 has_line "LH_PROPOSAL=1"
-wait_for "Trigger check (required): succeeded" "$lh" show 1
+wait_for "Trigger check on proposal (required): succeeded" "$lh" show 1
 lacks "not the newest commit"
 
 # A required trigger that does not match does not count.
@@ -210,11 +212,12 @@ has "only a trigger on proposal can be required"
 # approved and merged; a merge waits for nothing that does not match.
 ok "$lh" command add slow 'echo start; sleep 5; echo never'
 ok "$lh" trigger add after --on merged --command slow --branch main
-ok "$lh" trigger add nod --on approved --command envs
+ok "$lh" trigger add nod --on approved --on closed --command envs
+has "on:        approved, closed"
 ok "$lh" trigger add after-elsewhere --on merged --command envs --branch 'release/**'
 ok "$lh" pr approve 1
 has "Started nod; \`lh show 1\` shows how they end"
-wait_for "Trigger nod: succeeded" "$lh" show 1
+wait_for "Trigger nod on approved: succeeded" "$lh" show 1
 ok "$lh" run show "$(newest_run envs)"
 has_line "LH_EVENT=approved"
 ok "$lh" pr merge 1
@@ -228,7 +231,7 @@ ok "$lh" trigger edit after --command greet
 ng "$lh" command remove slow
 has "slow is running"
 ok "$lh" run cancel "$run"
-wait_for "Trigger after: cancelled" "$lh" show 1
+wait_for "Trigger after on merged: cancelled" "$lh" show 1
 lacks "after-elsewhere"
 ok "$lh" command remove slow
 absent .localhub/logs/slow
@@ -238,10 +241,11 @@ settle
 ok "$lh" trigger add bye --on closed --command envs
 git switch -qc feature/dropped && echo e >e.txt && git add e.txt && git commit -qm "Add e"
 ok "$lh" pr create --title Dropped
-lacks "Started bye"
+lacks "bye"
 ok "$lh" close 2
-has "Started bye"
-wait_for "Trigger bye: succeeded" "$lh" show 2
+has "Started nod, bye"
+wait_for "Trigger bye on closed: succeeded" "$lh" show 2
+wait_for "Trigger nod on closed: succeeded" "$lh" show 2
 ok "$lh" run show "$(newest_run envs)"
 has_line "LH_EVENT=closed"
 has_line "LH_PROPOSAL=2"
@@ -252,7 +256,7 @@ has "Removed bye"
 ng "$lh" trigger show bye
 has "there is no trigger bye"
 ok "$lh" show 2
-has "Trigger bye: succeeded"
+has "Trigger bye on closed: succeeded"
 git switch -q main
 settle
 
@@ -298,58 +302,51 @@ http 200 GET $api/commands
 has '"triggers":["check","after"]'
 http 200 GET $api/triggers
 has '"maxCount":16'
-has '{"id":1,"name":"check","event":"proposal","branches":[],"paths":["src/**"],"commands":["greet"],"isRequired":true}'
+has '{"id":1,"name":"check","events":["proposal"],"branches":[],"paths":["src/**"],"commands":["greet"],"isRequired":true}'
 has '"baseJobs":[{"id":'
 has '"trigger":"after","event":"merged","isRequired":false,"state":"cancelled","proposal":1,"branch":"feature/check"'
-http 200 POST $api/triggers '{"name":"api","event":"proposal","commands":["greet"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"isRequired":true}'
-has '"name":"api","event":"proposal","branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"commands":["greet"],"isRequired":true}'
-http 400 POST $api/triggers '{"name":"bad","event":"proposal","commands":["greet"],"paths":["!src/**"]}'
+http 200 POST $api/triggers '{"name":"api","events":["approved","proposal"],"commands":["greet"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"isRequired":true}'
+has '"name":"api","events":["proposal","approved"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"commands":["greet"],"isRequired":true}'
+http 400 POST $api/triggers '{"name":"bad","events":["proposal"],"commands":["greet"],"paths":["!src/**"]}'
 has "only ! patterns"
-http 400 POST $api/triggers '{"name":"bad","event":"proposal","commands":["greet"],"branches":[""]}'
-http 400 POST $api/triggers '{"name":"bad","event":"someday","commands":["greet"]}'
-http 400 POST $api/triggers '{"name":"bad","event":"pushed","commands":["greet"],"isRequired":true}'
-http 400 POST $api/triggers '{"name":"bad","event":"pushed","commands":[]}'
-http 400 POST $api/triggers '{"name":"API","event":"pushed","commands":["greet"]}'
+http 400 POST $api/triggers '{"name":"bad","events":["proposal"],"commands":["greet"],"branches":[""]}'
+http 400 POST $api/triggers '{"name":"bad","events":["someday"],"commands":["greet"]}'
+http 400 POST $api/triggers '{"name":"bad","events":["pushed"],"commands":["greet"]}'
+http 400 POST $api/triggers '{"name":"bad","events":[],"commands":["greet"]}'
+has "a trigger needs an event"
+http 400 POST $api/triggers '{"name":"bad","events":["merged"],"commands":["greet"],"isRequired":true}'
+http 400 POST $api/triggers '{"name":"bad","events":["merged"],"commands":[]}'
+http 400 POST $api/triggers '{"name":"API","events":["merged"],"commands":["greet"]}'
 has "there is a trigger api already"
-http 404 POST $api/triggers '{"name":"bad","event":"pushed","commands":["none"]}'
-http 200 PATCH $api/triggers/API '{"event":"merged","paths":[]}'
-has '"name":"api","event":"merged","branches":["main"],"paths":[],"commands":["greet"],"isRequired":false}'
+http 404 POST $api/triggers '{"name":"bad","events":["merged"],"commands":["none"]}'
+http 200 PATCH $api/triggers/API '{"events":["merged"],"paths":[]}'
+has '"name":"api","events":["merged"],"branches":["main"],"paths":[],"commands":["greet"],"isRequired":false}'
 http 404 PATCH $api/triggers/none '{}'
 http 200 DELETE $api/triggers/api
 lacks '"name":"api"'
 http 409 POST $api/proposals/2/check
 has "invalid_state"
 http 200 GET "$api/runs/$(newest_run envs)"
-has '"origin":"trigger","trigger":"bye"'
+has '"origin":"trigger","trigger":"'
 http 409 DELETE $api/commands/greet
 has "command_in_use"
 http 200 DELETE $api/commands/web
 
-# pushed: lh serve sees a branch move, also one that moved while it was stopped.
-ok "$lh" trigger add push --on pushed --command envs --branch 'pushed-*' --path '*.txt'
-echo f >>a.txt && git commit -qam "Change a on main"
+# proposal: lh serve sees new commits of a proposal, also those made while it
+# was stopped.
 git switch -qc pushed-work && echo g >g.txt && git add g.txt && git commit -qm "Add g"
-wait_long "trigger push on pushed-work" "$lh" run list envs
-lacks "trigger push on main"
-ok "$lh" run show "$(newest_run envs)"
-has_line "LH_EVENT=pushed"
-has_line "LH_TRIGGER=push"
-has_line "LH_BRANCH=pushed-work"
-has_line "LH_BASE_BRANCH=main"
-has_line "LH_COMMIT=$(git rev-parse HEAD)"
-has_line "LH_PROPOSAL="
-# A change that the paths do not match starts nothing.
-mkdir -p docs && echo h >docs/h.md && git add docs && git commit -qm "Add h"
-stop_serve
-echo i >i.txt && git add i.txt && git commit -qm "Add i"
-start_serve
-wait_long "at $(git rev-parse HEAD | cut -c1-10)" "$lh" run list envs
-[ "$(grep -c "trigger push on pushed-work" "$out")" = 2 ] || fail "expected 2 runs of push"
-passed=$((passed + 1))
-# proposal: a new commit of a proposal starts its triggers.
 ok "$lh" pr create --title Pushed
-echo j >docs/j.md && git add docs && git commit -qm "Add j"
-wait_long "Trigger docs: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" show 3
+mkdir -p docs && echo j >docs/j.md && git add docs && git commit -qm "Add j"
+wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" show 3
+ok "$lh" run show "$(newest_run envs)"
+has_line "LH_EVENT=proposal"
+has_line "LH_BRANCH=pushed-work"
+has_line "LH_COMMIT=$(git rev-parse HEAD)"
+has_line "LH_PROPOSAL=3"
+stop_serve
+echo k >docs/k.md && git add docs && git commit -qm "Add k"
+start_serve
+wait_long "Trigger docs on proposal: succeeded at $(git rev-parse HEAD | cut -c1-7)" "$lh" show 3
 git switch -q main
 
 # ── branches ──────────────────────────────────────────────────────────

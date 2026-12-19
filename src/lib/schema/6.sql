@@ -1,15 +1,22 @@
--- Triggers: commands that run in order when an event of a branch or a proposal
--- matches the patterns of its branch and of the changed files.
+-- Triggers: commands that run in order when an event of a proposal matches the
+-- patterns of its branch and of the changed files.
 CREATE TABLE triggers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name <> ''),
-  event TEXT NOT NULL CHECK (event IN ('pushed', 'proposal', 'approved', 'merged', 'closed')),
-  -- A proposal is merged only when it succeeded at the newest commit.
+  -- A proposal is merged only when it succeeded at the newest commit; only a
+  -- trigger on proposal can be.
   is_required INTEGER NOT NULL DEFAULT 0 CHECK (is_required IN (0, 1)),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (event = 'proposal' OR is_required = 0)
+  updated_at TEXT NOT NULL
 ) STRICT;
+
+-- The events a trigger runs on: one or more.
+CREATE TABLE trigger_events (
+  trigger_id INTEGER NOT NULL REFERENCES triggers (id) ON DELETE CASCADE,
+  event TEXT NOT NULL CHECK (event IN ('proposal', 'approved', 'merged', 'closed')),
+  PRIMARY KEY (trigger_id, event)
+) STRICT;
+CREATE INDEX trigger_events_event ON trigger_events (event);
 
 -- One line each; read in order, the last that matches decides.
 CREATE TABLE trigger_patterns (
@@ -36,15 +43,17 @@ CREATE TABLE branch_heads (
 ) STRICT;
 
 -- Proposal Check and After Merge become triggers, unless they have no commands.
-INSERT INTO triggers (name, event, is_required, created_at, updated_at)
-SELECT 'proposal-check', 'proposal', (SELECT is_required FROM proposal_check_settings WHERE id = 1),
+INSERT INTO triggers (name, is_required, created_at, updated_at)
+SELECT 'proposal-check', (SELECT is_required FROM proposal_check_settings WHERE id = 1),
   strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE EXISTS (SELECT 1 FROM proposal_check_commands);
+INSERT INTO trigger_events (trigger_id, event) SELECT id, 'proposal' FROM triggers WHERE name = 'proposal-check';
 INSERT INTO trigger_commands (trigger_id, position, command_id)
 SELECT (SELECT id FROM triggers WHERE name = 'proposal-check'), position, command_id FROM proposal_check_commands;
-INSERT INTO triggers (name, event, created_at, updated_at)
-SELECT 'after-merge', 'merged', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+INSERT INTO triggers (name, created_at, updated_at)
+SELECT 'after-merge', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE EXISTS (SELECT 1 FROM after_merge_commands);
+INSERT INTO trigger_events (trigger_id, event) SELECT id, 'merged' FROM triggers WHERE name = 'after-merge';
 INSERT INTO trigger_commands (trigger_id, position, command_id)
 SELECT (SELECT id FROM triggers WHERE name = 'after-merge'), position, command_id FROM after_merge_commands;
 
@@ -57,9 +66,9 @@ CREATE TABLE jobs_new (
   command_id INTEGER REFERENCES commands (id) ON DELETE CASCADE,
   -- The trigger of a job of one; null once it is deleted.
   trigger_id INTEGER REFERENCES triggers (id) ON DELETE SET NULL,
-  -- The name of the trigger and its event when it started.
+  -- The name of the trigger when it started, and the event it ran on.
   trigger_name TEXT,
-  event TEXT CHECK (event IN ('pushed', 'proposal', 'approved', 'merged', 'closed')),
+  event TEXT CHECK (event IN ('proposal', 'approved', 'merged', 'closed')),
   proposal_id INTEGER REFERENCES items (id) ON DELETE CASCADE,
   branch TEXT,
   -- What a worktree of lh checks out; null when it runs in a worktree as it is.
@@ -77,7 +86,7 @@ CREATE TABLE jobs_new (
   finished_at TEXT,
   CHECK ((origin = 'trigger') = (event IS NOT NULL)),
   CHECK ((origin = 'trigger') = (trigger_name IS NOT NULL)),
-  CHECK ((event IS NOT NULL AND event <> 'pushed') = (proposal_id IS NOT NULL))
+  CHECK ((event IS NOT NULL) = (proposal_id IS NOT NULL))
 ) STRICT;
 INSERT INTO jobs_new (id, origin, command_id, trigger_id, trigger_name, event, proposal_id, branch, commit_hash, worktree,
   state, note, pid, author_kind, author, created_at, finished_at)

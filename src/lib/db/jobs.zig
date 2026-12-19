@@ -51,7 +51,7 @@ pub const Job = struct {
     command_id: ?u32,
     /// The trigger of a job of one; null once it is deleted.
     trigger_id: ?u32,
-    /// The name of the trigger and its event when it started.
+    /// The name of the trigger when it started, and the event it ran on.
     trigger_name: ?[]const u8,
     event: ?Event,
     proposal_id: ?u32,
@@ -85,6 +85,7 @@ pub const New = struct {
     origin: Origin,
     command_id: ?u32 = null,
     trigger: ?triggers.Trigger = null,
+    event: ?Event = null,
     /// What a job of a trigger runs, in order.
     command_ids: []const u32 = &.{},
     proposal_id: ?u32 = null,
@@ -103,7 +104,7 @@ pub fn create(db: *Db, new: New, by: By) !u32 {
         \\INSERT INTO jobs (origin, command_id, trigger_id, trigger_name, event, proposal_id, branch, commit_hash, worktree, state, author_kind, author, created_at)
         \\VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     , .{
-        new.origin,      new.command_id, if (trigger) |t| t.id else null, if (trigger) |t| t.name else null, if (trigger) |t| t.event else null,
+        new.origin,      new.command_id, if (trigger) |t| t.id else null, if (trigger) |t| t.name else null, new.event,
         new.proposal_id, new.branch,     new.commit,                      new.worktree,                      new.state,
         by.author.kind,  by.author.name, by.at,
     });
@@ -207,27 +208,28 @@ pub fn listBusyWorktrees(db: *Db, arena: Allocator) ![]const []const u8 {
     return worktrees;
 }
 
-/// The newest job of a trigger for a proposal.
-pub fn latestOf(db: *Db, arena: Allocator, trigger_id: u32, proposal_id: u32) !?Job {
-    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ? AND proposal_id = ? ORDER BY id DESC LIMIT 1", .{ trigger_id, proposal_id });
+/// The newest job of a trigger on an event for a proposal.
+pub fn latestOf(db: *Db, arena: Allocator, trigger_id: u32, event: Event, proposal_id: u32) !?Job {
+    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ? AND event = ? AND proposal_id = ? ORDER BY id DESC LIMIT 1", .{ trigger_id, event, proposal_id });
 }
 
-/// The newest job of each trigger for a proposal, also of triggers deleted since.
+/// The newest job of each trigger and event for a proposal, also of triggers
+/// deleted since.
 pub fn listLatestOf(db: *Db, arena: Allocator, proposal_id: u32) ![]Job {
     return db.all(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE id IN (SELECT max(id) FROM jobs WHERE proposal_id = ?1 AND origin = 'trigger' " ++
-        "GROUP BY coalesce(CAST(trigger_id AS TEXT), 'name:' || trigger_name)) ORDER BY id", .{proposal_id});
+        "GROUP BY coalesce(CAST(trigger_id AS TEXT), 'name:' || trigger_name), event) ORDER BY id", .{proposal_id});
 }
 
-/// The newest job of a trigger on `pushed` or `merged` on the base branch.
+/// The newest job of a trigger on `merged` into the base branch.
 pub fn latestOnBase(db: *Db, arena: Allocator, trigger_id: u32, base_branch: []const u8) !?Job {
-    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs j WHERE trigger_id = ?1 AND ((event = 'pushed' AND branch = ?2) OR " ++
-        "(event = 'merged' AND EXISTS (SELECT 1 FROM proposals p WHERE p.item_id = j.proposal_id AND p.base_branch = ?2))) ORDER BY id DESC LIMIT 1", .{ trigger_id, base_branch });
+    return db.first(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs j WHERE trigger_id = ?1 AND event = 'merged' " ++
+        "AND EXISTS (SELECT 1 FROM proposals p WHERE p.item_id = j.proposal_id AND p.base_branch = ?2) ORDER BY id DESC LIMIT 1", .{ trigger_id, base_branch });
 }
 
-/// Waiting and running jobs of a trigger, for a proposal or a branch if not null.
-pub fn listActiveOf(db: *Db, arena: Allocator, trigger_id: u32, proposal_id: ?u32, branch: ?[]const u8) ![]Job {
-    return db.all(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ?1 AND (?2 IS NULL OR proposal_id = ?2) " ++
-        "AND (?3 IS NULL OR branch = ?3) AND state IN ('waiting', 'running') ORDER BY id", .{ trigger_id, proposal_id, branch });
+/// Waiting and running jobs of a trigger on an event, for a proposal if not null.
+pub fn listActiveOf(db: *Db, arena: Allocator, trigger_id: u32, event: Event, proposal_id: ?u32) ![]Job {
+    return db.all(arena, Job, "SELECT " ++ job_columns ++ " FROM jobs WHERE trigger_id = ?1 AND event = ?2 AND (?3 IS NULL OR proposal_id = ?3) " ++
+        "AND state IN ('waiting', 'running') ORDER BY id", .{ trigger_id, event, proposal_id });
 }
 
 /// The oldest job of a trigger that waits, to run after the one that ends.

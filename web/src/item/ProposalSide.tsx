@@ -54,7 +54,7 @@ function TriggerSection(props: { proposal: Proposal }) {
         <For each={props.proposal.jobs}>
           {(job) => (
             <JobSummary
-              title={job.isRequired ? `${job.trigger} (required)` : job.trigger}
+              title={`${job.trigger} on ${job.event}${job.isRequired ? " (required)" : ""}`}
               job={job}
               head={isOnHead(job) ? props.proposal.headCommit : null}
             />

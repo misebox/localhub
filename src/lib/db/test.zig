@@ -2,10 +2,12 @@ const std = @import("std");
 const db_mod = @import("../db.zig");
 const attachments = @import("attachments.zig");
 const items = @import("items.zig");
+const commands = @import("commands.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
 const labels = @import("labels.zig");
 const proposals = @import("proposals.zig");
+const triggers = @import("triggers.zig");
 const visits = @import("visits.zig");
 
 const testing = std.testing;
@@ -440,4 +442,29 @@ test "an agent sees a request once, and then what others changed since" {
     const none = (try visits.changesFor(db, arena, id, agent)).?;
     try testing.expectEqual(null, none.old_text);
     try testing.expectEqual(0, none.new_comments.len + none.edited_comments.len + none.events.len);
+}
+
+test "a trigger has one or more events, in their order, and is required only with proposal" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const command = try commands.create(db, arena, .{ .name = "test", .line = "true" }, user);
+    const fields: triggers.Fields = .{ .name = "check", .command_ids = &.{command} };
+
+    var none = fields;
+    none.events = &.{};
+    try testing.expectError(error.InvalidRequest, triggers.create(db, arena, none, user));
+    var both = fields;
+    both.events = &.{ .approved, .proposal, .approved };
+    both.is_required = true;
+    const id = try triggers.create(db, arena, both, user);
+    try testing.expectEqualSlices(triggers.Event, &.{ .proposal, .approved }, try triggers.listEvents(db, arena, id));
+    try testing.expectEqual(1, (try triggers.listOf(db, arena, .approved)).len);
+    try testing.expectEqual(0, (try triggers.listOf(db, arena, .merged)).len);
+
+    try triggers.edit(db, arena, id, .{ .events = &.{.merged} }, user);
+    try testing.expectEqualSlices(triggers.Event, &.{.merged}, try triggers.listEvents(db, arena, id));
+    try testing.expect(!(try triggers.getById(db, arena, id)).is_required);
+    try testing.expectError(error.InvalidRequest, triggers.edit(db, arena, id, .{ .is_required = true }, user));
 }

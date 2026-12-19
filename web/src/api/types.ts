@@ -449,7 +449,7 @@ export interface Branch {
   deleteBlocker: string | null;
 }
 
-export const TRIGGER_EVENTS = ["pushed", "proposal", "approved", "merged", "closed"] as const;
+export const TRIGGER_EVENTS = ["proposal", "approved", "merged", "closed"] as const;
 export type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 export type RunOrigin = "cli" | "shortcut" | "branch" | "trigger";
 export type RunState = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
@@ -514,8 +514,9 @@ export interface Job {
   id: number;
   /** The name of the trigger when it ran. */
   trigger: string;
+  /** The event it ran on. */
   event: TriggerEvent;
-  /** Whether the trigger is required now; false once it is deleted. */
+  /** Whether it is on `proposal` and the trigger is required now; false once it is deleted. */
   isRequired: boolean;
   state: JobState;
   proposal: number | null;
@@ -528,17 +529,18 @@ export interface Job {
   finishedAt: string | null;
 }
 
-/** Commands that run in order when an event matches its branch and path patterns. */
+/** Commands that run in order when one of its events matches its branch and path patterns. */
 export interface Trigger {
   id: number;
   name: string;
-  event: TriggerEvent;
-  /** Patterns of the branch; empty for all. */
+  /** One or more, in the order of `TRIGGER_EVENTS`. */
+  events: TriggerEvent[];
+  /** Patterns of the base branch; empty for all. */
   branches: string[];
   /** Patterns of the changed files; empty for all. */
   paths: string[];
   commands: string[];
-  /** Only on `proposal`: a proposal is merged only when it passed. */
+  /** Only with `proposal`: a proposal is merged only when it passed. */
   isRequired: boolean;
 }
 
@@ -548,7 +550,7 @@ export type TriggerFields = Partial<Omit<Trigger, "id">>;
 export interface Triggers {
   /** In the order they were made. */
   triggers: Trigger[];
-  /** The newest job on the base branch of each trigger on `pushed` or `merged`. */
+  /** The newest job on `merged` into the base branch of each trigger with `merged`. */
   baseJobs: Job[];
   maxCount: number;
 }

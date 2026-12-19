@@ -53,7 +53,8 @@ pub const JobView = struct {
     /// The name of the trigger when it ran.
     trigger: []const u8,
     event: ?triggers.Event,
-    /// Whether the trigger is required now; false once it is deleted.
+    /// Whether it is on `proposal` and its trigger is required now; false once the
+    /// trigger is deleted.
     is_required: bool,
     state: jobs.JobState,
     proposal: ?u32,
@@ -127,7 +128,7 @@ pub fn viewJob(app: *App, job: jobs.Job) !JobView {
         .id = job.id,
         .trigger = job.trigger_name orelse "",
         .event = job.event,
-        .is_required = if (trigger) |found| found.is_required else false,
+        .is_required = job.event == .proposal and if (trigger) |found| found.is_required else false,
         .state = job.state,
         .proposal = job.proposal_id,
         .branch = job.branch,
@@ -200,7 +201,7 @@ pub fn cancel(app: *App, id: u32) ![]const u8 {
 const TriggerView = struct {
     id: u32,
     name: []const u8,
-    event: triggers.Event,
+    events: []const triggers.Event,
     branches: []const []const u8,
     paths: []const []const u8,
     commands: []const []const u8,
@@ -217,16 +218,17 @@ pub fn viewTriggers(app: *App) ![]const u8 {
         const list_of = try triggers.listCommands(&app.db, app.arena, trigger.id);
         const names = try app.arena.alloc([]const u8, list_of.len);
         for (list_of, names) |command, *name| name.* = command.name;
+        const events = try triggers.listEvents(&app.db, app.arena, trigger.id);
         trigger_view.* = .{
             .id = trigger.id,
             .name = trigger.name,
-            .event = trigger.event,
+            .events = events,
             .branches = try triggers.listPatterns(&app.db, app.arena, trigger.id, .branch),
             .paths = try triggers.listPatterns(&app.db, app.arena, trigger.id, .path),
             .commands = names,
             .is_required = trigger.is_required,
         };
-        if (trigger.event != .pushed and trigger.event != .merged) continue;
+        if (std.mem.findScalar(triggers.Event, events, .merged) == null) continue;
         const name = base orelse continue;
         if (try jobs.latestOnBase(&app.db, app.arena, trigger.id, name)) |job| try base_jobs.append(app.arena, try viewJob(app, job));
     }
@@ -235,7 +237,7 @@ pub fn viewTriggers(app: *App) ![]const u8 {
 
 pub const TriggerBody = struct {
     name: ?[]const u8 = null,
-    event: ?triggers.Event = null,
+    events: ?[]const triggers.Event = null,
     branches: ?[]const []const u8 = null,
     paths: ?[]const []const u8 = null,
     commands: ?[]const []const u8 = null,
@@ -250,7 +252,7 @@ fn triggerFieldsOf(app: *App, body: TriggerBody) !triggers.Fields {
     } else null;
     return .{
         .name = body.name,
-        .event = body.event,
+        .events = body.events,
         .branches = body.branches,
         .paths = body.paths,
         .command_ids = ids,

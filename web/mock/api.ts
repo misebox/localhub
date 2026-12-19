@@ -146,16 +146,16 @@ export function createMockApi(
       envFiles: [".env.example"],
       env: [{ name: "NODE_ENV", value: "production" }],
     });
-    commands.createTrigger({ name: "check", event: "proposal", commands: ["test", "lint"] });
+    commands.createTrigger({ name: "check", events: ["proposal"], commands: ["test", "lint"] });
     commands.createTrigger({
       name: "web",
-      event: "proposal",
+      events: ["proposal", "approved"],
       paths: ["web/**", "!web/**/*.md"],
       commands: ["lint"],
     });
     commands.createTrigger({
       name: "build",
-      event: "merged",
+      events: ["merged"],
       branches: [BASE_BRANCH],
       commands: ["build"],
     });
@@ -562,12 +562,7 @@ export function createMockApi(
       repository.branches.delete(item.branch ?? "");
     }
     const occasion = occasionOf(item, "merged", item.mergeCommit ?? "");
-    if (occasion) {
-      commands.startTriggers(occasion, false);
-      // The merge moves the head of the base branch too.
-      const pushed = { ...occasion, event: "pushed", proposal: null, branch: BASE_BRANCH } as const;
-      commands.startTriggers(pushed, false);
-    }
+    if (occasion) commands.startTriggers(occasion, false);
     return saved(item, { keptBranchReason });
   }
 
@@ -996,7 +991,7 @@ export function createMockApi(
 function readTriggerFields(body: Body): TriggerFields {
   const fields: TriggerFields = {};
   if (typeof body.name === "string") fields.name = body.name;
-  if (typeof body.event === "string") fields.event = body.event as TriggerEvent;
+  if (Array.isArray(body.events)) fields.events = body.events.map(String) as TriggerEvent[];
   for (const key of ["branches", "paths", "commands"] as const) {
     if (Array.isArray(body[key])) fields[key] = body[key].map(String);
   }

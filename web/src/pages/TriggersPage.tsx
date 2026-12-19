@@ -21,7 +21,6 @@ import {
   Button,
   Checkbox,
   EmptyState,
-  Select,
   SelectInput,
   Skeleton,
   Table,
@@ -31,7 +30,6 @@ import {
 } from "../ui";
 
 const EVENT_HINTS: Record<TriggerEvent, string> = {
-  pushed: "A branch gets new commits, while lh serve runs",
   proposal: "A proposal is made or its branch gets new commits",
   approved: "The newest commit of a proposal is approved",
   merged: "A proposal is merged; it runs on the merge commit",
@@ -62,12 +60,12 @@ export function TriggersPage() {
       render: (_, { name }) => <a href={triggerHref(name)}>{name}</a>,
     },
     {
-      key: "event",
+      key: "events",
       header: "On",
       nowrap: true,
       render: (_, trigger) => (
         <span class="row-actions">
-          {trigger.event}
+          {trigger.events.join(", ")}
           <Show when={trigger.isRequired}>
             <span class="tag">required</span>
           </Show>
@@ -240,7 +238,12 @@ interface TriggerFormProps {
 
 function TriggerForm(props: TriggerFormProps) {
   const [name, setName] = createSignal(() => props.trigger?.name ?? "");
-  const [event, setEvent] = createSignal<TriggerEvent>(() => props.trigger?.event ?? "proposal");
+  const [events, setEvents] = createSignal<TriggerEvent[]>(() => [
+    ...(props.trigger?.events ?? ["proposal"]),
+  ]);
+  const toggleEvent = (event: TriggerEvent, isOn: boolean) =>
+    setEvents(TRIGGER_EVENTS.filter((e) => (e === event ? isOn : events().includes(e))));
+  const hasProposal = () => events().includes("proposal");
   const [branches, setBranches] = createSignal(() => (props.trigger?.branches ?? []).join("\n"));
   const [paths, setPaths] = createSignal(() => (props.trigger?.paths ?? []).join("\n"));
   const [selected, setSelected] = createSignal(() => [...(props.trigger?.commands ?? [])]);
@@ -296,15 +299,15 @@ function TriggerForm(props: TriggerFormProps) {
     <PageForm
       submitLabel={props.submitLabel}
       actions={props.actions}
-      isDisabled={name().trim() === "" || selected().length === 0}
+      isDisabled={name().trim() === "" || events().length === 0 || selected().length === 0}
       onSubmit={() =>
         props.onSave({
           name: name().trim(),
-          event: event(),
+          events: events(),
           branches: parseLines(branches()),
           paths: parseLines(paths()),
           commands: selected(),
-          isRequired: event() === "proposal" && isRequired(),
+          isRequired: hasProposal() && isRequired(),
         })
       }
     >
@@ -314,20 +317,29 @@ function TriggerForm(props: TriggerFormProps) {
         value={name()}
         onInput={setName}
       />
-      <Select
-        label="Event"
-        hint={EVENT_HINTS[event()]}
-        value={event()}
-        options={TRIGGER_EVENTS.map((value) => ({ value, label: value }))}
-        onChange={setEvent}
-      />
+      <fieldset class="checkbox-group">
+        <legend>Events</legend>
+        <For each={TRIGGER_EVENTS}>
+          {(event) => (
+            <Checkbox
+              label={event}
+              hint={EVENT_HINTS[event]}
+              checked={events().includes(event)}
+              onChange={(isOn) => toggleEvent(event, isOn)}
+            />
+          )}
+        </For>
+      </fieldset>
+      <Show when={hasProposal()}>
+        <Checkbox
+          label="Required: a proposal is merged only when this passed on its newest commit"
+          checked={isRequired()}
+          onChange={setIsRequired}
+        />
+      </Show>
       <TextArea
         label="Branches"
-        hint={
-          event() === "pushed"
-            ? "Patterns of the branch, one a line; empty for all"
-            : "Patterns of the base branch of the proposal, one a line; empty for all"
-        }
+        hint="Patterns of the base branch of the proposal, one a line; empty for all"
         rows={2}
         value={branches()}
         onInput={setBranches}
@@ -377,13 +389,6 @@ function TriggerForm(props: TriggerFormProps) {
             Add
           </Button>
         </span>
-      </Show>
-      <Show when={event() === "proposal"}>
-        <Checkbox
-          label="Required: a proposal is merged only when this passed on its newest commit"
-          checked={isRequired()}
-          onChange={setIsRequired}
-        />
       </Show>
     </PageForm>
   );
