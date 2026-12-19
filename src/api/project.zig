@@ -13,6 +13,7 @@ const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
 const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
+const triggering = @import("../lib/triggering.zig");
 
 const items = db_mod.items;
 const proposals = db_mod.proposals;
@@ -26,6 +27,7 @@ pub fn viewRepository(app: *App) ![]const u8 {
             .is_base_branch_set = app.config.base_branch.len > 0,
             .require_resolved = app.config.require_resolved,
             .delete_branch_on_merge = app.config.delete_branch_on_merge,
+            .required_triggers = try db_mod.triggers.listRequiredNames(&app.db, app.arena),
         },
     });
 }
@@ -36,6 +38,8 @@ pub const SettingsBody = struct {
     baseBranch: ?[]const u8 = null,
     requireResolved: ?bool = null,
     deleteBranchOnMerge: ?bool = null,
+    /// Replaces the triggers required to merge.
+    requiredTriggers: ?[]const []const u8 = null,
 };
 
 pub fn changeSettings(app: *App, body: SettingsBody) ![]const u8 {
@@ -46,6 +50,7 @@ pub fn changeSettings(app: *App, body: SettingsBody) ![]const u8 {
         .delete_branch_on_merge = body.deleteBranchOnMerge,
     };
     if (try change.problem(app.arena, app.io)) |problem| return app.db.refuse(error.InvalidRequest, "{s}", .{problem});
+    if (body.requiredTriggers) |names| try triggering.require(app, names);
     app.config = try change.apply(app.arena, app.io);
     return viewRepository(app);
 }

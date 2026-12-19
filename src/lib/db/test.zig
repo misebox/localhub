@@ -457,14 +457,16 @@ test "a trigger has one or more events, in their order, and is required only wit
     try testing.expectError(error.InvalidRequest, triggers.create(db, arena, none, user));
     var both = fields;
     both.events = &.{ .approved, .proposal, .approved };
-    both.is_required = true;
     const id = try triggers.create(db, arena, both, user);
     try testing.expectEqualSlices(triggers.Event, &.{ .proposal, .approved }, try triggers.listEvents(db, arena, id));
     try testing.expectEqual(1, (try triggers.listOf(db, arena, .approved)).len);
     try testing.expectEqual(0, (try triggers.listOf(db, arena, .merged)).len);
 
+    try triggers.setRequired(db, arena, &.{id});
+    try triggers.edit(db, arena, id, .{ .name = "renamed" }, user);
+    try testing.expectEqualDeep(@as([]const []const u8, &.{"renamed"}), try triggers.listRequiredNames(db, arena));
     try triggers.edit(db, arena, id, .{ .events = &.{.merged} }, user);
     try testing.expectEqualSlices(triggers.Event, &.{.merged}, try triggers.listEvents(db, arena, id));
-    try testing.expect(!(try triggers.getById(db, arena, id)).is_required);
-    try testing.expectError(error.InvalidRequest, triggers.edit(db, arena, id, .{ .is_required = true }, user));
+    try testing.expectEqual(0, (try triggers.listRequiredNames(db, arena)).len);
+    try testing.expectError(error.InvalidRequest, triggers.setRequired(db, arena, &.{id}));
 }

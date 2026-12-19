@@ -355,7 +355,7 @@ git checkout -q main
 
 # ── project ───────────────────────────────────────────────────────────
 http 200 PATCH $api/settings "{\"name\":\"New name\",\"baseBranch\":\"$branch\",\"requireResolved\":true}"
-has "\"name\":\"New name\",\"userName\":\"e2e\",\"settings\":{\"baseBranch\":\"$branch\",\"isBaseBranchSet\":true,\"requireResolved\":true,\"deleteBranchOnMerge\":true}"
+has "\"name\":\"New name\",\"userName\":\"e2e\",\"settings\":{\"baseBranch\":\"$branch\",\"isBaseBranchSet\":true,\"requireResolved\":true,\"deleteBranchOnMerge\":true,\"requiredTriggers\":[]}"
 ok "$lh" config get require_resolved
 has "true"
 http 400 PATCH $api/settings '{"name":"Other","baseBranch":"nope"}'

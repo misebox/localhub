@@ -41,7 +41,6 @@ pub const Fields = struct {
     branches: ?[]const []const u8 = null,
     paths: ?[]const []const u8 = null,
     command_ids: ?[]const u32 = null,
-    is_required: ?bool = null,
 };
 
 const columns = "id, name, is_required, created_at, updated_at";
@@ -51,15 +50,10 @@ pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
     const count = (try db.first(arena, Count, "SELECT count(*) FROM triggers", .{})) orelse Count{ .count = 0 };
     if (count.count >= max_count) return db.refuse(error.InvalidRequest, "a project can have {d} triggers at most", .{max_count});
     const name = fields.name orelse return db.refuse(error.InvalidRequest, "a trigger needs a name", .{});
-    const events = fields.events orelse return db.refuse(error.InvalidRequest, "a trigger needs an event", .{});
+    if (fields.events == null) return db.refuse(error.InvalidRequest, "a trigger needs an event", .{});
     if (fields.command_ids == null) return db.refuse(error.InvalidRequest, "a trigger needs a command", .{});
     try checkFields(db, arena, fields, null);
-    const is_required = fields.is_required orelse false;
-    try checkRequired(db, events, is_required);
-    try db.run(
-        "INSERT INTO triggers (name, is_required, created_at, updated_at) VALUES (?, ?, ?3, ?3)",
-        .{ name, is_required, by.at },
-    );
+    try db.run("INSERT INTO triggers (name, created_at, updated_at) VALUES (?, ?2, ?2)", .{ name, by.at });
     const id = try db.lastId();
     try setLists(db, id, fields);
     return id;
@@ -70,15 +64,38 @@ pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
 pub fn edit(db: *Db, arena: Allocator, id: u32, fields: Fields, by: By) !void {
     const old = try getById(db, arena, id);
     try checkFields(db, arena, fields, id);
-    const events = fields.events orelse try listEvents(db, arena, id);
-    const has_proposal = std.mem.findScalar(Event, events, .proposal) != null;
-    const is_required = fields.is_required orelse (old.is_required and has_proposal);
-    try checkRequired(db, events, is_required);
+    const is_required = old.is_required and if (fields.events) |events| hasProposal(events) else true;
     try db.run(
         "UPDATE triggers SET name = ?, is_required = ?, updated_at = ? WHERE id = ?",
         .{ fields.name orelse old.name, is_required, by.at, id },
     );
     try setLists(db, id, fields);
+}
+
+/// Makes `ids` the triggers required to merge, and no others. Each needs
+/// `proposal` among its events.
+pub fn setRequired(db: *Db, arena: Allocator, ids: []const u32) !void {
+    for (ids) |id| {
+        const trigger = try getById(db, arena, id);
+        if (!hasProposal(try listEvents(db, arena, id))) {
+            return db.refuse(error.InvalidRequest, "{s} is not on proposal: only a trigger on proposal can be required", .{trigger.name});
+        }
+    }
+    try db.run("UPDATE triggers SET is_required = 0 WHERE is_required = 1", .{});
+    for (ids) |id| try db.run("UPDATE triggers SET is_required = 1 WHERE id = ?", .{id});
+}
+
+/// The names of the triggers required to merge, in the order they were made.
+pub fn listRequiredNames(db: *Db, arena: Allocator) ![]const []const u8 {
+    const Row = struct { name: []const u8 };
+    const rows = try db.all(arena, Row, "SELECT name FROM triggers WHERE is_required = 1 ORDER BY id", .{});
+    const names = try arena.alloc([]const u8, rows.len);
+    for (rows, names) |row, *name| name.* = row.name;
+    return names;
+}
+
+fn hasProposal(events: []const Event) bool {
+    return std.mem.findScalar(Event, events, .proposal) != null;
 }
 
 /// Its events, in the order of `Event`.
@@ -190,12 +207,6 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
                 return db.refuse(error.InvalidRequest, "{s} is in the commands twice", .{command.name});
             }
         }
-    }
-}
-
-fn checkRequired(db: *Db, events: []const Event, is_required: bool) !void {
-    if (is_required and std.mem.findScalar(Event, events, .proposal) == null) {
-        return db.refuse(error.InvalidRequest, "only a trigger on proposal can be required", .{});
     }
 }
 

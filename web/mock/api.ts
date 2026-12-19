@@ -265,6 +265,7 @@ export function createMockApi(
         isBaseBranchSet: baseBranch !== "",
         requireResolved,
         deleteBranchOnMerge,
+        requiredTriggers: commands.requiredNames(),
       },
     };
   }
@@ -275,8 +276,9 @@ export function createMockApi(
         const message = `branch ${body.baseBranch} does not exist`;
         throw new RequestError(400, "invalid_request", message);
       }
-      baseBranch = body.baseBranch;
     }
+    if (Array.isArray(body.requiredTriggers)) commands.require(body.requiredTriggers.map(String));
+    if (typeof body.baseBranch === "string") baseBranch = body.baseBranch;
     if (typeof body.name === "string") projectName = body.name;
     if (typeof body.requireResolved === "boolean") requireResolved = body.requireResolved;
     if (typeof body.deleteBranchOnMerge === "boolean") {
@@ -987,7 +989,7 @@ export function createMockApi(
   };
 }
 
-/** The fields of a trigger that a body sets. The event is checked by the commands. */
+/** The fields of a trigger that a body sets. The events are checked by the commands. */
 function readTriggerFields(body: Body): TriggerFields {
   const fields: TriggerFields = {};
   if (typeof body.name === "string") fields.name = body.name;
@@ -995,7 +997,6 @@ function readTriggerFields(body: Body): TriggerFields {
   for (const key of ["branches", "paths", "commands"] as const) {
     if (Array.isArray(body[key])) fields[key] = body[key].map(String);
   }
-  if (typeof body.isRequired === "boolean") fields.isRequired = body.isRequired;
   return fields;
 }
 

@@ -163,8 +163,9 @@ lh pr check <id>                   Run the triggers on proposal that match, on t
 lh command add <name> <command> [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>
-lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]
+lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]...
                                    Run commands on proposal, approved, merged or closed; also list, show, edit, remove
+lh trigger require <name>... | --none   Replace the triggers that must pass before a merge
 lh label list / rename <name> <new> / color <name> <color> / delete <name>   Manage the labels of issues
 lh show <id> [--json|--web]        Show an issue or a proposal with its comments, commits and events
 lh edit <id>[.<n>] [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type of an issue

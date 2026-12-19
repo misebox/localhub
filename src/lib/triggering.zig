@@ -43,6 +43,18 @@ pub fn save(app: *App, old: ?Trigger, fields: triggers.Fields) !u32 {
     return id;
 }
 
+/// Makes the triggers named the ones required to merge, and no others.
+pub fn require(app: *App, names: []const []const u8) !void {
+    try app.begin();
+    const ids = try app.arena.alloc(u32, names.len);
+    for (names, ids) |name, *id| {
+        const trigger = try triggers.find(&app.db, app.arena, name) orelse return app.db.refuse(error.InvalidRequest, "there is no trigger {s}", .{name});
+        id.* = trigger.id;
+    }
+    try triggers.setRequired(&app.db, app.arena, ids);
+    try app.commit();
+}
+
 pub fn remove(app: *App, trigger: Trigger) !void {
     try app.begin();
     try triggers.delete(&app.db, app.arena, trigger.id, app.by.at);

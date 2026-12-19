@@ -122,7 +122,7 @@ const usage =
     \\  memory     add, search, list, forget learned patterns
     \\  command    list, show, add, edit, remove commands such as tests and builds
     \\  run        Run a command here; list, show and cancel runs
-    \\  trigger    list, show, add, edit, remove triggers that run commands on events
+    \\  trigger    list, show, add, edit, require, remove triggers that run commands on events
     \\  label      list, rename, color, delete the labels of issues
     \\  serve      Show issues and proposals in the browser, always current
     \\

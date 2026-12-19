@@ -427,6 +427,8 @@ export interface Repository {
     isBaseBranchSet: boolean;
     requireResolved: boolean;
     deleteBranchOnMerge: boolean;
+    /** The names of the triggers that must pass before a merge. */
+    requiredTriggers: string[];
   };
 }
 
@@ -540,12 +542,12 @@ export interface Trigger {
   /** Patterns of the changed files; empty for all. */
   paths: string[];
   commands: string[];
-  /** Only with `proposal`: a proposal is merged only when it passed. */
+  /** Whether the merge settings require it to pass before a merge; read only. */
   isRequired: boolean;
 }
 
 /** What `POST /api/triggers` and `PATCH /api/triggers/<name>` take. */
-export type TriggerFields = Partial<Omit<Trigger, "id">>;
+export type TriggerFields = Partial<Omit<Trigger, "id" | "isRequired">>;
 
 export interface Triggers {
   /** In the order they were made. */

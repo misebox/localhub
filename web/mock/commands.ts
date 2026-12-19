@@ -248,7 +248,7 @@ export class Commands {
   }
 
   private applyTrigger(trigger: TriggerRecord, fields: TriggerFields): void {
-    const { name, events, branches, paths, commands, isRequired } = fields;
+    const { name, events, branches, paths, commands } = fields;
     if (name !== undefined) {
       if (!NAME.test(name) || name.length > 64) throw invalid(`${name} cannot be a name`);
       const other = this.triggers.find(
@@ -271,17 +271,34 @@ export class Commands {
     const twice = commands?.find((command, i) => commands.indexOf(command) !== i);
     if (twice !== undefined) throw invalid(`${twice} is in the commands twice`);
     const nextEvents = events ? TRIGGER_EVENTS.filter((e) => events.includes(e)) : trigger.events;
-    const hasProposal = nextEvents.includes("proposal");
-    const required = isRequired ?? (trigger.isRequired && hasProposal);
-    if (required && !hasProposal) throw invalid("only a trigger on proposal can be required");
     Object.assign(trigger, {
       name: name ?? trigger.name,
       events: nextEvents,
       branches: branches ?? trigger.branches,
       paths: paths ?? trigger.paths,
       commandIds: ids ?? trigger.commandIds,
-      isRequired: required,
+      isRequired: trigger.isRequired && nextEvents.includes("proposal"),
     });
+  }
+
+  /** Makes the triggers named the ones required to merge; each needs `proposal`. */
+  require(names: readonly string[]): void {
+    const chosen = names.map((name) => {
+      const trigger = this.triggers.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (!trigger) throw invalid(`there is no trigger ${name}`);
+      if (!trigger.events.includes("proposal")) {
+        throw invalid(
+          `${trigger.name} is not on proposal: only a trigger on proposal can be required`,
+        );
+      }
+      return trigger;
+    });
+    for (const trigger of this.triggers) trigger.isRequired = chosen.includes(trigger);
+  }
+
+  /** The names of the triggers required to merge, in the order they were made. */
+  requiredNames(): string[] {
+    return this.triggers.filter((t) => t.isRequired).map((t) => t.name);
   }
 
   /** The triggers with the event of `occasion` whose patterns match it. */

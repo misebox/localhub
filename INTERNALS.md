@@ -43,7 +43,7 @@ src/
 │   ├── serve.zig       lh serve: HTTP on 127.0.0.1, access checks, pages, attached files
 │   ├── command.zig     lh command
 │   ├── run.zig         lh run, and lh run-job, which runs a job in the background
-│   ├── trigger.zig     lh trigger: list, show, add, edit, remove
+│   ├── trigger.zig     lh trigger: list, show, add, edit, require, remove
 │   ├── label.zig       lh label: rename, recolor and delete labels
 │   ├── memory.zig
 │   ├── policy.zig
@@ -141,6 +141,7 @@ web/
 - `lh wait` reads the database every second
 - `lh serve` looks at the branches every 2 seconds and keeps their heads in `branch_heads`. A head that moved starts the triggers on `proposal` for the branch's open or draft proposal. The first look, with no heads kept, only keeps them. The other events start triggers where they happen: `lh pr`, `lh close` and the API
 - A trigger has one or more events (`trigger_events`); a job keeps the one event it ran on, and a proposal shows the newest job of each trigger and event
+- The triggers required to merge are chosen in the merge settings (`lh trigger require`, Project > Settings) but kept as `is_required` on each trigger, so a rename keeps it; a trigger whose events lose `proposal` loses it
 - A job keeps its own list of commands (`job_commands`), so a change to its trigger does not change a job that runs or waits. The paths of a trigger are matched against `git diff --name-only --no-renames`, so a renamed file counts by both names
 - `lh serve` has a task for each connection and closes it after the response. Requests are answered one at a time, as the user and never as an agent, each with its own database connection
 - One `lh serve` serves every registered project: `/api/projects/<name>/…` and `/projects/<name>/…` find the project's folder in the global config, change to it, and answer as a command run there would. Markdown and attachment URLs get the `/projects/<name>` prefix (`App.base`). git results are cached per project root

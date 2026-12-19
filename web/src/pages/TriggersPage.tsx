@@ -243,11 +243,9 @@ function TriggerForm(props: TriggerFormProps) {
   ]);
   const toggleEvent = (event: TriggerEvent, isOn: boolean) =>
     setEvents(TRIGGER_EVENTS.filter((e) => (e === event ? isOn : events().includes(e))));
-  const hasProposal = () => events().includes("proposal");
   const [branches, setBranches] = createSignal(() => (props.trigger?.branches ?? []).join("\n"));
   const [paths, setPaths] = createSignal(() => (props.trigger?.paths ?? []).join("\n"));
   const [selected, setSelected] = createSignal(() => [...(props.trigger?.commands ?? [])]);
-  const [isRequired, setIsRequired] = createSignal(() => props.trigger?.isRequired ?? false);
   const [adding, setAdding] = createSignal("");
   const others = () => props.names.filter((other) => !selected().includes(other));
 
@@ -307,7 +305,6 @@ function TriggerForm(props: TriggerFormProps) {
           branches: parseLines(branches()),
           paths: parseLines(paths()),
           commands: selected(),
-          isRequired: hasProposal() && isRequired(),
         })
       }
     >
@@ -330,13 +327,6 @@ function TriggerForm(props: TriggerFormProps) {
           )}
         </For>
       </fieldset>
-      <Show when={hasProposal()}>
-        <Checkbox
-          label="Required: a proposal is merged only when this passed on its newest commit"
-          checked={isRequired()}
-          onChange={setIsRequired}
-        />
-      </Show>
       <TextArea
         label="Branches"
         hint="Patterns of the base branch of the proposal, one a line; empty for all"

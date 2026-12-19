@@ -334,9 +334,10 @@ branch is checked out. The Branches page runs any command the same way.
 
 Make them run on their own:
 
-    lh trigger add check --on proposal --command test --command lint --required
+    lh trigger add check --on proposal --command test --command lint
     lh trigger add web --on proposal --command lint --path 'web/**' --path '!web/**/*.md'
     lh trigger add build --on merged --command build --branch main
+    lh trigger require check
 
 - A trigger runs its commands in order when one of its events comes and both
   its branch patterns and its path patterns match. Events, one or more:
@@ -347,8 +348,10 @@ Make them run on their own:
   `!` excludes; the last line that matches decides. No patterns match all.
 - `lh serve` sees new commits of proposals for `proposal`. `lh pr check <id>`
   runs the triggers on `proposal` again.
-- With `--required`, a proposal is merged only when each required trigger
-  that matches passed on its newest commit.
+- `lh trigger require <name>... | --none` replaces the triggers required to
+  merge, in the merge settings: a proposal is merged only when each of them
+  that matches passed on `proposal` at its newest commit. Only triggers on
+  `proposal` can be required.
 - Jobs run in the background, each in its own worktree under
   `.localhub/worktrees/`. `lh show <id>` shows how they went; `lh run show
   <run>` shows the output. Commands get `LH_EVENT`, `LH_TRIGGER`,

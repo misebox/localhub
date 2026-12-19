@@ -1,7 +1,7 @@
-import { createSignal, Loading, Show } from "solid-js";
+import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { Branch, Repository } from "../api/types.ts";
+import type { Branch, Repository, Triggers } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { Checkbox, Select, Skeleton, TextField } from "../ui";
@@ -9,6 +9,7 @@ import { Checkbox, Select, Skeleton, TextField } from "../ui";
 export function SettingsPage() {
   const repository = createRemote<Repository>(() => "/api/repository");
   const list = createRemote<{ branches: Branch[] }>(() => "/api/branches");
+  const triggers = createRemote<Triggers>(() => "/api/triggers");
   return (
     <>
       <ProjectHeader tab="Settings" />
@@ -16,6 +17,9 @@ export function SettingsPage() {
         <SettingsForm
           repository={repository()}
           branches={list().branches.map((branch) => branch.name)}
+          proposalTriggers={triggers()
+            .triggers.filter((trigger) => trigger.events.includes("proposal"))
+            .map((trigger) => trigger.name)}
         />
       </Loading>
     </>
@@ -25,6 +29,8 @@ export function SettingsPage() {
 interface SettingsFormProps {
   repository: Repository;
   branches: readonly string[];
+  /** The names of the triggers on `proposal`, which a merge may require. */
+  proposalTriggers: readonly string[];
 }
 
 function SettingsForm(props: SettingsFormProps) {
@@ -35,7 +41,14 @@ function SettingsForm(props: SettingsFormProps) {
   );
   const [requireResolved, setRequireResolved] = createSignal(() => settings().requireResolved);
   const [deleteBranch, setDeleteBranch] = createSignal(() => settings().deleteBranchOnMerge);
+  const [required, setRequired] = createSignal(() => [...settings().requiredTriggers]);
   const [isSaved, setIsSaved] = createSignal(false);
+  const toggleRequired = (trigger: string, isOn: boolean) =>
+    setRequired(
+      props.proposalTriggers.filter((other) =>
+        other === trigger ? isOn : required().includes(other),
+      ),
+    );
 
   /** Takes a change of a field, which is not saved yet. */
   const edit =
@@ -51,6 +64,7 @@ function SettingsForm(props: SettingsFormProps) {
       baseBranch: baseBranch(),
       requireResolved: requireResolved(),
       deleteBranchOnMerge: deleteBranch(),
+      requiredTriggers: required(),
     });
     setIsSaved(true);
   }
@@ -78,6 +92,21 @@ function SettingsForm(props: SettingsFormProps) {
         checked={deleteBranch()}
         onChange={edit(setDeleteBranch)}
       />
+      <fieldset class="checkbox-group">
+        <legend>Triggers that must pass on the newest commit before a merge</legend>
+        <For
+          each={props.proposalTriggers}
+          fallback={<p class="muted">No trigger runs on proposal.</p>}
+        >
+          {(trigger) => (
+            <Checkbox
+              label={trigger}
+              checked={required().includes(trigger)}
+              onChange={edit((isOn: boolean) => toggleRequired(trigger, isOn))}
+            />
+          )}
+        </For>
+      </fieldset>
       <Show when={isSaved()}>
         <p class="muted" role="status">
           Saved

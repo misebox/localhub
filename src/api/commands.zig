@@ -205,6 +205,7 @@ const TriggerView = struct {
     branches: []const []const u8,
     paths: []const []const u8,
     commands: []const []const u8,
+    /// Whether the merge settings require it; read only.
     is_required: bool,
 };
 
@@ -241,7 +242,6 @@ pub const TriggerBody = struct {
     branches: ?[]const []const u8 = null,
     paths: ?[]const []const u8 = null,
     commands: ?[]const []const u8 = null,
-    isRequired: ?bool = null,
 };
 
 fn triggerFieldsOf(app: *App, body: TriggerBody) !triggers.Fields {
@@ -256,7 +256,6 @@ fn triggerFieldsOf(app: *App, body: TriggerBody) !triggers.Fields {
         .branches = body.branches,
         .paths = body.paths,
         .command_ids = ids,
-        .is_required = body.isRequired,
     };
 }
 

@@ -20,7 +20,7 @@ pub const usage =
     \\  list                 The triggers
     \\  show <name>          One trigger
     \\  add <name> --on <event>... --command <name>... [--branch <pattern>]...
-    \\      [--path <pattern>]... [--required]
+    \\      [--path <pattern>]...
     \\                       Add a trigger. The events, one or more:
     \\                         proposal  a proposal was made or has new commits
     \\                                   (seen by `lh serve`), or `lh pr check`
@@ -31,14 +31,16 @@ pub const usage =
     \\                       --path: matches the changed files. `*` is any text
     \\                       but /, `**` any text, `?` one character but /, a
     \\                       leading `!` excludes, and the last line that matches
-    \\                       decides. No patterns match all. --required, with
-    \\                       proposal only: a proposal is merged only when it
-    \\                       passed on the newest commit. 16 at most
+    \\                       decides. No patterns match all. 16 at most
     \\  edit <name> [--name <new>] [--on <event>...] [--command <name>]...
     \\      [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths]
-    \\      [--required | --optional]
     \\                       Change a trigger. --on, --command, --branch and --path
-    \\                       replace the lists. Without proposal it is not required
+    \\                       replace the lists
+    \\  require <name>... | --none
+    \\                       Replace the triggers required to merge: a proposal is
+    \\                       merged only when each of them that matches passed on
+    \\                       proposal at its newest commit. Only triggers on
+    \\                       proposal. A trigger without proposal is not required
     \\  remove <name>        Delete a trigger. Its running jobs go on
     \\
     \\Each job runs in its own worktree of lh under .localhub/worktrees/, with
@@ -48,7 +50,7 @@ pub const usage =
     \\
 ;
 
-const Subcommand = enum { list, show, add, edit, remove };
+const Subcommand = enum { list, show, add, edit, require, remove };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
@@ -57,8 +59,9 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .list => "lh trigger list",
         .show => "lh trigger show <name>",
-        .add => "lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]",
-        .edit => "lh trigger edit <name> [--name <new>] [--on <event>...] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required | --optional]",
+        .add => "lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]...",
+        .edit => "lh trigger edit <name> [--name <new>] [--on <event>...] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths]",
+        .require => "lh trigger require <name>... | --none",
         .remove => "lh trigger remove <name>",
     } };
     switch (sub) {
@@ -80,6 +83,20 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
             _ = try triggering.save(app, trigger, try readOptions(app, &args));
             try app.print("Changed ", .{});
             try show(app, try triggers.getById(&app.db, app.arena, trigger.id));
+        },
+        .require => {
+            var names: std.ArrayList([]const u8) = .empty;
+            var is_none = false;
+            while (args.next()) |arg| {
+                if (args_mod.isFlag(arg, "--none")) {
+                    is_none = true;
+                } else if (args_mod.isOption(arg)) args.unexpected(arg) else try names.append(app.arena, arg);
+            }
+            if (is_none == (names.items.len > 0)) args.fail();
+            try triggering.require(app, names.items);
+            const required = try triggers.listRequiredNames(&app.db, app.arena);
+            if (required.len == 0) return app.print("No trigger is required to merge\n", .{});
+            try app.print("Required to merge: {s}\n", .{try std.mem.join(app.arena, ", ", required)});
         },
         .remove => {
             const trigger = try triggers.get(&app.db, app.arena, onlyName(&args));
@@ -127,10 +144,6 @@ fn readOptions(app: *App, args: *Args) !triggers.Fields {
             fields.paths = paths.items;
         } else if (args_mod.isFlag(arg, "--no-paths")) {
             fields.paths = &.{};
-        } else if (args_mod.isFlag(arg, "--required")) {
-            fields.is_required = true;
-        } else if (args_mod.isFlag(arg, "--optional")) {
-            fields.is_required = false;
         } else args.unexpected(arg);
     }
     return fields;

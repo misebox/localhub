@@ -123,8 +123,8 @@ ng "$lh" trigger add 'a b' --on proposal --command greet
 has "a name has only letters"
 ng "$lh" trigger add check --on pushed --command greet
 has "there is no event pushed"
-ng "$lh" trigger add check --on merged closed --command greet --required
-has "only a trigger on proposal can be required"
+ng "$lh" trigger add check --on proposal --command greet --required
+has "unexpected argument: --required"
 ng "$lh" trigger add check --on proposal --command greet --path '!docs/**' --path '!*.md'
 has "paths: a list with only ! patterns matches nothing"
 ng "$lh" trigger add check --on proposal --command greet --branch ''
@@ -133,9 +133,17 @@ ng "$lh" trigger add check --on proposal --command greet --branch '!'
 has "! needs a pattern after it"
 ng "$lh" trigger add check --on proposal --command greet greet
 has "greet is in the commands twice"
-ok "$lh" trigger add check --on proposal --command greet fail --required
+ok "$lh" trigger add check --on proposal --command greet fail
 has "commands:  greet, fail"
 has "branch:    all"
+lacks "required to merge"
+ng "$lh" trigger require
+has "usage: lh trigger require"
+ng "$lh" trigger require nothing
+has "there is no trigger nothing"
+ok "$lh" trigger require check
+has "Required to merge: check"
+ok "$lh" trigger show check
 has "required to merge"
 ng "$lh" trigger add CHECK --on merged --command greet
 has "there is a trigger check already"
@@ -204,10 +212,17 @@ ok "$lh" pr check 1
 has "Started docs on #1"
 ok "$lh" trigger edit check --no-paths --on approved
 lacks "required to merge"
-ok "$lh" trigger edit check --on proposal --path 'src/**' --required
+ng "$lh" trigger require check
+has "check is not on proposal: only a trigger on proposal can be required"
+ok "$lh" trigger edit check --on proposal approved --path 'src/**'
+ok "$lh" trigger require check
+ok "$lh" trigger edit check --name checked
 has "required to merge"
-ng "$lh" trigger edit check --on merged --required
-has "only a trigger on proposal can be required"
+ok "$lh" trigger require --none
+has "No trigger is required to merge"
+ok "$lh" trigger edit checked --name check --on proposal
+ok "$lh" trigger require check
+has "Required to merge: check"
 
 # approved and merged; a merge waits for nothing that does not match.
 ok "$lh" command add slow 'echo start; sleep 5; echo never'
@@ -305,7 +320,18 @@ has '"maxCount":16'
 has '{"id":1,"name":"check","events":["proposal"],"branches":[],"paths":["src/**"],"commands":["greet"],"isRequired":true}'
 has '"baseJobs":[{"id":'
 has '"trigger":"after","event":"merged","isRequired":false,"state":"cancelled","proposal":1,"branch":"feature/check"'
-http 200 POST $api/triggers '{"name":"api","events":["approved","proposal"],"commands":["greet"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"isRequired":true}'
+http 200 POST $api/triggers '{"name":"api","events":["approved","proposal"],"commands":["greet"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"]}'
+has '"name":"api","events":["proposal","approved"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"commands":["greet"],"isRequired":false}'
+# The merge settings choose the required triggers.
+http 200 GET $api/repository
+has '"requiredTriggers":["check"]'
+http 200 PATCH $api/settings '{"requiredTriggers":["API","check"]}'
+has '"requiredTriggers":["check","api"]'
+http 400 PATCH $api/settings '{"requiredTriggers":["none"]}'
+has "there is no trigger none"
+http 400 PATCH $api/settings '{"requiredTriggers":["after"]}'
+has "after is not on proposal"
+http 200 GET $api/triggers
 has '"name":"api","events":["proposal","approved"],"branches":["main"],"paths":["src/**","!src/**/*.test.ts"],"commands":["greet"],"isRequired":true}'
 http 400 POST $api/triggers '{"name":"bad","events":["proposal"],"commands":["greet"],"paths":["!src/**"]}'
 has "only ! patterns"
@@ -314,7 +340,6 @@ http 400 POST $api/triggers '{"name":"bad","events":["someday"],"commands":["gre
 http 400 POST $api/triggers '{"name":"bad","events":["pushed"],"commands":["greet"]}'
 http 400 POST $api/triggers '{"name":"bad","events":[],"commands":["greet"]}'
 has "a trigger needs an event"
-http 400 POST $api/triggers '{"name":"bad","events":["merged"],"commands":["greet"],"isRequired":true}'
 http 400 POST $api/triggers '{"name":"bad","events":["merged"],"commands":[]}'
 http 400 POST $api/triggers '{"name":"API","events":["merged"],"commands":["greet"]}'
 has "there is a trigger api already"
@@ -324,6 +349,8 @@ has '"name":"api","events":["merged"],"branches":["main"],"paths":[],"commands":
 http 404 PATCH $api/triggers/none '{}'
 http 200 DELETE $api/triggers/api
 lacks '"name":"api"'
+http 200 GET $api/repository
+has '"requiredTriggers":["check"]'
 http 409 POST $api/proposals/2/check
 has "invalid_state"
 http 200 GET "$api/runs/$(newest_run envs)"
