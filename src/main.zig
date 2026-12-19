@@ -96,6 +96,22 @@ fn expandAlias(arena: std.mem.Allocator, args: []const [:0]const u8, at: usize) 
     return std.mem.concat(arena, [:0]const u8, &.{ args[0..at], &new, args[at + 1 ..] });
 }
 
+test expandAlias {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { []const [:0]const u8, []const [:0]const u8 }{
+        .{ &.{ "lh", "track", "a" }, &.{ "lh", "hook", "track", "a" } },
+        .{ &.{ "lh", "install-claude", "--global" }, &.{ "lh", "claude", "install", "--global" } },
+        .{ &.{ "lh", "help", "reply" }, &.{ "lh", "help", "reply" } },
+        .{ &.{ "lh", "show", "3" }, &.{ "lh", "show", "3" } },
+    };
+    for (cases) |case| {
+        const got = try expandAlias(arena.allocator(), case[0], 1);
+        try std.testing.expectEqual(case[1].len, got.len);
+        for (case[1], got) |want, arg| try std.testing.expectEqualStrings(want, arg);
+    }
+}
+
 const usage =
     \\lh -- issues, proposals and notes for one git repository, kept in .localhub/
     \\
