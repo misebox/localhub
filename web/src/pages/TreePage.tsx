@@ -1,7 +1,8 @@
 import { useParams } from "@solidjs/router";
 import { For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
-import type { FileContent, Tree } from "../api/types.ts";
+import type { Tree } from "../api/types.ts";
+import { FileView } from "../components/FileView.tsx";
 import { PathLinks } from "../components/PathLinks.tsx";
 import { RefHeader } from "../components/RefHeader.tsx";
 import { blobHref, treeHref } from "../paths.ts";
@@ -42,28 +43,7 @@ export function TreePage() {
           )}
         </For>
       </ul>
-      <Show when={readme()}>{(path) => <Readme branch={tree().ref} path={path()} />}</Show>
-    </Loading>
-  );
-}
-
-function Readme(props: { branch: string; path: string }) {
-  const file = createRemote<FileContent>(
-    () => `/api/blob?${new URLSearchParams({ at: `${props.branch}/${props.path}` })}`,
-  );
-  return (
-    <Loading fallback={<Skeleton height="8rem" />}>
-      <section class="readme" aria-label={props.path}>
-        <h2>
-          <a href={blobHref(props.branch, props.path)}>{props.path.split("/").pop()}</a>
-        </h2>
-        <Show
-          when={file().html}
-          fallback={<pre class="readme-text" innerHTML={file().lines.join("\n")} />}
-        >
-          {(html) => <div class="prose" innerHTML={html()} />}
-        </Show>
-      </section>
+      <Show when={readme()}>{(path) => <FileView branch={tree().ref} path={path()} />}</Show>
     </Loading>
   );
 }

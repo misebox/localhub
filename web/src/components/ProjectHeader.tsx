@@ -8,6 +8,7 @@ const TABS = [
   { label: "Commands", href: "/project/commands" },
   { label: "Triggers", href: "/project/triggers" },
   { label: "Labels", href: "/project/labels" },
+  { label: "Docs", href: "/project/docs" },
   { label: "Settings", href: "/project/settings" },
 ] as const;
 

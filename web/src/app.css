@@ -1528,6 +1528,40 @@ a.label-chip {
   margin: 0 0 12px;
   font-size: 14px;
 }
+/* Docs: the list of documents beside the one shown. */
+.docs {
+  display: grid;
+  grid-template-columns: minmax(10em, max-content) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.docs .readme {
+  margin-top: 0;
+}
+.doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-list a {
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.doc-list a[aria-current="page"] {
+  background: var(--soft);
+  font-weight: 620;
+}
+@media (max-width: 760px) {
+  .docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .doc-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
 .readme-text {
   margin: 0;
   white-space: pre-wrap;
