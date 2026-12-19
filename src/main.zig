@@ -39,25 +39,12 @@ const Command = enum {
     init,
     update,
     uninstall,
-    @"install-claude",
-    @"uninstall-claude",
     issue,
     proposal,
     pr,
-    show,
-    edit,
     comment,
-    reply,
-    delete,
-    history,
-    resolve,
-    unresolve,
-    react,
-    ask,
-    wait,
+    agent,
     attach,
-    close,
-    reopen,
     memory,
     policy,
     command,
@@ -68,19 +55,46 @@ const Command = enum {
     settings,
     serve,
     config,
-    generate,
-    track,
-    flush,
-    @"safe-rm",
-    @"check-deny",
-    @"log-permission",
-    @"ask-watch",
-    @"session-start",
-    @"run-job",
+    claude,
+    hook,
     guide,
     help,
     version,
+    // The older short forms of what `lh issue` and `lh pr` share, for both kinds.
+    show,
+    edit,
+    close,
+    reopen,
+    delete,
+    history,
 };
+
+const Agent = enum { ask, wait };
+const Claude = enum { install, uninstall };
+const Hook = enum { @"session-start", track, flush, @"check-deny", @"log-permission", @"ask-watch", @"run-job", generate, @"safe-rm" };
+
+/// Older forms and the commands they stand for: `lh reply 2.1 ok` runs
+/// `lh comment reply 2.1 ok`, and each hook name `lh hook <name>`.
+const aliases = [_]struct { []const u8, [2][:0]const u8 }{
+    .{ "install-claude", .{ "claude", "install" } },
+    .{ "uninstall-claude", .{ "claude", "uninstall" } },
+    .{ "reply", .{ "comment", "reply" } },
+    .{ "resolve", .{ "comment", "resolve" } },
+    .{ "unresolve", .{ "comment", "unresolve" } },
+    .{ "react", .{ "comment", "react" } },
+    .{ "ask", .{ "agent", "ask" } },
+    .{ "wait", .{ "agent", "wait" } },
+};
+
+/// `args` with the older form at `at` replaced by the command it stands for.
+fn expandAlias(arena: std.mem.Allocator, args: []const [:0]const u8, at: usize) ![]const [:0]const u8 {
+    if (args.len <= at) return args;
+    const name = args[at];
+    const new: [2][:0]const u8 = if (std.meta.stringToEnum(Hook, name) != null) .{ "hook", name } else for (aliases) |alias| {
+        if (std.mem.eql(u8, alias[0], name)) break alias[1];
+    } else return args;
+    return std.mem.concat(arena, [:0]const u8, &.{ args[0..at], &new, args[at + 1 ..] });
+}
 
 const usage =
     \\lh -- issues, proposals and notes for one git repository, kept in .localhub/
@@ -101,22 +115,16 @@ const usage =
     \\  lh pr merge 2                   merge it and close the issue
     \\
     \\Issues and proposals share their numbers:
-    \\  issue      create, import, start, link, depends, relate, unrelate, block,
-    \\             unblock, list
-    \\  proposal   create, list, ready, draft, diff, approve, request-changes, update,
-    \\             merge, link, unlink (short: pr)
-    \\  show       Show one with its comments, commits and events
-    \\  edit       Change a title or a text you wrote
-    \\  comment    Add a comment, to a line of a proposal with --at
-    \\  reply      Reply to a comment, such as 2.1
-    \\  resolve    Mark comments as handled (unresolve: open them again)
-    \\  react      Answer with a reaction: ok, not-sure, explain, what, done
-    \\  ask        Ask an agent to look at one
-    \\  wait       Wait until an agent is asked to look
+    \\  issue      create list show edit close reopen delete history
+    \\             start link depends relate unrelate label unlabel block unblock
+    \\             import
+    \\  pr         create list show edit close reopen delete history
+    \\             diff ready draft approve request-changes check update merge
+    \\             link unlink (also: proposal)
+    \\  comment    add reply edit delete resolve unresolve react
+    \\             (`lh comment <id> <text>` adds one)
+    \\  agent      ask: ask an agent to look at one; wait: until one is asked
     \\  attach     Attach files
-    \\  close      Close one (reopen: open it again)
-    \\  delete     Delete an issue, a proposal or a comment you wrote
-    \\  history    Show the texts before each edit
     \\
     \\Daily work:
     \\  status     Base branch, current branch, issues, proposals and patterns
@@ -135,9 +143,36 @@ const usage =
     \\  config     Show or change settings such as base_branch (get, set)
     \\  update     Bring .localhub/ up to date after upgrading lh
     \\  uninstall  Remove what init and update set up (--purge: .localhub/ too)
-    \\  install-claude    Add lh's skills and hooks to Claude Code (--global: for
-    \\                    all projects)
-    \\  uninstall-claude  Remove them
+    \\  claude     install: add lh's skills and hooks to Claude Code (--global: for
+    \\             all projects); uninstall: remove them
+    \\  hook       session-start track flush check-deny log-permission ask-watch
+    \\             run-job generate safe-rm: what Claude Code hooks and lh run
+    \\
+    \\Other:
+    \\  guide      How to use lh, task by task (`lh guide <topic>` for one)
+    \\  help       This help (`lh help <command> [<verb>]` for one command)
+    \\  version    Show the version (also --version)
+    \\
+    \\The older short forms still work, such as lh show, lh reply, lh ask,
+    \\lh install-claude and lh session-start.
+    \\
+    \\New to lh: lh guide.  Every option of a command: lh <command> [<verb>] --help
+    \\
+;
+
+const agent_usage =
+    \\Usage: lh agent <verb> [args]
+    \\
+    \\  ask <id> [<note>] | <id> --cancel
+    \\                 Ask an agent to look at an issue or a proposal
+    \\  wait [<id>...] Wait until someone asks an agent to look
+    \\
+    \\Each verb: lh agent <verb> --help
+    \\
+;
+
+const hook_usage =
+    \\Usage: lh hook <name> [args]
     \\
     \\Run by Claude Code hooks, not by hand. Outside a localhub project they do nothing:
     \\  session-start   Tell a session how to use lh, and the policy
@@ -151,13 +186,10 @@ const usage =
     \\  run-job         Run a job of commands in the background
     \\
     \\Other:
-    \\  safe-rm    Delete files inside the current directory or /tmp
-    \\  generate   Print the hook settings and the skills
-    \\  guide      How to use lh, task by task (`lh guide <topic>` for one)
-    \\  help       This help (`lh help <command>` for one command)
-    \\  version    Show the version (also --version)
+    \\  generate        Print the hook settings and the skills
+    \\  safe-rm         Delete files inside the current directory or /tmp
     \\
-    \\New to lh: lh guide.  Every option of a command: lh <command> --help
+    \\Each one: lh hook <name> --help
     \\
 ;
 
@@ -188,7 +220,7 @@ fn commandUsage(cmd: Command) []const u8 {
         \\
         \\Remove the project's registration in the global config, and what an
         \\older lh wrote outside .localhub/, as `lh update` does. Files you edited
-        \\are kept. `lh uninstall-claude` removes the skills and hooks.
+        \\are kept. `lh claude uninstall` removes the skills and hooks.
         \\  --dry-run  Show what would change without changing anything
         \\  --purge    Also delete .localhub/ (issues, proposals, memory)
         \\
@@ -204,28 +236,52 @@ fn commandUsage(cmd: Command) []const u8 {
         \\  --no-open  With --web: print its URL only
         \\
         ,
+        .issue => issue_cmd.usage,
+        .config => config_cmd.usage,
+        .guide => guide_cmd.usage,
+        .serve => serve_cmd.usage,
+        .proposal, .pr => proposal_cmd.usage,
+        .comment => item_cmd.comment_usage,
+        .agent => agent_usage,
+        .claude => install_claude_cmd.usage ++ "\n" ++ install_claude_cmd.uninstall_usage,
+        .hook => hook_usage,
+        .attach => attach_cmd.usage,
+        .show, .edit, .close, .reopen, .delete, .history => unreachable, // writeUsage
+        .memory => memory_cmd.usage,
+        .policy => policy_cmd.usage,
+        .command => command_cmd.usage,
+        .run => run_cmd.usage,
+        .trigger => trigger_cmd.usage,
+        .label => label_cmd.usage,
+        .settings => settings_cmd.usage,
+        .help, .version => usage,
+    };
+}
+
+fn hookUsage(name: Hook) []const u8 {
+    return switch (name) {
         .track =>
-        \\Usage: lh track [<file>]
+        \\Usage: lh hook track [<file>]
         \\
         \\PostToolUse hook: record an edited file path. Without <file>, read the
         \\hook JSON from stdin.
         \\
         ,
         .flush =>
-        \\Usage: lh flush
+        \\Usage: lh hook flush
         \\
         \\Stop hook: record the edited files on the current branch's issue.
         \\
         ,
         .@"check-deny" =>
-        \\Usage: lh check-deny
+        \\Usage: lh hook check-deny
         \\
         \\PreToolUse hook: read the hook JSON from stdin and deny destructive Bash
         \\commands. See README "Denied commands".
         \\
         ,
         .@"log-permission" =>
-        \\Usage: lh log-permission
+        \\Usage: lh hook log-permission
         \\
         \\PermissionRequest hook: read the hook JSON from stdin and append one line
         \\to .localhub/permission.log, such as
@@ -234,27 +290,10 @@ fn commandUsage(cmd: Command) []const u8 {
         \\passes 256 KiB. Outside a localhub project it does nothing.
         \\
         ,
-        .issue => issue_cmd.usage,
-        .config => config_cmd.usage,
-        .guide => guide_cmd.usage,
         .@"ask-watch" => ask_watch_cmd.usage,
         .@"session-start" => session_start_cmd.usage,
-        .@"install-claude" => install_claude_cmd.usage,
-        .@"uninstall-claude" => install_claude_cmd.uninstall_usage,
-        .wait => wait_cmd.usage,
-        .serve => serve_cmd.usage,
-        .proposal, .pr => proposal_cmd.usage,
-        .attach => attach_cmd.usage,
-        .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => unreachable, // writeUsage
-        .memory => memory_cmd.usage,
-        .policy => policy_cmd.usage,
-        .command => command_cmd.usage,
-        .run => run_cmd.usage,
-        .trigger => trigger_cmd.usage,
-        .label => label_cmd.usage,
-        .settings => settings_cmd.usage,
         .@"run-job" =>
-        \\Usage: lh run-job <id>
+        \\Usage: lh hook run-job <id>
         \\
         \\Run a job of commands: what lh starts in the background for the pages and
         \\the triggers.
@@ -262,17 +301,38 @@ fn commandUsage(cmd: Command) []const u8 {
         ,
         .generate => generate_cmd.usage,
         .@"safe-rm" => safe_rm_cmd.usage,
-        .help, .version => usage,
     };
 }
 
-fn writeUsage(io: std.Io, cmd: Command) !void {
-    if (itemCommand(cmd)) |item| return item_cmd.writeUsage(io, item);
+/// The help of a command, or of its verb `sub` where that has one of its own.
+fn writeUsage(io: std.Io, cmd: Command, sub: ?[]const u8) !void {
+    const verb = sub orelse "";
+    switch (cmd) {
+        .issue, .proposal, .pr => if (item_cmd.sharedCommand(verb)) |item| {
+            return item_cmd.writeUsage(io, item, if (cmd == .issue) .issue else .proposal);
+        },
+        .comment => if (item_cmd.commentCommand(verb)) |item| return item_cmd.writeUsage(io, item, .comment),
+        .agent => if (std.meta.stringToEnum(Agent, verb)) |agent| return switch (agent) {
+            .ask => item_cmd.writeUsage(io, .ask, .agent),
+            .wait => cli.write(io, wait_cmd.usage),
+        },
+        .claude => if (std.meta.stringToEnum(Claude, verb)) |claude| return cli.write(io, switch (claude) {
+            .install => install_claude_cmd.usage,
+            .uninstall => install_claude_cmd.uninstall_usage,
+        }),
+        .hook => if (std.meta.stringToEnum(Hook, verb)) |name| return cli.write(io, hookUsage(name)),
+        inline .show, .edit, .close, .reopen, .delete, .history => |tag| {
+            return item_cmd.writeUsage(io, @field(item_cmd.Command, @tagName(tag)), .none);
+        },
+        else => {},
+    }
     try cli.write(io, commandUsage(cmd));
 }
 
-fn itemCommand(cmd: Command) ?item_cmd.Command {
-    return std.meta.stringToEnum(item_cmd.Command, @tagName(cmd));
+/// The verb of `lh <group> <verb>`, such as `install` of `lh claude install`.
+fn verbOf(comptime E: type, io: std.Io, group: Command, sub_args: []const [:0]const u8) E {
+    return std.meta.stringToEnum(E, sub_args[0]) orelse
+        cli.fail(io, "unknown {t} verb: {s} (run `lh help {t}`)", .{ group, sub_args[0], group });
 }
 
 fn isHelpFlag(arg: []const u8) bool {
@@ -282,14 +342,15 @@ fn isHelpFlag(arg: []const u8) bool {
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
-    const all_args = try init.minimal.args.toSlice(init.arena.allocator());
+    const arena = init.arena.allocator();
+    const all_args = try init.minimal.args.toSlice(arena);
     // `lh --root <path> <command> ...`: the project to work on.
     var root: ?[]const u8 = null;
-    var args = all_args;
+    var args: []const [:0]const u8 = all_args;
     if (all_args.len > 1 and std.mem.eql(u8, all_args[1], "--root")) {
         if (all_args.len < 3) cli.fail(io, "--root needs a path (run `lh help`)", .{});
         root = all_args[2];
-        args = try std.mem.concat(init.arena.allocator(), [:0]const u8, &.{ all_args[0..1], all_args[3..] });
+        args = try std.mem.concat(arena, [:0]const u8, &.{ all_args[0..1], all_args[3..] });
     }
 
     if (args.len < 2 or isHelpFlag(args[1])) {
@@ -297,24 +358,31 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    args = try expandAlias(arena, args, 1);
     const name = if (std.mem.eql(u8, args[1], "--version")) "version" else args[1];
     const cmd = std.meta.stringToEnum(Command, name) orelse
         cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[1]});
 
     // --help anywhere shows the command's help instead of running it, so `lh init --help` cannot init.
     for (args[2..]) |arg| {
-        if (isHelpFlag(arg)) return writeUsage(io, cmd);
+        if (isHelpFlag(arg)) return writeUsage(io, cmd, if (isHelpFlag(args[2])) null else args[2]);
     }
     if (cmd == .help and args.len > 2) {
-        const target = std.meta.stringToEnum(Command, args[2]) orelse
+        const help_args = try expandAlias(arena, args, 2);
+        const target = std.meta.stringToEnum(Command, help_args[2]) orelse
             cli.fail(io, "unknown command: {s} (run `lh help`)", .{args[2]});
-        return writeUsage(io, target);
+        return writeUsage(io, target, if (help_args.len > 3) help_args[3] else null);
+    }
+    // These need a verb: alone, they show what they have.
+    switch (cmd) {
+        .comment, .agent, .claude, .hook => if (args.len == 2) return writeUsage(io, cmd, null),
+        else => {},
     }
 
-    paths.invocation_dir = try std.process.currentPathAlloc(io, init.arena.allocator());
+    paths.invocation_dir = try std.process.currentPathAlloc(io, arena);
     paths.git_dir = paths.invocation_dir;
     if (root) |path| {
-        const absolute = try paths.fromInvocation(init.arena.allocator(), path);
+        const absolute = try paths.fromInvocation(arena, path);
         paths.enter(io, absolute) catch |err| cli.fail(io, "--root {s}: {t}", .{ path, err });
         if (cmd != .init and !files.exists(io, paths.localhub_dir)) {
             cli.fail(io, "--root {s}: not a localhub project (it has no {s}/)", .{ path, paths.localhub_dir });
@@ -323,17 +391,21 @@ pub fn main(init: std.process.Init) !void {
     }
 
     switch (cmd) {
-        .init, .serve, .generate, .@"safe-rm", .guide, .help, .version => {},
+        .init, .serve, .guide, .help, .version => {},
         // In a project for it, anywhere with --global.
-        .@"install-claude", .@"uninstall-claude" => _ = try paths.enterProjectRoot(gpa, io),
-        .track, .flush, .@"check-deny", .@"log-permission", .@"ask-watch", .@"session-start" => return runHook(init, cmd, args[2..], true),
-        else => {
-            if (!try paths.enterProjectRoot(gpa, io)) {
-                cli.fail(io, "not a localhub project (run `lh init` first)", .{});
-            }
+        .claude => _ = try paths.enterProjectRoot(gpa, io),
+        .hook => switch (verbOf(Hook, io, cmd, args[2..])) {
+            .generate, .@"safe-rm" => {},
+            .@"run-job" => try enterProject(gpa, io),
+            else => |hook_name| return runHook(init, hook_name, args[3..], true),
         },
+        else => try enterProject(gpa, io),
     }
     return dispatchOrFail(init, cmd, args);
+}
+
+fn enterProject(gpa: std.mem.Allocator, io: std.Io) !void {
+    if (!try paths.enterProjectRoot(gpa, io)) cli.fail(io, "not a localhub project (run `lh init` first)", .{});
 }
 
 fn dispatchOrFail(init: std.process.Init, cmd: Command, args: []const [:0]const u8) !void {
@@ -347,14 +419,14 @@ fn dispatchOrFail(init: std.process.Init, cmd: Command, args: []const [:0]const 
 /// Runs a hook on the hook JSON from stdin. With `find_project`, in the project
 /// found from the input's cwd, and not at all outside one. Errors are ignored,
 /// so a hook never blocks Claude Code; check-deny denies on its own errors.
-fn runHook(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8, find_project: bool) void {
+fn runHook(init: std.process.Init, name: Hook, sub_args: []const [:0]const u8, find_project: bool) void {
     const gpa = init.gpa;
     const io = init.io;
     const arena = init.arena.allocator();
-    const has_file_arg = cmd == .track and sub_args.len > 0;
+    const has_file_arg = name == .track and sub_args.len > 0;
     const input = if (has_file_arg) "" else hook.readInput(arena, io);
     if (find_project and !(hook.enterProject(arena, io, input) catch false)) return;
-    switch (cmd) {
+    switch (name) {
         .track => track_cmd.run(arena, io, sub_args, input),
         .flush => flush_cmd.run(gpa, io),
         .@"check-deny" => check_deny_cmd.run(arena, io, input) catch {},
@@ -372,14 +444,24 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .init => try init_cmd.run(gpa, io, init.environ_map, sub_args),
         .update => try update_cmd.run(gpa, io, init.environ_map, sub_args),
         .uninstall => try uninstall_cmd.run(gpa, io, init.environ_map, sub_args),
-        .@"install-claude" => try install_claude_cmd.install(init.arena.allocator(), io, init.environ_map, sub_args, files.exists(io, paths.localhub_dir)),
-        .@"uninstall-claude" => try install_claude_cmd.uninstall(init.arena.allocator(), io, init.environ_map, sub_args, files.exists(io, paths.localhub_dir)),
+        .claude => {
+            const in_project = files.exists(io, paths.localhub_dir);
+            const arena = init.arena.allocator();
+            switch (verbOf(Claude, io, cmd, sub_args)) {
+                .install => try install_claude_cmd.install(arena, io, init.environ_map, sub_args[1..], in_project),
+                .uninstall => try install_claude_cmd.uninstall(arena, io, init.environ_map, sub_args[1..], in_project),
+            }
+        },
         .issue => try app.run(init, sub_args, issue_cmd.run),
         .proposal, .pr => try app.run(init, sub_args, proposal_cmd.run),
+        .comment => try app.run(init, sub_args, item_cmd.runComment),
+        .agent => try app.run(init, sub_args[1..], switch (verbOf(Agent, io, cmd, sub_args)) {
+            .ask => item_cmd.runFor(.ask, .agent),
+            .wait => &wait_cmd.run,
+        }),
         .attach => try app.run(init, sub_args, attach_cmd.run),
-        .wait => try app.run(init, sub_args, wait_cmd.run),
-        inline .show, .edit, .comment, .reply, .delete, .history, .resolve, .unresolve, .react, .ask, .close, .reopen => |tag| {
-            try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag))));
+        inline .show, .edit, .close, .reopen, .delete, .history => |tag| {
+            try app.run(init, sub_args, item_cmd.runFor(@field(item_cmd.Command, @tagName(tag)), .none));
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .policy => try app.run(init, sub_args, policy_cmd.run),
@@ -387,15 +469,17 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .run => try app.run(init, sub_args, run_cmd.run),
         .trigger => try app.run(init, sub_args, trigger_cmd.run),
         .label => try app.run(init, sub_args, label_cmd.run),
-        .@"run-job" => try app.run(init, sub_args, run_cmd.runJob),
         .status => try app.run(init, sub_args, status_cmd.run),
         .settings => try app.run(init, sub_args, settings_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
         .guide => try guide_cmd.run(io, sub_args),
-        .generate => try generate_cmd.run(io, sub_args),
-        .track, .flush, .@"check-deny", .@"log-permission", .@"ask-watch", .@"session-start" => runHook(init, cmd, sub_args, false),
-        .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args),
+        .hook => switch (verbOf(Hook, io, cmd, sub_args)) {
+            .generate => try generate_cmd.run(io, sub_args[1..]),
+            .@"safe-rm" => try safe_rm_cmd.run(gpa, io, sub_args[1..]),
+            .@"run-job" => try app.run(init, sub_args[1..], run_cmd.runJob),
+            else => |name| runHook(init, name, sub_args[1..], false),
+        },
         .help => try cli.write(io, usage),
         .version => try cli.write(io, "lh " ++ version ++ "\n"),
     }

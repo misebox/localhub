@@ -1,4 +1,4 @@
-//! What `lh show` tells first: the waiting request, and what changed since the
+//! What `lh issue show` and `lh pr show` tell first: the waiting request, and what changed since the
 //! agent last looked.
 
 const std = @import("std");
@@ -44,7 +44,7 @@ pub const Changes = struct {
 
 pub const Commit = struct { hash: []const u8, subject: []const u8 };
 
-/// Called once by `lh show`. For an agent, the request counts as seen after it.
+/// Called once by `lh issue show` and `lh pr show`. For an agent, the request counts as seen after it.
 pub fn start(app: *App, id: u32) !Visit {
     const db = &app.db;
     if (app.by.author.kind == .human) return .{ .request = try items.findRequest(db, app.arena, id), .changes = null };

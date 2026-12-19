@@ -1,4 +1,4 @@
-//! `lh wait`: ends when someone asks an agent to look.
+//! `lh agent wait`: ends when someone asks an agent to look.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
@@ -9,14 +9,14 @@ const db_mod = @import("../lib/db.zig");
 
 const items = db_mod.items;
 
-const syntax = "lh wait [<id>...]";
+const syntax = "lh agent wait [<id>...]";
 const poll_interval: std.Io.Duration = .fromSeconds(1);
 
 pub const usage = "Usage: " ++ syntax ++
     \\
     \\
     \\Wait until someone asks an agent to look at one of these issues and
-    \\proposals with `lh ask` or the "Ask agent" button, then print the request.
+    \\proposals with `lh agent ask` or the "Ask agent" button, then print the request.
     \\Without <id>, wait for a request on any. It ends at once if one waits already.
     \\An agent runs this in the background while it waits for an answer.
     \\

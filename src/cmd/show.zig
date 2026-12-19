@@ -1,4 +1,4 @@
-//! `lh show`: an issue or a proposal as text.
+//! `lh issue show` and `lh pr show`: an issue or a proposal as text.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;

@@ -6,6 +6,7 @@ const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const item_cmd = @import("item.zig");
 const lists = @import("../api/lists.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
@@ -66,9 +67,14 @@ pub const usage =
     \\                           JSON. --web: in the browser, while `lh serve`
     \\                           runs
     \\
-    \\show, edit, comment, close and delete work on issues and proposals alike:
-    \\lh show 3, lh close 3, ... (`lh help` lists them). `lh edit 3 --type bug`
-    \\changes the type of an issue ("" for none).
+    \\Shared with proposals (`lh issue <verb> --help` for each):
+    \\  show <id> [--json | --web]
+    \\                       The issue with its comments, branches and events
+    \\  edit <id> [--title <title>] [--body <text>] [--type <type>]
+    \\                       Change its title, text or type ("" for none)
+    \\  close <id>, reopen <id>, delete <id>, history <id>
+    \\
+    \\Comments go with `lh comment`.
     \\
     \\Types: an issue has one, or none until it is classified.
     \\  bug       something does not work as it should; finding the cause too
@@ -95,6 +101,7 @@ const Subcommand = enum { create, import, depends, relate, unrelate, label, unla
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
+    if (item_cmd.sharedCommand(list_args[0])) |command| return item_cmd.runIn(app, command, .issue, list_args[1..]);
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown issue subcommand: {s} (run `lh issue --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {

@@ -143,9 +143,9 @@ fn show(app: *App, id: u32) !void {
     try cli.write(app.io, try running.readLog(app, entry.run));
 }
 
-/// `lh run-job <id>`: what lh starts in the background, not by hand.
+/// `lh hook run-job <id>`: what lh starts in the background, not by hand.
 pub fn runJob(app: *App, list_args: []const [:0]const u8) anyerror!void {
-    if (list_args.len != 1) app.fail("usage: lh run-job <id>", .{});
-    const id = args_mod.parseNumber(list_args[0]) orelse app.fail("usage: lh run-job <id>", .{});
+    if (list_args.len != 1) app.fail("usage: lh hook run-job <id>", .{});
+    const id = args_mod.parseNumber(list_args[0]) orelse app.fail("usage: lh hook run-job <id>", .{});
     try running.runJob(app, id);
 }

@@ -30,7 +30,7 @@ pub fn skillContent(comptime skill: Skill, comptime global: bool) []const u8 {
     return "---\nname: " ++ skill.name ++ "\ndescription: " ++ skill.description ++ "\n" ++ invocation ++ "---\n\n" ++ skill.body;
 }
 
-/// Where `lh install-claude` writes: the project's .claude/, or with --global
+/// Where `lh claude install` writes: the project's .claude/, or with --global
 /// the user's ~/.claude/ ($CLAUDE_CONFIG_DIR if that is set).
 pub const Place = struct {
     global: bool,
@@ -65,12 +65,23 @@ pub const Place = struct {
         return std.fs.path.join(arena, &.{ place.dir, "skills", name, "SKILL.md" });
     }
 
+    /// How lh's hooks are in the settings file.
+    pub fn hooks(place: Place, arena: Allocator, io: Io) Hooks {
+        const read = files.readOptional(io, arena, place.settings, 1 << 20) catch return .none;
+        const text = read orelse return .none;
+        if (std.mem.find(u8, text, "\"lh hook session-start\"") != null) return .current;
+        return if (std.mem.find(u8, text, "\"lh session-start\"") != null) .older else .none;
+    }
+
     /// Whether lh's hooks are in the settings file.
     pub fn isInstalled(place: Place, arena: Allocator, io: Io) bool {
-        const text = files.readOptional(io, arena, place.settings, 1 << 20) catch return false;
-        return std.mem.find(u8, text orelse return false, "\"lh session-start\"") != null;
+        return place.hooks(arena, io) != .none;
     }
 };
+
+/// lh's hooks in a settings file: none, with the older command names such as
+/// `lh session-start`, or as `lh claude install` writes them now.
+pub const Hooks = enum { none, older, current };
 
 /// Whether lh's hooks are in the project's settings or the user's.
 pub fn isInstalledAnywhere(arena: Allocator, io: Io, environ: *const std.process.Environ.Map) bool {
@@ -136,8 +147,15 @@ pub fn saveRecord(io: Io, path: []const u8, record: []const u8) !void {
 
 // ---- Settings ----
 
-/// Hook commands that lh no longer registers: older versions' scripts.
+/// Hook commands that lh no longer registers: older versions' scripts and
+/// command names. Installing again replaces them with the template's.
 pub const legacy_hook_commands = [_][]const u8{
+    "lh session-start",
+    "lh track",
+    "lh ask-watch",
+    "lh flush",
+    "lh check-deny",
+    "lh log-permission",
     "lh review-watch record",
     "lh review-watch check",
     "$CLAUDE_PROJECT_DIR/.claude/hooks/check-deny.sh",
@@ -370,13 +388,16 @@ test mergeSettings {
     const arena = arena_state.allocator();
 
     const input =
-        \\{"model":"x","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.localhub/hooks/check-deny.sh"}]}]}}
+        \\{"model":"x","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.localhub/hooks/check-deny.sh"}]}],
+        \\ "SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"lh session-start"}]}]}}
     ;
     var value = try std.json.parseFromSliceLeaky(Value, arena, input, .{});
     try std.testing.expect(try mergeSettings(arena, &value));
     const out = try std.json.Stringify.valueAlloc(arena, value, .{});
     try std.testing.expect(std.mem.find(u8, out, ".localhub/hooks") == null);
-    try std.testing.expect(std.mem.find(u8, out, "\"lh check-deny\"") != null);
+    try std.testing.expect(std.mem.find(u8, out, "\"lh session-start\"") == null);
+    try std.testing.expect(std.mem.find(u8, out, "\"lh hook session-start\"") != null);
+    try std.testing.expect(std.mem.find(u8, out, "\"lh hook check-deny\"") != null);
     try std.testing.expect(std.mem.find(u8, out, "\"model\":\"x\"") != null);
     try std.testing.expect(!try mergeSettings(arena, &value));
 

@@ -363,7 +363,7 @@ fn checkWords(arena: Allocator, all_words: []const []const u8, after_pipe: bool,
     }
     if (std.mem.eql(u8, name, "git")) return checkGit(args);
     if (std.mem.eql(u8, name, "rm")) {
-        if (hasShort(args, "rR") or hasLong(args, "--recursive", 3)) return "rm -r は禁止 (lh safe-rm を使用してください)";
+        if (hasShort(args, "rR") or hasLong(args, "--recursive", 3)) return "rm -r は禁止 (lh hook safe-rm を使用してください)";
         return null;
     }
     if (std.mem.eql(u8, name, "chmod")) {
@@ -680,7 +680,7 @@ test "allows ordinary commands" {
         "git log # git reset --hard",
         "git commit -F - <<'EOF'\nDo not run git reset --hard or rm -rf\nEOF",
         "cat <<-\"EOF\"\n\t$(git reset --hard)\n\tEOF",
-        "lh safe-rm build",
+        "lh hook safe-rm build",
     }) |command| try expectAllowed(command);
 }
 

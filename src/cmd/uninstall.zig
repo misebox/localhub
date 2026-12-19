@@ -51,7 +51,7 @@ pub fn run(gpa: Allocator, io: Io, environ: *const std.process.Environ.Map, args
     }
 
     if (claude.Place.project.isInstalled(arena, io)) {
-        try cli.write(io, "\nlh's skills and hooks are still in .claude/: remove them with `lh uninstall-claude`.\n");
+        try cli.write(io, "\nlh's skills and hooks are still in .claude/: remove them with `lh claude uninstall`.\n");
     }
 }
 
