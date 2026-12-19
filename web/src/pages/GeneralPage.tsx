@@ -3,16 +3,16 @@ import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
 import type { Branch, Repository, Triggers } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { Checkbox, Select, Skeleton, TextField } from "../ui";
 
-export function SettingsPage() {
+export function GeneralPage() {
   const repository = createRemote<Repository>(() => "/api/repository");
   const list = createRemote<{ branches: Branch[] }>(() => "/api/branches");
   const triggers = createRemote<Triggers>(() => "/api/triggers");
   return (
     <>
-      <ProjectHeader tab="Settings" />
+      <SettingsHeader tab="General" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <SettingsForm
           repository={repository()}

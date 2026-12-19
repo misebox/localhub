@@ -84,9 +84,11 @@ const NAV: { section: Section; path: string }[] = [
   { section: "Issues", path: "/issues" },
   { section: "Proposals", path: "/proposals" },
   { section: "Branches", path: "/branches" },
-  { section: "Project", path: "/project" },
+  { section: "Docs", path: "/docs" },
+  { section: "Settings", path: "/settings" },
 ];
 
+/** The project menu: the parts of the open project. */
 function ProjectNav() {
   const location = useLocation();
   const current = () =>
@@ -97,7 +99,7 @@ function ProjectNav() {
         {(link) => (
           <a
             href={to(link.path)}
-            data-active={current() === link.section ? "" : undefined}
+            class={{ "is-current": current() === link.section }}
             aria-current={current() === link.section ? "page" : undefined}
           >
             {link.section}

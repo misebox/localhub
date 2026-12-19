@@ -14,7 +14,7 @@ import {
 import { JobSummary } from "../commands/JobSummary.tsx";
 import { commandHref, parseLines } from "../commands/runs.ts";
 import { PageForm } from "../components/PageForm.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { to } from "../project.ts";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import {
@@ -42,8 +42,8 @@ const listOrAll = (patterns: readonly string[]) =>
 
 const pathOf = (name: string) => `/api/triggers/${encodeURIComponent(name)}`;
 
-const triggerHref = (name: string) => to(`/project/triggers/${encodeURIComponent(name)}`);
-const LIST_HREF = "/project/triggers";
+const triggerHref = (name: string) => to(`/settings/triggers/${encodeURIComponent(name)}`);
+const LIST_HREF = "/settings/triggers";
 
 const commandNames = () => {
   const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
@@ -103,7 +103,7 @@ export function TriggersPage() {
 
   return (
     <>
-      <ProjectHeader tab="Triggers" />
+      <SettingsHeader tab="Triggers" />
       <Alert variant="warning">
         The triggers run code that an agent may have written, without asking. Keep commands that
         hold production keys or passwords out of them.
@@ -120,7 +120,7 @@ export function TriggersPage() {
           <p>
             <a
               class="so-button so-button--primary so-button--md"
-              href={to("/project/triggers/new")}
+              href={to("/settings/triggers/new")}
             >
               Add trigger
             </a>
@@ -150,7 +150,7 @@ export function NewTriggerPage() {
   const navigate = useNavigate();
   return (
     <>
-      <ProjectHeader tab="Triggers" />
+      <SettingsHeader tab="Triggers" />
       <h2>Add a trigger</h2>
       <Loading fallback={<Skeleton height="16rem" />}>
         <TriggerForm
@@ -192,7 +192,7 @@ export function TriggerPage() {
   const [isDeleting, setIsDeleting] = createSignal(false);
   return (
     <>
-      <ProjectHeader tab="Triggers" />
+      <SettingsHeader tab="Triggers" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <Show when={found.trigger()} fallback={<NoTrigger name={params.name} />}>
           {(trigger) => (
@@ -241,7 +241,7 @@ export function EditTriggerPage() {
   const [isDeleting, setIsDeleting] = createSignal(false);
   return (
     <>
-      <ProjectHeader tab="Triggers" />
+      <SettingsHeader tab="Triggers" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <Show when={found.trigger()} fallback={<NoTrigger name={params.name} />}>
           {(trigger) => (

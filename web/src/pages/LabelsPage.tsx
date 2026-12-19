@@ -4,7 +4,7 @@ import { createRemote } from "../api/createRemote.ts";
 import type { LabelColor, LabelEntry, LabelList } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { LabelChip } from "../components/LabelChip.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { listHref } from "../lists/listQuery.ts";
@@ -27,7 +27,7 @@ export function LabelsPage() {
   const [isAdding, setIsAdding] = createSignal(false);
   return (
     <>
-      <ProjectHeader tab="Labels" />
+      <SettingsHeader tab="Labels" />
       <p class="muted">
         Names of your own to group issues. A label is made here, or the first time an issue gets it,
         on the page of the issue or with <code>lh issue label</code>.

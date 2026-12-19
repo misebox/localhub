@@ -296,7 +296,8 @@ header.top nav a:hover {
   color: var(--ink);
   text-decoration: none;
 }
-header.top nav a[data-active] {
+/* Not [data-active]: the router puts that on the link to the project's root on every page of it. */
+header.top nav a.is-current {
   color: var(--ink);
   background: var(--soft);
 }

@@ -93,7 +93,7 @@ Labels are names of your own to group issues; an issue may have several.
   is made; `lh issue label 2 UI` and `lh issue unlabel 2 UI` change them.
 - A new name makes a label, with a color of its own.
 - `lh issue list --label UI --label auth` lists the issues that have both.
-- `lh label list|rename|color|delete` and Project > Labels in the pages
+- `lh label list|rename|color|delete` and Settings > Labels in the pages
   manage them.
 
 `--depends 1` means the issue waits for #1:
@@ -379,7 +379,7 @@ proposals merge to.
 - Branches already started keep the base they were created from.
 
 Use `lh config set` rather than editing `.localhub/config`.
-`lh config --help` lists every key. The Project page of `lh serve` has the
+`lh config --help` lists every key. Settings > General in `lh serve` has the
 settings too.
 
 ## policy: rules for all work
@@ -388,7 +388,7 @@ settings too.
     lh policy set --file rules.md
 
 The policy is Markdown with the rules that every issue and proposal follows.
-The Project page of `lh serve` shows and edits it.
+Settings > Policy in `lh serve` shows and edits it.
 
 - Claude Code gets it when a session starts, from the hook
   `lh session-start`. A running session keeps the one it has read.
@@ -408,7 +408,7 @@ The Project page of `lh serve` shows and edits it.
 
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh session-start`.
-- Project > Memory in `lh serve` lists them, and adds, edits and deletes them.
+- Settings > Memory in `lh serve` lists them, and adds, edits and deletes them.
 
 ## safety: commands Claude may not run
 

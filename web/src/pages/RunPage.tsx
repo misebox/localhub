@@ -10,7 +10,7 @@ import { AuthorName } from "../components/AuthorName.tsx";
 import { CommitLink } from "../components/CommitLink.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
 import { createTask } from "../item/createTask.ts";
@@ -40,7 +40,7 @@ export function RunPage() {
 
   return (
     <>
-      <ProjectHeader tab="Commands" />
+      <SettingsHeader tab="Commands" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <h2>
           Run {run().id}:{" "}

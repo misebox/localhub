@@ -73,7 +73,7 @@ issue は作るときに種類を 1 つ選べる。選ばなければ未分類�
 
 issue にはラベルをいくつでも付けられる。proposal には付けない（つながる issue のラベルで追える）。
 
-- ラベルは、名前を初めて issue に付けたときか、Project の Labels タブの Add label で作ったときにできる。名前の変更、色の変更、削除は `lh label` と Labels タブで行う。
+- ラベルは、名前を初めて issue に付けたときか、Settings の Labels タブの Add label で作ったときにできる。名前の変更、色の変更、削除は `lh label` と Labels タブで行う。
 - 名前は前後の空白を除き、1〜16 文字。文字数は Unicode のコードポイントで数える。間の空白と日本語は使える。制御文字は使えない。
 - 名前は大文字と小文字を区別せずに一意。付けるときと絞り込むときも区別しない。
 - 色は次の 16 色のどれか。色相を離してあり、明るい背景でも暗い背景でも読める。新しいラベルには、使っているラベルが最も少ない色を選ぶ。同じ数なら、この並びを 7 つずつ進んだ順（`red`、`teal`、`magenta`、`green`、…）で先のものを選び、最初のラベルどうしの色相を離す。DB には色の名前を入れる。
@@ -451,7 +451,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 方針は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
 
-メモリは、CLI（`lh memory add`、`edit`、`forget`）、API、Project > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
+メモリは、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。
 
 ## Claude Code との連携
 
@@ -604,7 +604,7 @@ GitHub Actions の `paths` と同じ書き方。ブランチと変更範囲で�
 
 #### マージの条件
 
-- マージ前に成功が必要なトリガーは、トリガーではなくマージの設定で選ぶ（Project > Settings、`lh trigger require`）。選べるのは、契機に `proposal` を含むトリガー。
+- マージ前に成功が必要なトリガーは、トリガーではなくマージの設定で選ぶ（Settings > General、`lh trigger require`）。選べるのは、契機に `proposal` を含むトリガー。
 - 選んだトリガーのうち、その proposal でブランチと変更範囲に当たるものが、すべて最新の commit で `proposal` のジョブとして成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
 - 当たらないトリガーは、マージの条件に数えない。
 - 選んだかどうかはトリガーの印として DB に持ち、名前を変えても外れない。契機から `proposal` を外したトリガーは外れる。
@@ -1121,20 +1121,20 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/` | open の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
 | `/issues`、`/proposals` | 一覧。状態（Open と Closed。それぞれの件数を出す）、タイトル、種類とラベル（issue だけ）、判定（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成。一覧の右上のボタンから開く |
-| `/branches` | ブランチの一覧。上部メニューの Branches。Add branch でブランチを作る。各行の Delete は、削除できるブランチでだけ押せる |
-| `/project` | 方針。表示と編集 |
-| `/project/memory` | メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
-| `/project/commands` | コマンドの一覧と登録 |
-| `/project/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
-| `/project/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
-| `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
-| `/project/triggers` | トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
-| `/project/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |
-| `/project/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
-| `/project/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
-| `/project/labels` | ラベルの名前と色の変更、削除 |
-| `/project/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイルを並べ、選んだものを出す。`file` がなければ最初のもの（README があれば README） |
-| `/project/settings` | 設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
+| `/branches` | ブランチの一覧。project menu の Branches。Add branch でブランチを作る。各行の Delete は、削除できるブランチでだけ押せる |
+| `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイルを並べ、選んだものを出す。`file` がなければ最初のもの（README があれば README） |
+| `/settings` | Settings の Policy タブ。方針の表示と編集 |
+| `/settings/memory` | Memory タブ。メモリの一覧と検索、追加、編集、削除。削除は確かめてから行う |
+| `/settings/commands` | Commands タブ。コマンドの一覧と登録 |
+| `/settings/commands/<name>` | コマンドの内容とランの一覧。Edit と Delete を置く |
+| `/settings/commands/<name>/edit` | コマンドの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
+| `/settings/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
+| `/settings/triggers` | Triggers タブ。トリガーの一覧。マージの条件に入っているトリガーに印を付ける |
+| `/settings/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ |
+| `/settings/triggers/<name>` | トリガーの内容。契機、ブランチ、パス、順に実行するコマンド、マージの条件に入っているか、ベースブランチでの最新のジョブを出し、Edit と Delete を置く |
+| `/settings/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
+| `/settings/labels` | Labels タブ。ラベルの名前と色の変更、削除 |
+| `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
 | `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
@@ -1145,10 +1145,10 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Docs、Settings。
+- 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Settings。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
 
 - 一覧の行は、当てはまれば Draft、Merged、Blocked のバッジを状態の横に出す。item の見出しは状態と印を出す。
-- 幅 640px 以下では、上部メニューを 2 行目に出し、入りきらなければ横にスクロールする。item の見出しのボタンはメタ情報の下に並べ、見出しが縮むと隠れる。
+- 幅 640px 以下では、project menu を 2 行目に出し、入りきらなければ横にスクロールする。item の見出しのボタンはメタ情報の下に並べ、見出しが縮むと隠れる。
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。

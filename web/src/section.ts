@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 
-/** The parts of a project that the top bar links to. */
-export type Section = "Overview" | "Issues" | "Proposals" | "Branches" | "Project";
+/** The parts of a project that the project menu in the top bar links to. */
+export type Section = "Overview" | "Issues" | "Proposals" | "Branches" | "Docs" | "Settings";
 
 type ItemKind = "issue" | "proposal";
 
@@ -16,6 +16,7 @@ export function sectionOf(path: string, itemKind: ItemKind | null = shownItemKin
   if (path.startsWith("/issues")) return "Issues";
   if (path.startsWith("/proposals")) return "Proposals";
   if (/^\/(branches|commits|commit|tree|blob)(\/|$)/.test(path)) return "Branches";
-  if (path.startsWith("/project")) return "Project";
+  if (/^\/docs(\/|$)/.test(path)) return "Docs";
+  if (/^\/settings(\/|$)/.test(path)) return "Settings";
   return "Overview";
 }
