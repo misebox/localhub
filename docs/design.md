@@ -471,11 +471,13 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - 設定のファイルには lh の hook と許可だけを足し、ほかの設定は残す。読めなければ、何も変えずに `.lh-new` を付けた名前のファイルを書く。
 - 入れ直すと、新しい版に置き換える。lh が書いたままのものだけを置き換え、利用者が変えたものは残して、新しい版を `.lh-new` を付けた名前で隣に書く。
 - lh が書いた内容のハッシュは、プロジェクトなら `.localhub/installed-files`、`--global` ならグローバル設定のフォルダの `claude-files` に記録する。
-- プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。
+- プロジェクトに入れたあと、git から外すためのコマンドを表示し、必要なら実行するよう書き添える。lh は実行しない。`.claude/` ごと外すコマンドも表示する。
 
   ```
   echo 'settings.local.json' >> .claude/.gitignore
   echo 'skills/lh-*' >> .claude/.gitignore
+  # .claude/ ごと外すなら
+  echo '*' >> .claude/.gitignore
   ```
 
 - `lh uninstall-claude [--global]` は、同じ場所から lh が足したものだけを取り外す。

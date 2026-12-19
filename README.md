@@ -117,6 +117,8 @@ It also moves issues and reviews kept in files (`.localhub/issues/`, `.localhub/
   ```sh
   echo 'settings.local.json' >> .claude/.gitignore
   echo 'skills/lh-*' >> .claude/.gitignore
+  # or, to keep all of .claude/ out of git
+  echo '*' >> .claude/.gitignore
   ```
 
 - `lh uninstall-claude [--global]` takes out what lh added, from the same place: the skills you have not edited, and lh's hooks and `Bash(lh:*)`. A settings file left empty is removed.

@@ -24,6 +24,7 @@ if grep -qF disable-model-invocation .claude/skills/lh-work/SKILL.md; then fail 
 has "merge      .claude/settings.local.json"
 has "echo 'settings.local.json' >> .claude/.gitignore"
 has "echo 'skills/lh-*' >> .claude/.gitignore"
+has "echo '*' >> .claude/.gitignore"
 absent .claude/.gitignore
 for c in "lh session-start" "lh track" "lh ask-watch" "lh flush" "lh check-deny" "lh log-permission" "Bash(lh:*)" '"model": "x"'; do
     contains .claude/settings.local.json "$c"
