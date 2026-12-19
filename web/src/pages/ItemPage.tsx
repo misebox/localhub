@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { useLocation, useParams } from "@solidjs/router";
-import { Loading, Show, type Accessor } from "solid-js";
+import { createEffect, Loading, Show, type Accessor } from "solid-js";
 import type { Item, Proposal } from "../api/types.ts";
 import { CommitList } from "../components/CommitList.tsx";
 import { Tabs } from "../components/Tabs.tsx";
@@ -16,6 +16,7 @@ import { ProposalFiles } from "../item/ProposalFiles.tsx";
 import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
 import { itemHref } from "../paths.ts";
+import { setShownItemKind } from "../section.ts";
 import { Alert, Skeleton } from "../ui";
 
 /** The title and the tabs of an item, around the page of a tab. */
@@ -31,6 +32,13 @@ export function ItemLayout(props: { children?: JSX.Element }) {
 /** One item; another id or project gets a new one, so that no draft moves to it. */
 function ItemFrame(props: { id: string; children?: JSX.Element }) {
   const session = createItemSession(() => props.id);
+  createEffect(
+    () => session.item.kind,
+    (kind) => {
+      setShownItemKind(kind ?? null);
+      return () => setShownItemKind(null);
+    },
+  );
   return (
     <ItemContext value={session}>
       <Loading fallback={<Skeleton height="16rem" />}>

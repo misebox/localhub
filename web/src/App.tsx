@@ -7,6 +7,7 @@ import type { GlobalSettings, ProjectSummary, Repository } from "./api/types.ts"
 import { PageError } from "./components/PageError.tsx";
 import { currentProject, followLocation, projectPath, to } from "./project.ts";
 import { Router } from "./router.ts";
+import { sectionOf, type Section } from "./section.ts";
 import { setTimeZone } from "./timeZone.ts";
 import { setRepositoryName } from "./title.ts";
 import { Alert } from "./ui";
@@ -65,19 +66,42 @@ function TopBar() {
               <ProjectRepositoryName />
             </Loading>
           </Errored>
-          <nav>
-            <a href={to("/")}>Overview</a>
-            <a href={to("/issues")}>Issues</a>
-            <a href={to("/proposals")}>Proposals</a>
-            <a href={to("/branches")}>Branches</a>
-            <a href={to("/project")}>Project</a>
-          </nav>
+          <ProjectNav />
         </Show>
         <a class="gear" href="/settings" aria-label="Global Settings" title="Global Settings">
           <GearIcon />
         </a>
       </div>
     </header>
+  );
+}
+
+const NAV: { section: Section; path: string }[] = [
+  { section: "Overview", path: "/" },
+  { section: "Issues", path: "/issues" },
+  { section: "Proposals", path: "/proposals" },
+  { section: "Branches", path: "/branches" },
+  { section: "Project", path: "/project" },
+];
+
+function ProjectNav() {
+  const location = useLocation();
+  const current = () =>
+    sectionOf(location.pathname.slice(projectPath(currentProject(), "").length) || "/");
+  return (
+    <nav>
+      <For each={NAV}>
+        {(link) => (
+          <a
+            href={to(link.path)}
+            data-active={current() === link.section ? "" : undefined}
+            aria-current={current() === link.section ? "page" : undefined}
+          >
+            {link.section}
+          </a>
+        )}
+      </For>
+    </nav>
   );
 }
 

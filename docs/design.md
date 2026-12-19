@@ -1080,7 +1080,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/triggers/<name>/edit` | トリガーの編集。Save と Cancel の行の右端に Delete を置く。保存すると内容の画面に戻る |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更。マージの設定の並びに、マージ前に成功が必要なトリガーを、契機に `proposal` を含むトリガーのチェックボックスで出す |
-| `/13` | item。`/13#2` はコメント 2 |
+| `/13` | item。`/13#2` はコメント 2。見出しの状態の前に Issue か Proposal を出す |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
 | `/13/commits` | proposal の commit 履歴 |
@@ -1090,7 +1090,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部メニューは Overview、Issues、Proposals、Branches、Project。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
+- 上部メニューは Overview、Issues、Proposals、Branches、Project。今のページが属する項目を目立たせる。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Project のタブは Policy、Memory、Commands、Triggers、Labels、Settings。
 
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。

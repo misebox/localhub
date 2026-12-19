@@ -658,6 +658,12 @@ tbody a:not(.row-link) {
 .item-header .id {
   font-weight: 400;
 }
+.item-kind {
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-weight: 600;
+}
 .item-meta,
 .comment > header,
 .resolved-bar,

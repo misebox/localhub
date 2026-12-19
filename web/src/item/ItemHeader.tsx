@@ -26,6 +26,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   const navigate = useNavigate();
   const [isDeleting, setIsDeleting] = createSignal(false);
   const canChange = () => !item.isDeleted && session.isOwn(item.author);
+  const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
   const bodyPage = () => itemHref(item.id);
   // The text, with the button to save, is only on one of the tabs.
   const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
@@ -40,7 +41,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
   return (
     <>
       <header class="item-header">
-        <PageTitle text={`#${item.id} ${item.title}`}>
+        <PageTitle text={`${kindName()} #${item.id} ${item.title}`}>
           <Show
             when={shownDraft()}
             fallback={
@@ -61,6 +62,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
           </Show>
         </PageTitle>
         <div class="item-meta">
+          <span class="item-kind">{kindName()}</span>
           <StateLabel state={item.state} />
           <span>
             <AuthorName author={item.author} /> <Time at={item.createdAt} />
