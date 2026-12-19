@@ -28,7 +28,7 @@ wait_long() {
 settle() {
     for _ in $(seq 100); do
         "$lh" run list --all >"$out" 2>&1
-        grep -qF "running" "$out" || return 0
+        grep -qE "running|waiting" "$out" || return 0
         sleep 0.05
     done
     fail "runs did not end"
@@ -325,6 +325,32 @@ for _ in $(seq 100); do
 done
 has '"log":"not committed\n"'
 mv note.txt "$work/note.txt"
+# With max_runs 1, a run waits while another runs, in any project.
+http 200 PATCH /api/global-settings '{"maxRuns":1}'
+has '"maxRuns":1'
+http 200 PATCH $api/commands/web '{"line":"sleep 1; echo first"}'
+http 200 POST $api/commands/web/runs '{}'
+first=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+http 200 POST $api/commands/greet/runs '{}'
+second=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+for _ in $(seq 100); do
+    send GET "$api/runs/$first" ""
+    grep -qF '"state":"running"' "$out" && break
+    sleep 0.05
+done
+send GET "$api/runs/$second" ""
+has '"state":"waiting"'
+ok "$lh" run greet
+has "Waiting for a free slot (max_runs: 1, in the global settings)"
+send GET "$api/runs/$first" ""
+has '"state":"succeeded"'
+for _ in $(seq 100); do
+    send GET "$api/runs/$second" ""
+    grep -qF '"state":"succeeded"' "$out" && break
+    sleep 0.05
+done
+has '"state":"succeeded"'
+http 200 PATCH /api/global-settings '{"maxRuns":0}'
 http 200 GET $api/commands
 has '"triggers":["check","after"]'
 http 200 GET $api/triggers

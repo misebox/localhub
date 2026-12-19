@@ -349,6 +349,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
   "port": 10641,
   "strict_port": false,
   "time_zone": "Asia/Tokyo",
+  "max_runs": 0,
   "projects": [
     {"name":"sqbyte","path":"/Users/me/work/sqbyte","visible":true}
   ]
@@ -360,6 +361,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `port` | `10641` | `lh serve` のポート |
 | `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
 | `time_zone` | 空 | 画面の時刻を表示するタイムゾーン（IANA の名前。例: `Asia/Tokyo`）。空ならブラウザのタイムゾーン。ブラウザが知らない名前も、ブラウザのタイムゾーンで表示する |
+| `max_runs` | `0` | すべてのプロジェクトを合わせて、同時に実行するコマンドの数。1 から 256。`0` なら CPU のコア数の半分（1 以上） |
 | `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
 
 - `std.json` で読み書きする。外側は 2 文字の字下げで整形し、`projects` の要素は 1 つを 1 行に詰めて書く（要素の型の `jsonStringify`）。
@@ -428,7 +430,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 ### グローバル設定の画面
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
-- `port`、`strict_port`、`time_zone` を変えられる。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
+- `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
 - 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
 
 ## 方針とメモリ
@@ -534,6 +536,8 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `/branches` の実行ボタン、ブランチのページのショートカット | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
 | トリガー | 専用の worktree。ジョブごとに 1 つ | 契機ごとに決まる commit（「トリガー」） |
 
+- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えたジョブは waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っているジョブは取り消せる。
+- 実行するプロセスは、`$XDG_STATE_HOME/localhub/run-slots/<i>.lock`（`i` は `max_runs` 未満）のどれかをロックしてから始める。ロックはプロセスが終われば外れるので、異常終了しても残らない。`max_runs` を変えると、次に始めるものから従う。
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
 
@@ -796,8 +800,8 @@ erDiagram
 | `GET /api/update` | `{ "version": "0.6.5", "installedVersion": "0.7.0", "path": "…/bin/lh", "outdated": ["sqbyte"] }`。`version` は動いている版、`installedVersion` はインストールされた lh の版（実行できなければ `null`）、`outdated` はファイルがそれより古いプロジェクト |
 | `POST /api/update` | 古いプロジェクトで `lh update` を実行し、応答のあとに `lh serve` を起動し直す。応答は `{ "restarts": true, "failures": [] }`。失敗があれば `restarts` は `false` で、`failures` に `{ "name": "…", "output": "…" }` を入れる。インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
-| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "path": "…/config.json" }` |
-| `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "" }`。変えるものだけを送る。応答は `GET` と同じ |
+| `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "maxRuns": 0, "defaultMaxRuns": 4, "path": "…/config.json" }`。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
+| `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "", "maxRuns": 2 }`。変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | グローバル設定と、すべての登録プロジェクトの DB、設定、方針、メモリ、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
 - グローバル設定のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
@@ -842,7 +846,7 @@ erDiagram
 | `PATCH /api/commands/test` | 変えるものだけを送る。`envFiles` と `env` は一覧を置き換える。応答はコマンド |
 | `DELETE /api/commands/test` | 削除。トリガーに入っているか実行中なら 409 `command_in_use`。応答は `GET /api/commands` と同じ |
 | `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
-| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときのトリガーの名前（実行したときのもの） |
+| `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`state` は、ジョブが始まる前（空きを待っているときなど）は `waiting`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときのトリガーの名前（実行したときのもの） |
 | `POST /api/runs/7/cancel` | ランと、トリガーなら同じジョブの後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
 | `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "events": ["proposal", "approved"], "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [ジョブ], "maxCount": 16 }`。作った順。`events` は表の順。`isRequired` はマージの条件に入っているか（読むだけ）。`baseJobs` は、契機に `merged` を含むトリガーの、ベースブランチでの最新のジョブ |
 | `POST /api/triggers` | `{ "name": "check", "events": ["proposal"], "branches": [], "paths": [], "commands": ["test"] }`。`name`、`events`、`commands` 以外は省ける。`events` が空なら 400。パターンが正しくなければ 400、除外だけなら 400。応答は `GET /api/triggers` と同じ |

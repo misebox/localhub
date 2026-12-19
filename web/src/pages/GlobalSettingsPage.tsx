@@ -41,6 +41,12 @@ function SettingsForm(props: { settings: GlobalSettings }) {
   const [port, setPort] = createSignal(() => String(props.settings.port));
   const [strictPort, setStrictPort] = createSignal(() => props.settings.strictPort);
   const [zone, setZone] = createSignal(() => props.settings.timeZone);
+  const [maxRuns, setMaxRuns] = createSignal(() =>
+    props.settings.maxRuns > 0 ? String(props.settings.maxRuns) : "",
+  );
+  const maxRunsNumber = () => (maxRuns().trim() === "" ? 0 : Number(maxRuns()));
+  const isMaxRunsValid = () =>
+    Number.isInteger(maxRunsNumber()) && maxRunsNumber() >= 0 && maxRunsNumber() <= 256;
   const [isSaved, setIsSaved] = createSignal(false);
   const portNumber = () => Number(port());
   const isPortValid = () =>
@@ -52,6 +58,7 @@ function SettingsForm(props: { settings: GlobalSettings }) {
       port: portNumber(),
       strictPort: strictPort(),
       timeZone: zone().trim(),
+      maxRuns: maxRunsNumber(),
     });
     setIsSaved(true);
   }
@@ -59,7 +66,7 @@ function SettingsForm(props: { settings: GlobalSettings }) {
   return (
     <PageForm
       submitLabel="Save settings"
-      isDisabled={!isPortValid() || !isZoneValid()}
+      isDisabled={!isPortValid() || !isZoneValid() || !isMaxRunsValid()}
       onSubmit={save}
     >
       <TextField
@@ -88,6 +95,18 @@ function SettingsForm(props: { settings: GlobalSettings }) {
         value={zone()}
         onInput={(value) => {
           setZone(value);
+          setIsSaved(false);
+        }}
+      />
+      <TextField
+        label="Commands at once"
+        hint={`How many commands run at the same time across all projects; the others wait. Empty is half the CPU cores: ${props.settings.defaultMaxRuns}.`}
+        error={isMaxRunsValid() ? undefined : "A whole number from 1 to 256, or empty"}
+        inputmode="numeric"
+        placeholder={String(props.settings.defaultMaxRuns)}
+        value={maxRuns()}
+        onInput={(value) => {
+          setMaxRuns(value);
           setIsSaved(false);
         }}
       />

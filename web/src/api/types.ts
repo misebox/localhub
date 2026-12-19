@@ -442,6 +442,10 @@ export interface GlobalSettings {
   strictPort: boolean;
   /** The IANA time zone the pages show times in; empty is the browser's. */
   timeZone: string;
+  /** How many commands run at once across all projects; 0 is `defaultMaxRuns`. */
+  maxRuns: number;
+  /** Half the CPU cores, at least 1. */
+  defaultMaxRuns: number;
   /** Where the global config is. */
   path: string;
 }
@@ -482,8 +486,9 @@ export interface Branch {
 export const TRIGGER_EVENTS = ["proposal", "approved", "merged", "closed"] as const;
 export type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 export type RunOrigin = "cli" | "shortcut" | "branch" | "trigger";
-export type RunState = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
-export type JobState = "waiting" | RunState;
+/** `waiting`: its job has not started, as it waits for a slot or for the job before it. */
+export type RunState = "waiting" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type JobState = RunState;
 
 export interface EnvVar {
   name: string;

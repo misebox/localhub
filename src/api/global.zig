@@ -110,15 +110,20 @@ pub fn viewSettings(arena: Allocator, config: Config, dirs: Dirs) !Answer {
         .port = config.port,
         .strict_port = config.strict_port,
         .time_zone = config.time_zone,
+        .max_runs = config.max_runs,
+        .default_max_runs = global_config.defaultMaxRuns(),
         .path = try dirs.configPath(arena),
     }) };
 }
 
-/// PATCH /api/global-settings {port?, strictPort?, timeZone?}
+/// PATCH /api/global-settings {port?, strictPort?, timeZone?, maxRuns?}
 pub fn changeSettings(arena: Allocator, io: Io, dirs: Dirs, body: []const u8) !Answer {
-    const Body = struct { port: ?u16 = null, strictPort: ?bool = null, timeZone: ?[]const u8 = null };
+    const Body = struct { port: ?u16 = null, strictPort: ?bool = null, timeZone: ?[]const u8 = null, maxRuns: ?u16 = null };
     const change = parse(arena, Body, body) catch |err| return refuse(arena, err, "invalid body");
     if (change.port == 0) return router.refusal(arena, .bad_request, "invalid_request", "the port must be 1 to 65535");
+    if (change.maxRuns) |max_runs| if (max_runs > global_config.max_max_runs) {
+        return router.refusal(arena, .bad_request, "invalid_request", "max_runs must be 0 to 256; 0 is half the CPU cores");
+    };
     if (change.timeZone) |zone| {
         if (!global_config.isTimeZoneName(zone)) {
             return router.refusal(arena, .bad_request, "invalid_request", "the time zone must be an IANA name such as Asia/Tokyo, or empty");
@@ -130,6 +135,7 @@ pub fn changeSettings(arena: Allocator, io: Io, dirs: Dirs, body: []const u8) !A
             if (c.body.port) |port| config.port = port;
             if (c.body.strictPort) |strict| config.strict_port = strict;
             if (c.body.timeZone) |zone| config.time_zone = zone;
+            if (c.body.maxRuns) |max_runs| config.max_runs = max_runs;
         }
     };
     global_config.update(arena, io, dirs, Change{ .body = change }) catch |err| return refuse(arena, err, "");
