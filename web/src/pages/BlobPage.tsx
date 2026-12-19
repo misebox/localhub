@@ -2,6 +2,7 @@ import { useLocation, useParams } from "@solidjs/router";
 import { createEffect, createMemo, For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { FileContent } from "../api/types.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { PathLinks } from "../components/PathLinks.tsx";
 import { RefHeader } from "../components/RefHeader.tsx";
 import { formatCount, formatSize } from "../format.ts";
@@ -19,15 +20,31 @@ export function BlobPage() {
     <Loading fallback={<Skeleton height="16rem" />}>
       <RefHeader branch={file().ref} tab="Files" />
       <PathLinks branch={file().ref} path={file().path} />
-      <p class="muted">
-        {file().isBinary ? "" : `${formatCount(file().lines.length, "line")}, `}
-        {formatSize(file().size)}
-      </p>
+      <div class="row-actions">
+        <span class="muted">
+          {file().isBinary ? "" : `${formatCount(file().lines.length, "line")}, `}
+          {formatSize(file().size)}
+        </span>
+        <Show when={!file().isBinary}>
+          <CopyButton
+            class="push-end"
+            text={() => file().lines.map(textOf).join("\n")}
+            label={`the contents of ${file().path}`}
+          />
+        </Show>
+      </div>
       <Show when={!file().isBinary} fallback={<p>A binary file</p>}>
         <Lines lines={file().lines} target={target()} />
       </Show>
     </Loading>
   );
+}
+
+/** The text of a highlighted line. */
+function textOf(html: string): string {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  return template.content.textContent;
 }
 
 function Lines(props: { lines: readonly string[]; target: number }) {

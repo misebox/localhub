@@ -461,6 +461,12 @@ main > .so-alert {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.pattern-cell {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
 
 /* Lists */
 .title-bar {
@@ -955,20 +961,22 @@ a.label-chip {
 }
 
 /* Reactions */
-.comment > footer {
+.comment > footer,
+.body-footer {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
+.body-footer {
+  margin-top: 12px;
+}
 .reaction-bar {
   flex: 1;
   min-width: 0;
 }
-.prose + .reaction-bar,
-.composer + .reaction-bar,
-.muted + .reaction-bar {
-  margin-top: 12px;
+.copy-button {
+  color: var(--muted);
 }
 .reactions {
   display: flex;

@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 import { AuthorName } from "../components/AuthorName.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
@@ -125,7 +126,12 @@ export function ItemBody() {
           />
         )}
       </Show>
-      <ReactionBar reactions={item.reactions} path="" />
+      <div class="body-footer">
+        <ReactionBar reactions={item.reactions} path="" />
+        <Show when={!item.isDeleted && !session.draft() && item.body}>
+          {(body) => <CopyButton text={body} label={`the text of #${item.id}`} />}
+        </Show>
+      </div>
     </>
   );
 }

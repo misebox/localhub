@@ -1,6 +1,7 @@
 import { createMemo, createSignal, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { Pattern } from "../api/types.ts";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
 import { formatCount } from "../format.ts";
 import { EmptyState, SearchField, Skeleton, Table, type Column } from "../ui";
@@ -10,7 +11,12 @@ const COLUMNS: Column<Pattern>[] = [
   {
     key: "pattern",
     header: "Pattern",
-    render: (_, { pattern }) => <span class="pattern">{pattern}</span>,
+    render: (_, { id, pattern }) => (
+      <span class="pattern-cell">
+        <span class="pattern">{pattern}</span>
+        <CopyButton text={() => pattern} label={`pattern ${id}`} />
+      </span>
+    ),
   },
   {
     key: "context",

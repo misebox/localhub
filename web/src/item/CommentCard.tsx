@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 import type { Comment } from "../api/types.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
 import { Time } from "../components/Time.tsx";
 import { Button } from "../ui";
 import { CodeExcerpt } from "./CodeExcerpt.tsx";
@@ -96,6 +97,12 @@ export function CommentCard(props: CommentCardProps) {
       <footer>
         <Show when={!props.comment.isDeleted}>
           <ReactionBar reactions={props.comment.reactions} path={path()} />
+        </Show>
+        <Show when={!props.comment.isDeleted && !edited()}>
+          <CopyButton
+            text={() => props.comment.body ?? ""}
+            label={`comment #${session.item.id}.${props.comment.number}`}
+          />
         </Show>
         {props.reply}
       </footer>

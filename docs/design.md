@@ -1087,6 +1087,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 - ブラウザのタブのタイトルは `LH: <リポジトリ名> - <ページ名>`（例: `LH: sqbyte - Proposals`）。
 - コメント、返信、編集は Cmd+Enter / Ctrl+Enter で送る。
 - Edit を押すと、タイトル、本文、コメントは、表示している場所がそのまま入力欄になる。本文とコメントは Markdown のまま編集する。
+- 本文、コメント、返信、方針、メモリ、ランのログ、ファイルの中身、commit のメッセージには Copy ボタンを付ける。本文、コメント、方針は Markdown のまま、ログは色のコードを除いてコピーする。
 - issue の Depends on と Related、proposal の Issues は、その見出しの Edit から変える。番号かタイトルで issue を探し、選ぶとすぐに保存する。
 - issue の Labels も見出しの Edit から変える。名前の一部でラベルを探すか、ない名前を入れて作る。ラベルはその色のチップで出し、押すとそのラベルの issue の一覧を開く。
 - `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、issue のタイトルか最初の commit の件名になる。
