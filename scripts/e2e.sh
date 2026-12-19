@@ -142,15 +142,19 @@ ng "$lh" init --force
 has "unknown option"
 ok "$lh" init --dry-run
 has "Dry run"
-has "base_branch = main"
+has "create     .localhub/config"
 has "create     .localhub/.gitignore"
 absent .localhub
 ng "$lh" init a b
 absent .localhub
 
-# init writes only .localhub/, which keeps itself out of git.
+# init writes only .localhub/, which keeps itself out of git. The branch checked out
+# does not become the base branch.
+git switch -q -c topic
 ok "$lh" init
 has "Base branch: main"
+grep -qxF "base_branch = " .localhub/config || fail "init wrote a base_branch"
+git switch -q main
 has "lh install-claude --global"
 exists .localhub/config
 [ "$(cat .localhub/.gitignore)" = "*" ] || fail ".localhub/.gitignore is not *"
@@ -220,7 +224,7 @@ has "No matching patterns."
 
 # ── config ────────────────────────────────────────────────────────────
 ok "$lh" config get base_branch
-has "main"
+[ "$(cat "$out")" = "" ] || fail "base_branch is not empty after init"
 ng "$lh" config set base_branch nope
 has "does not exist"
 git branch develop main

@@ -318,7 +318,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | キー | 初期値 | 意味 |
 |---|---|---|
 | `repository_name` | ディレクトリ名 | 画面に出す名前 |
-| `base_branch` | `main` か `master` | ブランチの作成元とマージ先 |
+| `base_branch` | `main` か `master` | ブランチの作成元とマージ先。空なら `main` か `master` のうちあるもの。`lh init` は空で書き、今のブランチを使わない |
 | `require_resolved` | `false` | 未解決のコメントがあれば approve とマージを止める |
 | `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
 | `version` | | ファイルを書いた lh のバージョン（読み取り専用） |

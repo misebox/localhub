@@ -44,7 +44,7 @@ The version is written only in `build.zig.zon`. The script must run on a clean `
 
 ```sh
 cd your-project
-lh init                            # creates .localhub/; records the current branch as base_branch
+lh init                            # creates .localhub/; the base branch is main or master
 lh install-claude                  # adds the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
 lh issue create "Add login page"   # creates issue #1; no branch yet
 lh issue start 1                   # creates feature/issue-1-add-login-page from base_branch and switches to it

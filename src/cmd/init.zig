@@ -15,10 +15,10 @@ pub const usage =
     \\Checks first; if one fails, nothing is written:
     \\  - the current directory is the root of a git repository
     \\  - neither it nor a parent directory has .localhub/ already
-    \\  - HEAD is on a branch, not detached
     \\
     \\Then writes:
-    \\  .localhub/config                repository name and base_branch (the current branch)
+    \\  .localhub/config                repository name; base_branch is left empty, which
+    \\                                  means main or master, whichever exists
     \\  .localhub/memory/ tmp/ cache/   data; memory/patterns.jsonl starts empty
     \\  .localhub/.gitignore            "*", so .localhub/ keeps itself out of git
     \\  ~/.config/localhub/config.json  registers the project, which `lh serve` shows
@@ -83,23 +83,21 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         if (std.ascii.isControl(c)) cli.fail(io, "the repository name must be a single line", .{});
     }
 
-    // New issue branches start from the branch checked out now.
-    const base_branch = try git.currentBranch(allocator, io) orelse
-        cli.fail(io, "HEAD is detached: switch to the branch issues should start from, then run `lh init`", .{});
-    defer allocator.free(base_branch);
-
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    const base_branch = for ([_][]const u8{ "main", "master" }) |candidate| {
+        if (try git.branchExists(arena, io, candidate)) break candidate;
+    } else "none yet: set one with `lh config set base_branch <branch>`";
     const registering: update_cmd.Registering = try .prepare(arena, io, environ, project_name, repo_name);
 
     if (dry_run) {
         try cli.print(io,
             \\Checks passed. Dry run: nothing is written.
-            \\  create     {s}/config (repository_name = {s}, base_branch = {s})
+            \\  create     {s}/config (repository_name = {s})
             \\  create     {s}/memory/patterns.jsonl
             \\
-        , .{ paths.localhub_dir, repo_name, base_branch, paths.localhub_dir });
+        , .{ paths.localhub_dir, repo_name, paths.localhub_dir });
         try update_cmd.apply(allocator, io, true);
         return registering.finish(arena, io, true);
     }
@@ -113,7 +111,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
     try config.write(io, paths.localhub_dir ++ "/config", .{
         .repository_name = repo_name,
         .version = @import("build_options").version,
-        .base_branch = base_branch,
+        .base_branch = "",
     });
 
     try cwd.writeFile(io, .{ .sub_path = update_cmd.gitignore_path, .data = update_cmd.gitignore });
