@@ -1,6 +1,7 @@
 //! Markdown as HTML: headings, paragraphs with their line breaks, lists, quotes,
 //! tables, code, bold text, links, images and references (see refs.zig). Other
-//! text, with raw HTML, is shown as it is.
+//! text, with raw HTML, is shown as it is, except an `<img>` of an attached file
+//! with a size (see parseImgTag).
 
 const std = @import("std");
 const db_mod = @import("db.zig");
@@ -236,15 +237,16 @@ const Renderer = struct {
             },
             '!' => {
                 const image = parseLink(rest[1..]) orelse return 0;
-                // Only attached files: an image of another site would tell it who reads this.
-                if (!std.mem.startsWith(u8, image.url, "/files/")) return 0;
+                if (!isImageUrl(image.url)) return 0;
                 try escape(r.w, plain);
-                try r.w.writeAll("<img src=\"");
-                try r.writeUrl(image.url);
-                try r.w.writeAll("\" alt=\"");
-                try escape(r.w, image.text);
-                try r.w.writeAll("\">");
+                try r.writeImage(.{ .src = image.url, .alt = image.text, .len = 1 + image.len });
                 return 1 + image.len;
+            },
+            '<' => {
+                const image = parseImgTag(rest) orelse return 0;
+                try escape(r.w, plain);
+                try r.writeImage(image);
+                return image.len;
             },
             '[' => {
                 const link = parseLink(rest) orelse return 0;
@@ -270,6 +272,18 @@ const Renderer = struct {
             },
             else => return 0,
         }
+    }
+
+    /// Built from its parts: the text it came from is never copied through.
+    fn writeImage(r: *Renderer, image: Image) Error!void {
+        try r.w.writeAll("<img src=\"");
+        try r.writeUrl(image.src);
+        try r.w.writeAll("\" alt=\"");
+        try escape(r.w, image.alt);
+        try r.w.writeByte('"');
+        if (image.width) |width| try r.w.print(" width=\"{s}\"", .{width});
+        if (image.height) |height| try r.w.print(" height=\"{s}\"", .{height});
+        try r.w.writeByte('>');
     }
 
     /// A path on this site goes under the project's pages.
@@ -348,6 +362,81 @@ fn parseLink(text: []const u8) ?struct { text: []const u8, url: []const u8, len:
     return if (isSafeUrl(url)) .{ .text = text[1..close], .url = url, .len = end + 1 } else null;
 }
 
+const Image = struct {
+    src: []const u8,
+    alt: []const u8 = "",
+    /// Digits, or digits and "%".
+    width: ?[]const u8 = null,
+    height: ?[]const u8 = null,
+    /// Of the text it came from.
+    len: usize,
+};
+
+/// `<img src="…" alt="…" width="…" height="…">` at the start of `text`, or with "/>":
+/// only these attributes, each at most once, quoted with " or '. Anything else is null.
+fn parseImgTag(text: []const u8) ?Image {
+    if (!std.mem.startsWith(u8, text, "<img")) return null;
+    var src: ?[]const u8 = null;
+    var alt: ?[]const u8 = null;
+    var width: ?[]const u8 = null;
+    var height: ?[]const u8 = null;
+    var i: usize = "<img".len;
+    while (true) {
+        const space_start = i;
+        while (i < text.len and (text[i] == ' ' or text[i] == '\t')) i += 1;
+        if (std.mem.startsWith(u8, text[i..], ">")) {
+            i += 1;
+            break;
+        }
+        if (std.mem.startsWith(u8, text[i..], "/>")) {
+            i += 2;
+            break;
+        }
+        if (i == space_start) return null;
+        const equals = std.mem.findScalarPos(u8, text, i, '=') orelse return null;
+        const name = text[i..equals];
+        const slot = if (std.mem.eql(u8, name, "src"))
+            &src
+        else if (std.mem.eql(u8, name, "alt"))
+            &alt
+        else if (std.mem.eql(u8, name, "width"))
+            &width
+        else if (std.mem.eql(u8, name, "height"))
+            &height
+        else
+            return null;
+        if (slot.* != null or equals + 1 == text.len) return null;
+        const quote = text[equals + 1];
+        if (quote != '"' and quote != '\'') return null;
+        const close = std.mem.findScalarPos(u8, text, equals + 2, quote) orelse return null;
+        slot.* = text[equals + 2 .. close];
+        i = close + 1;
+    }
+    const url = src orelse return null;
+    if (!isImageUrl(url)) return null;
+    return .{
+        .src = url,
+        .alt = alt orelse "",
+        .width = if (width) |value| dimension(value) orelse return null else null,
+        .height = if (height) |value| dimension(value) orelse return null else null,
+        .len = i,
+    };
+}
+
+/// "100" for "100" and "100px", "50%" for "50%".
+fn dimension(value: []const u8) ?[]const u8 {
+    const digits_end = std.mem.findNone(u8, value, "0123456789") orelse value.len;
+    if (digits_end == 0) return null;
+    const unit = value[digits_end..];
+    if (unit.len == 0 or std.mem.eql(u8, unit, "px")) return value[0..digits_end];
+    return if (std.mem.eql(u8, unit, "%")) value else null;
+}
+
+/// Only attached files: an image of another site would tell it who reads this.
+fn isImageUrl(url: []const u8) bool {
+    return isSafeUrl(url) and std.mem.startsWith(u8, url, "/files/");
+}
+
 /// http, https, and paths on this site. Not "//host", which leaves it.
 fn isSafeUrl(url: []const u8) bool {
     for (url) |c| if (std.ascii.isControl(c) or c == ' ' or c == '\\') return false;
@@ -392,6 +481,45 @@ test "text in a block" {
     try expectHtml(
         "<p><a href=\"/projects/x/3\">#3</a> <a href=\"/projects/x/4\">b</a> <img src=\"/projects/x/files/5/a.webp\" alt=\"c\"> <a href=\"https://example.com/\">d</a></p>",
         "#3 [b](/4) ![c](/files/5/a.webp) [d](https://example.com/)",
+        .{ .base = "/projects/x" },
+    );
+}
+
+test "img tag" {
+    const cases = [_][2][]const u8{
+        .{ "a <img src=\"/files/5/a.webp\" width=\"100\"> b", "<p>a <img src=\"/files/5/a.webp\" alt=\"\" width=\"100\"> b</p>" },
+        .{ "<img src=\"/files/5/a.webp\" width=\"100px\">", "<p><img src=\"/files/5/a.webp\" alt=\"\" width=\"100\"></p>" },
+        .{ "<img src=\"/files/5/a.webp\" width=\"50%\">", "<p><img src=\"/files/5/a.webp\" alt=\"\" width=\"50%\"></p>" },
+        .{ "<img height=\"80px\" src=\"/files/5/a.webp\">", "<p><img src=\"/files/5/a.webp\" alt=\"\" height=\"80\"></p>" },
+        .{ "<img src=\"/files/5/a.webp\" alt=\"A cat\" width=\"100\">", "<p><img src=\"/files/5/a.webp\" alt=\"A cat\" width=\"100\"></p>" },
+        .{ "<img alt='a \"<b>' src=\"/files/5/a.webp\" />", "<p><img src=\"/files/5/a.webp\" alt=\"a &quot;&lt;b&gt;\"></p>" },
+        .{ "<img src='/files/5/a.webp' width='100' height='50'/>", "<p><img src=\"/files/5/a.webp\" alt=\"\" width=\"100\" height=\"50\"></p>" },
+        // Refused: they stay text.
+        .{ "<img src=\"javascript:alert(1)\">", "<p>&lt;img src=&quot;javascript:alert(1)&quot;&gt;</p>" },
+        .{ "<img src=\"data:image/png;base64,AA\">", "<p>&lt;img src=&quot;data:image/png;base64,AA&quot;&gt;</p>" },
+        .{ "<img src=\"https://example.com/a.png\">", "<p>&lt;img src=&quot;https://example.com/a.png&quot;&gt;</p>" },
+        .{ "<img src=\"//example.com/files/a.png\">", "<p>&lt;img src=&quot;//example.com/files/a.png&quot;&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\" onerror=\"x\">", "<p>&lt;img src=&quot;/files/5/a.webp&quot; onerror=&quot;x&quot;&gt;</p>" },
+        .{ "<img alt=\"a \"&lt;b&gt;\" src=\"/files/5/a.webp\">", "<p>&lt;img alt=&quot;a &quot;&amp;lt;b&amp;gt;&quot; src=&quot;/files/5/a.webp&quot;&gt;</p>" },
+        .{ "<img src=/files/5/a.webp>", "<p>&lt;img src=/files/5/a.webp&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\" src=\"/files/6/b.webp\">", "<p>&lt;img src=&quot;/files/5/a.webp&quot; src=&quot;/files/6/b.webp&quot;&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\"width=\"1\">", "<p>&lt;img src=&quot;/files/5/a.webp&quot;width=&quot;1&quot;&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\" width=\"1em\">", "<p>&lt;img src=&quot;/files/5/a.webp&quot; width=&quot;1em&quot;&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\" width=\"\">", "<p>&lt;img src=&quot;/files/5/a.webp&quot; width=&quot;&quot;&gt;</p>" },
+        .{ "<img src=\"/files/5/a.webp\" alt=\"x\"", "<p>&lt;img src=&quot;/files/5/a.webp&quot; alt=&quot;x&quot;</p>" },
+        .{ "<img width=\"100\">", "<p>&lt;img width=&quot;100&quot;&gt;</p>" },
+        .{ "<imgx src=\"/files/5/a.webp\">", "<p>&lt;imgx src=&quot;/files/5/a.webp&quot;&gt;</p>" },
+        .{ "<IMG src=\"/files/5/a.webp\">", "<p>&lt;IMG src=&quot;/files/5/a.webp&quot;&gt;</p>" },
+        .{ "<b>x</b>", "<p>&lt;b&gt;x&lt;/b&gt;</p>" },
+        // In code it stays code.
+        .{ "`<img src=\"/files/5/a.webp\">`", "<p><code>&lt;img src=&quot;/files/5/a.webp&quot;&gt;</code></p>" },
+        .{ "```\n<img src=\"/files/5/a.webp\">\n```", "<pre><code>&lt;img src=&quot;/files/5/a.webp&quot;&gt;\n</code></pre>" },
+        .{ "    <img src=\"/files/5/a.webp\">", "<pre><code>&lt;img src=&quot;/files/5/a.webp&quot;&gt;\n</code></pre>" },
+    };
+    for (cases) |case| try expectHtml(case[1], case[0], .{});
+    try expectHtml(
+        "<p><img src=\"/projects/x/files/5/a.webp\" alt=\"\" width=\"100\"></p>",
+        "<img src=\"/files/5/a.webp\" width=\"100\">",
         .{ .base = "/projects/x" },
     );
 }

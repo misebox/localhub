@@ -200,6 +200,8 @@ http 200 DELETE $api/items/1/ask
 ok env LH_AGENT=helper "$lh" comment 1 "From an agent"
 http 403 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
 has '"code":"not_author"'
+http 200 POST $api/items/1/comments '{"body":"<img src=\"/files/1/a.webp\" width=\"100\"> <img src=\"/files/1/a.webp\" onerror=\"x\">"}'
+has '"bodyHtml":"<p><img src=\"/projects/serve/files/1/a.webp\" alt=\"\" width=\"100\"> &lt;img src=&quot;/files/1/a.webp&quot; onerror=&quot;x&quot;&gt;</p>"'
 
 # changes_revision <what> <command>...: the revision changes soon after the
 # command, when lh serve has seen its change of files.

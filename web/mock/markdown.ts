@@ -1,6 +1,9 @@
 const IMAGE = /!\[([^\]]*)\]\((\/files\/[^)\s]+)\)/g;
 const LINK = /(?<!!)\[([^\]]+)\]\((\/[^)\s]+|https?:\/\/[^)\s]+)\)/g;
 const ITEM = /(^|[\s(])#(\d+)(?:\.(\d+))?\b/g;
+const IMG_TAG = /(<img(?:\s+(?:src|alt|width|height)=(?:"[^"]*"|'[^']*'))+\s*\/?>)/;
+const ATTRIBUTE = /(\w+)=(?:"([^"]*)"|'([^']*)')/g;
+const DIMENSION = /^(\d+)(?:px)?$|^\d+%$/;
 
 /** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images. */
 export function renderMarkdown(source: string): string {
@@ -56,12 +59,39 @@ function renderInline(text: string): string {
     .map((part) =>
       part.startsWith("`") && part.length > 1
         ? `<code>${escapeHtml(part.slice(1, -1))}</code>`
-        : escapeHtml(part)
-            .replace(IMAGE, '<img src="$2" alt="$1">')
-            .replace(LINK, '<a href="$2">$1</a>')
-            .replace(ITEM, renderItemLink),
+        : part
+            .split(IMG_TAG)
+            .map((piece, i) => (i % 2 === 1 ? renderImgTag(piece) : renderText(piece)))
+            .join(""),
     )
     .join("");
+}
+
+function renderText(text: string): string {
+  return escapeHtml(text)
+    .replace(IMAGE, '<img src="$2" alt="$1">')
+    .replace(LINK, '<a href="$2">$1</a>')
+    .replace(ITEM, renderItemLink);
+}
+
+/** `<img>` of an attached file with alt, width and height, each once; otherwise text. */
+function renderImgTag(tag: string): string {
+  const values = new Map<string, string>();
+  for (const [, name = "", double, single] of tag.matchAll(ATTRIBUTE)) {
+    if (values.has(name)) return escapeHtml(tag);
+    values.set(name, double ?? single ?? "");
+  }
+  const src = values.get("src") ?? "";
+  if (!src.startsWith("/files/") || /[\s\\]/.test(src)) return escapeHtml(tag);
+  let html = `<img src="${escapeHtml(src)}" alt="${escapeHtml(values.get("alt") ?? "")}"`;
+  for (const name of ["width", "height"]) {
+    const value = values.get(name);
+    if (value === undefined) continue;
+    const match = DIMENSION.exec(value);
+    if (!match) return escapeHtml(tag);
+    html += ` ${name}="${match[1] ?? value}"`;
+  }
+  return `${html}>`;
 }
 
 function renderItemLink(_: string, before: string, id: string, comment?: string): string {

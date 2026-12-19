@@ -160,9 +160,10 @@ To attach files:
 
     lh attach 1 screen.png
 
-It prints the Markdown that shows the file; paste it into a text. A PNG or
-JPEG is stored as WebP if `cwebp` is installed and makes it smaller.
-`--original` keeps it as it is.
+It prints the Markdown that shows the file; paste it into a text. To show an
+image smaller, write it as `<img src="/files/5/a.webp" width="300">` (also
+`alt`, `height`, and `px` or `%`). A PNG or JPEG is stored as WebP if
+`cwebp` is installed and makes it smaller. `--original` keeps it as it is.
 
 To read and write in a browser, run `lh serve` in a terminal of its own. Only
 this machine can connect, and nothing is sent anywhere. One `lh serve` shows
