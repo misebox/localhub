@@ -19,7 +19,11 @@ addEventListener("message", async (event) => {
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: isDark ? "dark" : "neutral" });
     const { svg } = await mermaid.render("diagram", event.data.source);
     document.body.innerHTML = svg;
-    new ResizeObserver(() => tell({ height: document.body.scrollHeight })).observe(document.body);
+    // Tell the height now: Chrome does not render a frame out of view, so a
+    // ResizeObserver alone would not fire until the frame is scrolled to.
+    const tellHeight = () => tell({ height: document.body.scrollHeight });
+    tellHeight();
+    new ResizeObserver(tellHeight).observe(document.body);
   } catch (error) {
     tell({ error: String(error) });
   }

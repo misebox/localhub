@@ -20,6 +20,7 @@ function draw(block: HTMLElement): void {
   frame.className = "mermaid-frame";
   frame.title = "Diagram";
   frame.setAttribute("sandbox", "allow-scripts");
+  frame.loading = "eager";
   frame.src = "/mermaid.html";
   frame.hidden = true;
 

@@ -1132,6 +1132,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - Mermaid は CDN（jsDelivr）から、固定した版を読む。lh のバイナリには入れない。
 - CDN のコードは `/mermaid.html` の iframe の中だけで動かす。iframe は `sandbox="allow-scripts"`（allow-same-origin なし）で、lh の API には届かない。`/mermaid.html` は自分の CSP で CDN を許し、ページの CSP は `script-src 'self'` のまま。
 - 画面はブロックの文を postMessage で送り、図の高さを受け取って iframe の高さにする。描けるまで、また描けなければ（オフライン、図の誤り）ブロックをコードのまま出す。
+- 描けるまでの iframe は、幅を保ったまま高さ 0 で見えなくしておく。iframe は描いてすぐ高さを送るので、画面の外にある図も描ける。
 
 ## Web 画面
 

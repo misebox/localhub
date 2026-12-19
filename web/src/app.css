@@ -1377,6 +1377,12 @@ a.label-usage:hover {
   margin: 1em 0;
   border: 0;
 }
+/* Until drawn, the frame keeps its width, so the diagram is laid out at the right size. */
+.mermaid-frame[hidden] {
+  height: 0;
+  margin: 0;
+  visibility: hidden;
+}
 .revisions {
   margin: 0;
   padding: 0;
