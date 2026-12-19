@@ -407,6 +407,14 @@ main > .so-alert {
 .page-form {
   margin-top: 24px;
 }
+.form-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.form-actions .is-end {
+  margin-left: auto;
+}
 .fields {
   display: grid;
   gap: 18px;

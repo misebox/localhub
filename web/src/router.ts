@@ -6,7 +6,7 @@ import { CommandPage, CommandsPage } from "./pages/CommandsPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { GlobalSettingsPage } from "./pages/GlobalSettingsPage.tsx";
 import { RunPage } from "./pages/RunPage.tsx";
-import { TriggersPage } from "./pages/TriggersPage.tsx";
+import { NewTriggerPage, TriggerPage, TriggersPage } from "./pages/TriggersPage.tsx";
 import { CommitPage } from "./pages/CommitPage.tsx";
 import { IssuesPage } from "./pages/IssuesPage.tsx";
 import {
@@ -47,6 +47,8 @@ export const Router = createRouter({
         { path: "/project/commands/:name", component: CommandPage },
         { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
         { path: "/project/triggers", component: TriggersPage },
+        { path: "/project/triggers/new", component: NewTriggerPage },
+        { path: "/project/triggers/:name", component: TriggerPage },
         { path: "/project/labels", component: LabelsPage },
         { path: "/branches", component: BranchesPage },
         { path: "/commits/*ref", component: BranchCommitsPage },

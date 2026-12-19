@@ -1,3 +1,5 @@
+import { useNavigate, useParams } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
@@ -12,6 +14,7 @@ import {
 import { commandHref, parseLines } from "../commands/runs.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { to } from "../project.ts";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import {
   Alert,
@@ -40,25 +43,24 @@ const listOrAll = (patterns: readonly string[]) =>
 
 const pathOf = (name: string) => `/api/triggers/${encodeURIComponent(name)}`;
 
+const triggerHref = (name: string) => to(`/project/triggers/${encodeURIComponent(name)}`);
+const LIST_HREF = "/project/triggers";
+
+const commandNames = () => {
+  const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
+  return () => list().commands.map((command) => command.name);
+};
+
 export function TriggersPage() {
   const triggers = createRemote<Triggers>(() => "/api/triggers");
-  const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
-  const names = () => list().commands.map((command) => command.name);
-  const [editing, setEditing] = createSignal<string | null>(null);
-  const [isAdding, setIsAdding] = createSignal(false);
-  const [isDeleting, setIsDeleting] = createSignal(false);
-  const edited = () => triggers().triggers.find((trigger) => trigger.name === editing());
-  const startAdding = () => {
-    setEditing(null);
-    setIsAdding(true);
-  };
-  const startEditing = (name: string) => {
-    setIsAdding(false);
-    setEditing(name);
-  };
 
   const columns: Column<Trigger>[] = [
-    { key: "name", header: "Name", nowrap: true },
+    {
+      key: "name",
+      header: "Name",
+      nowrap: true,
+      render: (_, { name }) => <a href={triggerHref(name)}>{name}</a>,
+    },
     {
       key: "event",
       header: "On",
@@ -93,9 +95,9 @@ export function TriggersPage() {
       header: "",
       align: "end",
       render: (_, { name }) => (
-        <Button size="sm" variant="ghost" onClick={() => startEditing(name)}>
+        <a class="so-button so-button--ghost so-button--sm" href={triggerHref(name)}>
           Edit
-        </Button>
+        </a>
       ),
     },
   ];
@@ -116,26 +118,13 @@ export function TriggersPage() {
           when={triggers().triggers.length < triggers().maxCount}
           fallback={<p class="muted">A project can have {triggers().maxCount} triggers at most.</p>}
         >
-          <Show when={!isAdding()}>
-            <p>
-              <Button onClick={startAdding}>Add trigger</Button>
-            </p>
-          </Show>
-        </Show>
-        <Show when={isAdding()}>
-          <h2>Add a trigger</h2>
-          <TriggerForm
-            names={names()}
-            submitLabel="Add trigger"
-            onSave={async (fields) => {
-              await sendJson("POST", "/api/triggers", fields);
-              setIsAdding(false);
-            }}
-          />
           <p>
-            <Button variant="ghost" onClick={() => setIsAdding(false)}>
-              Cancel
-            </Button>
+            <a
+              class="so-button so-button--primary so-button--md"
+              href={to("/project/triggers/new")}
+            >
+              Add trigger
+            </a>
           </p>
         </Show>
         <Show
@@ -144,7 +133,62 @@ export function TriggersPage() {
         >
           <Table aria-label="Triggers" columns={columns} data={triggers().triggers} />
         </Show>
-        <Show when={edited()}>
+      </Loading>
+    </>
+  );
+}
+
+function CancelLink() {
+  return (
+    <a class="so-button so-button--ghost so-button--md" href={to(LIST_HREF)}>
+      Cancel
+    </a>
+  );
+}
+
+export function NewTriggerPage() {
+  const names = commandNames();
+  const navigate = useNavigate();
+  return (
+    <>
+      <ProjectHeader tab="Triggers" />
+      <h2>Add a trigger</h2>
+      <Loading fallback={<Skeleton height="16rem" />}>
+        <TriggerForm
+          names={names()}
+          submitLabel="Add trigger"
+          actions={<CancelLink />}
+          onSave={async (fields) => {
+            await sendJson("POST", "/api/triggers", fields);
+            navigate(to(LIST_HREF));
+          }}
+        />
+      </Loading>
+    </>
+  );
+}
+
+export function TriggerPage() {
+  const params = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const triggers = createRemote<Triggers>(() => "/api/triggers");
+  const names = commandNames();
+  const [isDeleting, setIsDeleting] = createSignal(false);
+  const found = () =>
+    triggers().triggers.find((trigger) => trigger.name.toLowerCase() === params.name.toLowerCase());
+  return (
+    <>
+      <ProjectHeader tab="Triggers" />
+      <Loading fallback={<Skeleton height="16rem" />}>
+        <Show
+          when={found()}
+          fallback={
+            <EmptyState
+              title={`There is no trigger ${params.name}`}
+              action={<a href={to(LIST_HREF)}>Back to the triggers</a>}
+            />
+          }
+        >
           {(trigger) => (
             <>
               <h2>{trigger().name}</h2>
@@ -152,19 +196,19 @@ export function TriggersPage() {
                 trigger={trigger()}
                 names={names()}
                 submitLabel="Save trigger"
+                actions={
+                  <>
+                    <CancelLink />
+                    <Button class="is-end" variant="danger" onClick={() => setIsDeleting(true)}>
+                      Delete trigger
+                    </Button>
+                  </>
+                }
                 onSave={async (fields) => {
                   await sendJson("PATCH", pathOf(trigger().name), fields);
-                  setEditing(null);
+                  navigate(to(LIST_HREF));
                 }}
               />
-              <p class="row-actions">
-                <Button variant="danger" onClick={() => setIsDeleting(true)}>
-                  Delete trigger
-                </Button>
-                <Button variant="ghost" onClick={() => setEditing(null)}>
-                  Cancel
-                </Button>
-              </p>
               <ConfirmDialog
                 open={isDeleting()}
                 title={`Delete ${trigger().name}?`}
@@ -172,8 +216,7 @@ export function TriggersPage() {
                 variant="danger"
                 onConfirm={async () => {
                   await sendJson("DELETE", pathOf(trigger().name));
-                  setIsDeleting(false);
-                  setEditing(null);
+                  navigate(to(LIST_HREF));
                 }}
                 onClose={() => setIsDeleting(false)}
               >
@@ -191,6 +234,7 @@ interface TriggerFormProps {
   trigger?: Trigger;
   names: readonly string[];
   submitLabel: string;
+  actions: JSX.Element;
   onSave: (fields: TriggerFields) => Promise<void>;
 }
 
@@ -214,6 +258,7 @@ function TriggerForm(props: TriggerFormProps) {
   return (
     <PageForm
       submitLabel={props.submitLabel}
+      actions={props.actions}
       isDisabled={name().trim() === "" || selected().length === 0}
       onSubmit={() =>
         props.onSave({

@@ -9,6 +9,8 @@ interface PageFormProps {
   children: JSX.Element;
   /** Beside the fields, below them on a narrow screen. */
   side?: JSX.Element;
+  /** Buttons after the submit button. */
+  actions?: JSX.Element;
   /** A failed promise keeps the fields and shows the error. */
   onSubmit: () => Promise<void>;
 }
@@ -38,7 +40,7 @@ export function PageForm(props: PageFormProps) {
         <div class="fields">
           {props.children}
           <ErrorText message={submission.error()} />
-          <div>
+          <div class="form-actions">
             <Button
               type="submit"
               variant="primary"
@@ -47,6 +49,7 @@ export function PageForm(props: PageFormProps) {
             >
               {props.submitLabel}
             </Button>
+            {props.actions}
           </div>
         </div>
         <aside class="side">{props.side}</aside>
