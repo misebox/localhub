@@ -12,7 +12,6 @@ import { Button, EmptyState, Skeleton, TextFieldInput } from "../ui";
 
 export function LabelsPage() {
   const list = createRemote<LabelList>(() => "/api/labels");
-  const mostUsed = () => Math.max(0, ...list().labels.map((label) => label.issueCount));
   return (
     <>
       <SettingsHeader tab="Labels" />
@@ -36,12 +35,7 @@ export function LabelsPage() {
           <ul class="label-table">
             <For each={list().labels} keyed={(label: LabelEntry) => label.name}>
               {(label) => (
-                <LabelRow
-                  label={label()}
-                  colors={list().colors}
-                  maxName={list().maxName}
-                  mostUsed={mostUsed()}
-                />
+                <LabelRow label={label()} colors={list().colors} maxName={list().maxName} />
               )}
             </For>
           </ul>
@@ -97,12 +91,7 @@ function AddLabelForm(props: { maxName: number }) {
 const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`;
 
 /** One label: its color, its name and its issues. Each changes in place. */
-function LabelRow(props: {
-  label: LabelEntry;
-  colors: readonly LabelColor[];
-  maxName: number;
-  mostUsed: number;
-}) {
+function LabelRow(props: { label: LabelEntry; colors: readonly LabelColor[]; maxName: number }) {
   const task = createTask();
   const [name, setName] = createSignal(() => props.label.name);
   const [isPicking, setIsPicking] = createSignal(false);
@@ -113,7 +102,6 @@ function LabelRow(props: {
   const change = (body: { name?: string; color?: LabelColor }) =>
     task.run(() => sendJson("PATCH", path(), body));
   const isRenamed = () => name().trim() !== "" && name().trim() !== props.label.name;
-  const share = () => (props.mostUsed === 0 ? 0 : props.label.issueCount / props.mostUsed);
   const closePalette = () => {
     setIsPicking(false);
     swatch?.focus();
@@ -156,13 +144,14 @@ function LabelRow(props: {
           </Button>
         </Show>
       </form>
-      <a
-        class="label-usage"
-        href={to(listHref("issue", { state: "all", labels: [props.label.name] }))}
-      >
-        <span class="label-bar" style={{ "--share": String(share()) }} aria-hidden="true" />
-        {issues(props.label.issueCount)}
-      </a>
+      <Show when={props.label.issueCount > 0} fallback={<span class="label-usage">No issues</span>}>
+        <a
+          class="label-usage"
+          href={to(listHref("issue", { state: "all", labels: [props.label.name] }))}
+        >
+          {issues(props.label.issueCount)}
+        </a>
+      </Show>
       <Button
         size="sm"
         variant="ghost"

@@ -999,8 +999,7 @@ a.label-chip {
   flex-wrap: wrap;
   gap: 4px;
 }
-/* Settings > Labels: one row a label. The name is edited in its own color,
-   and a bar shows its share of issues next to the count. */
+/* Settings > Labels: one row a label. The name is edited in its own color. */
 .labels-head {
   display: flex;
   flex-wrap: wrap;
@@ -1101,27 +1100,17 @@ a.label-chip {
 }
 .label-usage {
   grid-area: usage;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-self: start;
+  justify-self: end;
+  /* As wide as "No issues", so that the names line up from row to row. */
+  min-width: 9ch;
+  text-align: end;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.label-bar {
-  width: 96px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--rule);
-}
-.label-bar::before {
-  content: "";
-  display: block;
-  width: calc(var(--share) * 100%);
-  height: 100%;
-  background: var(--badge);
+a.label-usage:hover {
+  color: var(--signal);
 }
 .label-delete {
   grid-area: delete;
@@ -1135,10 +1124,8 @@ a.label-chip {
 }
 @media (max-width: 560px) {
   .label-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "swatch name delete"
-      ". usage usage";
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: 10px;
   }
   .label-palette {
     padding-left: 0;
