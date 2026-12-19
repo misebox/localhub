@@ -4,7 +4,9 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const commands_api = @import("../api/commands.zig");
 const db_mod = @import("../lib/db.zig");
+const print_json = @import("print_json.zig");
 const running = @import("../lib/running.zig");
 
 const Args = args_mod.Args;
@@ -17,8 +19,8 @@ pub const usage =
     \\`lh run <name>` runs it here; the pages of `lh serve` run it on a branch,
     \\and triggers run it on events, in order with others (`lh trigger`).
     \\
-    \\  list                 The commands
-    \\  show <name>          One command with its environment
+    \\  list [--json]        The commands
+    \\  show <name> [--json] One command with its environment
     \\  add <name> <command> [--description <text>] [--dir <path>]
     \\      [--env-file <path>]... [--env <NAME=value>]... [--shortcut]
     \\                       Add a command. A name has letters, digits, _, . and -
@@ -35,6 +37,8 @@ pub const usage =
     \\  remove <name>        Delete a command with its runs and logs. Take it out of
     \\                       the triggers first
     \\
+    \\--json: as GET /api/commands and /api/commands/<name> of `lh serve` answer.
+    \\
 ;
 
 const Subcommand = enum { list, show, add, edit, remove };
@@ -44,18 +48,19 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown command subcommand: {s} (run `lh command --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .list => "lh command list",
-        .show => "lh command show <name>",
+        .list => "lh command list [--json]",
+        .show => "lh command show <name> [--json]",
         .add => "lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <NAME=value>]... [--shortcut]",
         .edit => "lh command edit <name> [--name <new>] [--command <command>] [--description <text>] [--dir <path>] [--env-file <path>]... [--no-env-files] [--env <NAME=value>]... [--no-env] [--shortcut | --no-shortcut]",
         .remove => "lh command remove <name>",
     } };
     switch (sub) {
-        .list => {
-            if (args.next()) |extra| args.unexpected(extra);
-            try list(app);
+        .list => if (args.restIsJson()) try print_json.answer(app, try commands_api.list(app)) else try list(app),
+        .show => {
+            const name = args.next() orelse args.fail();
+            if (args.restIsJson()) return print_json.answer(app, try commands_api.view(app, name));
+            try show(app, try commands.get(&app.db, app.arena, name));
         },
-        .show => try show(app, try commands.get(&app.db, app.arena, onlyName(&args))),
         .add => try add(app, &args),
         .edit => try edit(app, &args),
         .remove => {

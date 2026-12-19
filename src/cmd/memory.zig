@@ -186,6 +186,11 @@ pub fn writeNewest(w: *Io.Writer, found: []const patterns.Pattern, limit: usize)
     try w.writeAll("List them with `lh memory list`, search with `lh memory search <query>`.\n");
 }
 
+/// What `writeNewest` writes, as `{"total": 12, "patterns": [...]}` with the patterns of GET /api/patterns.
+pub fn viewNewest(arena: std.mem.Allocator, found: []const patterns.Pattern, limit: usize) !struct { total: usize, patterns: []const project.PatternView } {
+    return .{ .total = found.len, .patterns = (try project.viewPatterns(arena, found[found.len -| limit..])).patterns };
+}
+
 test writeNewest {
     var out: Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -201,6 +206,18 @@ test writeNewest {
     out.clearRetainingCapacity();
     try writeNewest(&out.writer, &.{}, 2);
     try std.testing.expectEqualStrings("No patterns. Add one with `lh memory add <pattern>`.\n", out.written());
+}
+
+test viewNewest {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const found: []const patterns.Pattern = &.{
+        .{ .id = "p001", .context = "zig", .pattern = "a", .ts = "2026-12-01" },
+        .{ .id = "p002", .context = "web", .pattern = "b", .ts = "2026-12-02" },
+    };
+    try std.testing.expectEqualStrings(
+        \\{"total":2,"patterns":[{"id":"p002","context":"web","pattern":"b","addedOn":"2026-12-02"}]}
+    , try json.text(arena.allocator(), try viewNewest(arena.allocator(), found, 1)));
 }
 
 test "--json is the JSON of GET /api/patterns" {

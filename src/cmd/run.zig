@@ -4,7 +4,9 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const commands_api = @import("../api/commands.zig");
 const db_mod = @import("../lib/db.zig");
+const print_json = @import("print_json.zig");
 const running = @import("../lib/running.zig");
 const show_mod = @import("show.zig");
 
@@ -17,8 +19,8 @@ const listed_runs = 20;
 
 pub const usage =
     \\Usage: lh run <name>
-    \\       lh run list [<name>] [--all]
-    \\       lh run show <run>
+    \\       lh run list [<name>] [--all] [--json]
+    \\       lh run show <run> [--json]
     \\       lh run cancel <run>
     \\
     \\  <name>         Run a command in this worktree, as its files are now,
@@ -27,6 +29,9 @@ pub const usage =
     \\  list [<name>]  The newest runs, of one command or of all. --all: every run
     \\  show <run>     A run with its log (the last 1000 lines)
     \\  cancel <run>   Stop a run, and the commands after it in its trigger
+    \\
+    \\--json: list gives {"runs": [...]} with the runs of GET /api/commands/<name>
+    \\of `lh serve`; show gives GET /api/runs/<run>.
     \\
     \\Add commands with `lh command add`. Runs that the pages or the triggers start
     \\run in a worktree of lh under .localhub/worktrees/, on the newest commit.
@@ -39,13 +44,17 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse return runHere(app, list_args);
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .list => "lh run list [<name>] [--all]",
-        .show => "lh run show <run>",
+        .list => "lh run list [<name>] [--all] [--json]",
+        .show => "lh run show <run> [--json]",
         .cancel => "lh run cancel <run>",
     } };
     switch (sub) {
         .list => try list(app, &args),
-        .show => try show(app, onlyRun(&args)),
+        .show => {
+            const id = parseRun(&args);
+            if (args.restIsJson()) return print_json.answer(app, try commands_api.viewRunWithLog(app, id));
+            try show(app, id);
+        },
         .cancel => {
             const id = onlyRun(&args);
             try running.cancelRun(app, id);
@@ -55,8 +64,13 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
 }
 
 fn onlyRun(args: *Args) u32 {
-    const text = args.next() orelse args.fail();
+    const id = parseRun(args);
     if (args.next()) |extra| args.unexpected(extra);
+    return id;
+}
+
+fn parseRun(args: *Args) u32 {
+    const text = args.next() orelse args.fail();
     return args_mod.parseNumber(std.mem.trimStart(u8, text, "#")) orelse args.unexpected(text);
 }
 
@@ -74,15 +88,19 @@ fn runHere(app: *App, list_args: []const [:0]const u8) !void {
 fn list(app: *App, args: *Args) !void {
     var name: ?[]const u8 = null;
     var limit: u32 = listed_runs;
+    var is_json = false;
     while (args.next()) |arg| {
         if (args_mod.isFlag(arg, "--all")) {
             limit = std.math.maxInt(u32);
+        } else if (args_mod.isFlag(arg, "--json")) {
+            is_json = true;
         } else if (args_mod.isOption(arg) or name != null) {
             args.unexpected(arg);
         } else name = arg;
     }
-    try running.refreshStale(app);
     const command_id = if (name) |wanted| (try commands.get(&app.db, app.arena, wanted)).id else null;
+    if (is_json) return print_json.answer(app, try commands_api.listRuns(app, command_id, limit));
+    try running.refreshStale(app);
     const entries = try jobs.listRunsOf(&app.db, app.arena, command_id, limit);
     if (entries.len == 0) return app.print("No runs\n", .{});
     for (entries) |entry| {

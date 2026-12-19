@@ -1,6 +1,7 @@
 //! One issue or proposal with all that its page shows.
 
 const std = @import("std");
+const App = @import("../lib/app.zig").App;
 const Context = @import("context.zig").Context;
 const Commit = @import("repository.zig").Commit;
 const branches = @import("../lib/branches.zig");
@@ -23,6 +24,17 @@ const proposals = db_mod.proposals;
 
 /// How many lines a comment on a line shows.
 const excerpt_lines = 3;
+
+/// `{ "revisions": [...] }`: the texts of an item, or of its comment, before each edit.
+pub fn listRevisions(app: *App, id: u32, comment: ?u32) ![]const u8 {
+    const revisions = if (comment) |number|
+        try db_mod.comments.listRevisions(&app.db, app.arena, id, number)
+    else blk: {
+        _ = try items.get(&app.db, app.arena, id);
+        break :blk try items.listRevisions(&app.db, app.arena, id);
+    };
+    return json.text(app.arena, .{ .revisions = @as([]const items.Revision, revisions) });
+}
 
 /// The item as JSON, with the fields of `more`.
 pub fn view(context: Context, id: u32, more: anytype) ![]const u8 {

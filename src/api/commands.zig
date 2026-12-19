@@ -79,10 +79,20 @@ pub fn list(app: *App) ![]const u8 {
 pub fn view(app: *App, name: []const u8) ![]const u8 {
     try running.refreshStale(app);
     const command = try commands.get(&app.db, app.arena, name);
-    const entries = try jobs.listRunsOf(&app.db, app.arena, command.id, listed_runs);
+    return json.text(app.arena, .{ .command = try viewCommand(app, command), .runs = try viewRuns(app, command.id, listed_runs) });
+}
+
+/// `{ "runs": [...] }`: the newest `limit` runs of a command, or of all.
+pub fn listRuns(app: *App, command_id: ?u32, limit: u32) ![]const u8 {
+    try running.refreshStale(app);
+    return json.text(app.arena, .{ .runs = try viewRuns(app, command_id, limit) });
+}
+
+fn viewRuns(app: *App, command_id: ?u32, limit: u32) ![]const RunView {
+    const entries = try jobs.listRunsOf(&app.db, app.arena, command_id, limit);
     const runs = try app.arena.alloc(RunView, entries.len);
     for (entries, runs) |entry, *run_view| run_view.* = try viewRun(app, entry);
-    return json.text(app.arena, .{ .command = try viewCommand(app, command), .runs = runs });
+    return runs;
 }
 
 fn viewCommand(app: *App, command: commands.Command) !CommandView {
@@ -220,24 +230,32 @@ pub fn viewTriggers(app: *App) ![]const u8 {
     var base_jobs: std.ArrayList(JobView) = .empty;
     const base = try app.findBaseBranch();
     for (all, views) |trigger, *trigger_view| {
-        const list_of = try triggers.listCommands(&app.db, app.arena, trigger.id);
-        const names = try app.arena.alloc([]const u8, list_of.len);
-        for (list_of, names) |command, *name| name.* = command.name;
-        const events = try triggers.listEvents(&app.db, app.arena, trigger.id);
-        trigger_view.* = .{
-            .id = trigger.id,
-            .name = trigger.name,
-            .events = events,
-            .branches = try triggers.listPatterns(&app.db, app.arena, trigger.id, .branch),
-            .paths = try triggers.listPatterns(&app.db, app.arena, trigger.id, .path),
-            .commands = names,
-            .is_required = trigger.is_required,
-        };
-        if (std.mem.findScalar(triggers.Event, events, .merged) == null) continue;
+        trigger_view.* = try viewTrigger(app, trigger);
+        if (std.mem.findScalar(triggers.Event, trigger_view.events, .merged) == null) continue;
         const name = base orelse continue;
         if (try jobs.latestOnBase(&app.db, app.arena, trigger.id, name)) |job| try base_jobs.append(app.arena, try viewJob(app, job));
     }
     return json.text(app.arena, .{ .triggers = views, .base_jobs = base_jobs.items, .max_count = triggers.max_count });
+}
+
+/// `{ "trigger": {...} }`, as one of GET /api/triggers.
+pub fn viewOneTrigger(app: *App, name: []const u8) ![]const u8 {
+    return json.text(app.arena, .{ .trigger = try viewTrigger(app, try triggers.get(&app.db, app.arena, name)) });
+}
+
+fn viewTrigger(app: *App, trigger: triggers.Trigger) !TriggerView {
+    const list_of = try triggers.listCommands(&app.db, app.arena, trigger.id);
+    const names = try app.arena.alloc([]const u8, list_of.len);
+    for (list_of, names) |command, *name| name.* = command.name;
+    return .{
+        .id = trigger.id,
+        .name = trigger.name,
+        .events = try triggers.listEvents(&app.db, app.arena, trigger.id),
+        .branches = try triggers.listPatterns(&app.db, app.arena, trigger.id, .branch),
+        .paths = try triggers.listPatterns(&app.db, app.arena, trigger.id, .path),
+        .commands = names,
+        .is_required = trigger.is_required,
+    };
 }
 
 pub const TriggerBody = struct {

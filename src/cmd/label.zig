@@ -5,6 +5,8 @@ const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
+const labels_api = @import("../api/labels.zig");
+const print_json = @import("print_json.zig");
 
 const Args = args_mod.Args;
 const labels = db_mod.labels;
@@ -12,7 +14,8 @@ const labels = db_mod.labels;
 pub const usage =
     \\Usage: lh label <subcommand> [args]
     \\
-    \\  list                 Every label, with its color and number of issues
+    \\  list [--json]        Every label, with its color and number of issues.
+    \\                       --json: as GET /api/labels of `lh serve` answers
     \\  rename <name> <new>  Give a label another name
     \\  color <name> <color> Give a label another color
     \\  delete <name>        Delete a label and take it off its issues
@@ -35,16 +38,17 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown label subcommand: {s} (run `lh label --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .list => "lh label list",
+        .list => "lh label list [--json]",
         .rename => "lh label rename <name> <new>",
         .color => "lh label color <name> <color>",
         .delete => "lh label delete <name>",
     } };
-    const name = if (sub == .list) "" else args.next() orelse args.fail();
+    if (sub == .list) return if (args.restIsJson()) print_json.answer(app, try labels_api.list(app)) else list(app);
+    const name = args.next() orelse args.fail();
     const value = if (sub == .rename or sub == .color) args.next() orelse args.fail() else "";
     if (args.next()) |extra| args.unexpected(extra);
     switch (sub) {
-        .list => return list(app),
+        .list => unreachable, // above
         .rename => {
             try app.begin();
             const label = try labels.rename(&app.db, app.arena, name, value);

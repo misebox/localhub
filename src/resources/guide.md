@@ -171,8 +171,9 @@ this machine can connect, and nothing is sent anywhere. One `lh serve` shows
 every registered project: it opens this project's overview, and `/` lists all
 of them. While it runs, `lh show 1 --web` opens the page of #1.
 
-For scripts, `--json` on `lh show`, `lh issue list` and `lh pr list` prints
-JSON.
+For scripts, every command that only reads takes `--json`: `lh show`,
+`lh issue list`, `lh pr list`, `lh status`, `lh settings` and the list, show
+and get commands. It prints JSON in the shape of the API of `lh serve`.
 
 ## work: work on an issue
 

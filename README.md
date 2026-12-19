@@ -190,8 +190,8 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query> [--json]  Search patterns
 lh memory edit <id> [--pattern <text>] [--context <ctx>]   Change a pattern
 lh memory list/forget              Manage patterns
-lh status [--web]                  Project overview
-lh settings                        Every setting at once: policy, memory, commands, triggers, labels, config
+lh status [--json|--web]           Project overview
+lh settings [--json]               Every setting at once: policy, memory, commands, triggers, labels, config
 lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
@@ -215,6 +215,8 @@ The PreToolUse hook `lh check-deny` denies:
 The command is split the way a shell splits it, so extra spaces, `git -C <dir>`, `cd x;` prefixes, `$(...)`, `sh -c`, `eval`, `xargs` and `find -exec` do not hide a denied command. Heredoc bodies with a quoted delimiter are not checked, because they do not run. If the hook input cannot be read, the command is denied. Outside a localhub project, and if `lh` is not on `PATH`, nothing is checked.
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
+
+Commands that only read take `--json`: status, settings, policy, config get, history, memory list/search, command list/show, trigger list/show, run list/show, label list, issue list, pr list, show. The JSON has the shape of the matching API of `lh serve`.
 
 `lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, tips, commands, settings, policy, remember, safety, data, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
 

@@ -7,6 +7,11 @@ const items_view = @import("../api/items.zig");
 const lists = @import("../api/lists.zig");
 const Visit = @import("../lib/visit.zig").Visit;
 
+/// `answer` is what one of the functions of src/api/ gives back.
+pub fn answer(app: *App, text: []const u8) !void {
+    try app.print("{s}\n", .{text});
+}
+
 /// Adds the fields of `visit`.
 pub fn item(app: *App, id: u32, visit: Visit) !void {
     var cache: GitCache = .init(app.gpa);

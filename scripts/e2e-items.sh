@@ -95,6 +95,8 @@ has "labels: ui, new"
 ok "$lh" label list
 has "ui  red  1 issue"
 has "new  teal  1 issue"
+ok "$lh" label list --json
+has_json '"name":"ui","color":"red","issueCount":1}'
 cd "$p1" || exit 1
 
 # Import creates all files or none; a file may depend on the ones before it.
@@ -164,6 +166,8 @@ ok "$lh" edit 1 --title "Login page" --body "The form"
 ok "$lh" history 1
 has "Add login page"
 has "Login form"
+ok "$lh" history 1 --json
+has_json '{"revisions":[{"title":"Add login page","body":"Login form","replacedBy":'
 ok as_agent "$lh" comment 1 "progress"
 has "Added #1.1"
 ok "$lh" reply 1.1 "thanks"
