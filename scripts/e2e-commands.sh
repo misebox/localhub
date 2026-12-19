@@ -331,13 +331,15 @@ has '"maxRuns":1'
 http 200 PATCH $api/commands/web '{"line":"sleep 1; echo first"}'
 http 200 POST $api/commands/web/runs '{}'
 first=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
-http 200 POST $api/commands/greet/runs '{}'
-second=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+# The second starts once the first has the slot; started together, either may get it.
 for _ in $(seq 100); do
     send GET "$api/runs/$first" ""
     grep -qF '"state":"running"' "$out" && break
     sleep 0.05
 done
+has '"state":"running"'
+http 200 POST $api/commands/greet/runs '{}'
+second=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
 send GET "$api/runs/$second" ""
 has '"state":"waiting"'
 ok "$lh" run greet
