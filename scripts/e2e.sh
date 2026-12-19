@@ -153,6 +153,8 @@ absent .localhub
 git switch -q -c topic
 ok "$lh" init
 has "Base branch: main"
+has "Set these up first; the rest of the work goes smoother:"
+has "lh trigger add <name> ...     run commands on proposals and merges"
 grep -qxF "base_branch = " .localhub/config || fail "init wrote a base_branch"
 git switch -q main
 has "lh install-claude --global"
