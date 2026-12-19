@@ -1,12 +1,13 @@
 import { useLocation, useParams } from "@solidjs/router";
-import { createEffect, createMemo, For, Loading, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { FileContent } from "../api/types.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
+import { MARKDOWN_VIEWS } from "../components/markdownViews.ts";
 import { PathLinks } from "../components/PathLinks.tsx";
 import { RefHeader } from "../components/RefHeader.tsx";
 import { formatCount, formatSize } from "../format.ts";
-import { Skeleton } from "../ui";
+import { SegmentedControl, Skeleton } from "../ui";
 
 export function BlobPage() {
   const params = useParams<{ at: string }>();
@@ -15,6 +16,9 @@ export function BlobPage() {
     () => `/api/blob?${new URLSearchParams({ at: params.at ?? "" })}`,
   );
   const target = createMemo(() => Number(/^#L(\d+)$/.exec(location.hash)?.[1] ?? 0));
+  // A Markdown file is formatted unless a line of it is linked to.
+  const [view, setView] = createSignal(() => (target() > 0 ? "source" : "formatted"));
+  const formatted = () => (view() === "formatted" ? file().html : null);
 
   return (
     <Loading fallback={<Skeleton height="16rem" />}>
@@ -25,6 +29,15 @@ export function BlobPage() {
           {file().isBinary ? "" : `${formatCount(file().lines.length, "line")}, `}
           {formatSize(file().size)}
         </span>
+        <Show when={file().html !== null}>
+          <SegmentedControl
+            size="sm"
+            label="View"
+            value={view()}
+            options={MARKDOWN_VIEWS}
+            onChange={setView}
+          />
+        </Show>
         <Show when={!file().isBinary}>
           <CopyButton
             class="push-end"
@@ -34,7 +47,9 @@ export function BlobPage() {
         </Show>
       </div>
       <Show when={!file().isBinary} fallback={<p>A binary file</p>}>
-        <Lines lines={file().lines} target={target()} />
+        <Show when={formatted()} fallback={<Lines lines={file().lines} target={target()} />}>
+          {(html) => <div class="prose markdown-file" innerHTML={html()} />}
+        </Show>
       </Show>
     </Loading>
   );

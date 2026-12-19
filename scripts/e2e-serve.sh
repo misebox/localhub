@@ -6,6 +6,7 @@ unset CLAUDECODE LH_AGENT
 ok "$lh" init
 printf 'one\ntwo\nthree\nfour\nfive\n' >list.txt
 printf 'const x = 1; // <b>\n' >code.ts
+printf '# Notes\n\nSome **bold** text.\n' >notes.md
 git add -A && git commit -qm "Add files"
 
 ng "$lh" status --web --no-open
@@ -280,6 +281,10 @@ http 200 GET $api/tree?at=main
 has '{"name":"code.ts","kind":"file"}'
 http 200 GET $api/blob?at=main/code.ts
 has '<span class=\"hl-comment\">// &lt;b&gt;</span>'
+has '"html":null'
+http 200 GET $api/blob?at=main/notes.md
+has '"html":"<h1>Notes</h1>'
+has '<strong>bold</strong>'
 http 404 GET $api/blob?at=main/nope.ts
 http 404 GET $api/tree?at=--all
 
