@@ -36,7 +36,7 @@ export function testEvent(id: number, rest: Partial<ItemEvent> = {}): ItemEvent 
 }
 
 export function testCommit(hash: string, minute: number): Commit {
-  return { hash, subject: hash, committedAt: at(minute), isReplaced: false };
+  return { hash, subject: hash, committedAt: at(minute), isReplaced: false, isMerge: false };
 }
 
 export function at(minute: number): string {

@@ -27,7 +27,12 @@ export class Repository {
   private readonly commits = new Map<string, CommitRecord>();
 
   constructor(items: readonly ItemRecord[]) {
-    const first = { hash: fakeHash("first"), subject: "Start the project", isReplaced: false };
+    const first = {
+      hash: fakeHash("first"),
+      subject: "Start the project",
+      isReplaced: false,
+      isMerge: false,
+    };
     this.add({ ...first, committedAt: minutesAfterStart(0) }, [], FIRST_FILES, USER.name);
     this.branches.set(BASE_BRANCH, first.hash);
 
@@ -38,7 +43,7 @@ export class Repository {
     for (const [i, subject] of subjects.entries()) this.addToBase(subject, 111 * 600 + i * 30);
 
     for (const item of items.filter((i) => !finished.includes(i))) {
-      this.addProposal(item, item.id === 114 ? fork : this.head(BASE_BRANCH));
+      this.addProposal(item, [114, 118].includes(item.id) ? fork : this.head(BASE_BRANCH));
     }
     for (const name of items.flatMap((item) => item.branches)) {
       const isGone = finished.some((item) => item.mergeCommit !== null && item.branch === name);
@@ -199,7 +204,7 @@ export class Repository {
   }
 
   private addToBase(subject: string, minute: number): void {
-    const commit = { hash: fakeHash(subject), subject, isReplaced: false };
+    const commit = { hash: fakeHash(subject), subject, isReplaced: false, isMerge: false };
     const committedAt = minutesAfterStart(minute);
     this.add(
       { ...commit, committedAt },
@@ -213,6 +218,12 @@ export class Repository {
   private addProposal(item: ItemRecord, fork: CommitRecord): void {
     let parent = fork;
     for (const commit of item.commits) {
+      if (commit.isMerge) {
+        const base = this.head(BASE_BRANCH);
+        this.addMerge(item.branch ?? "", commit, [parent, base], this.merge(parent, base).files);
+        parent = this.head(commit.hash);
+        continue;
+      }
       const tasks = `${fork.files.get("docs/tasks.md") ?? ""}- ${commit.subject}\n`;
       const changes = CHANGES[commit.subject] ?? { "docs/tasks.md": tasks };
       this.add(commit, [parent], changes, AGENT.name);
@@ -226,13 +237,20 @@ export class Repository {
       subject: `Merge ${item.branch}`,
       committedAt: item.updatedAt,
       isReplaced: false,
+      isMerge: true,
     };
     this.addMerge(BASE_BRANCH, merge, [fork, parent], parent.files);
   }
 }
 
-export function toCommit({ hash, subject, committedAt, isReplaced }: CommitRecord): Commit {
-  return { hash, subject, committedAt, isReplaced };
+export function toCommit({
+  hash,
+  subject,
+  committedAt,
+  isReplaced,
+  isMerge,
+}: CommitRecord): Commit {
+  return { hash, subject, committedAt, isReplaced, isMerge };
 }
 
 export function isBinary(text: string): boolean {

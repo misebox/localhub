@@ -172,7 +172,18 @@ export function fakeHash(seed: string): string {
 
 function commit(itemId: number, minute: number, subject: string, isReplaced = false): Commit {
   const committedAt = minutesAfterStart(itemId * 600 + minute);
-  return { hash: fakeHash(`${itemId} ${subject}`), subject, committedAt, isReplaced };
+  return {
+    hash: fakeHash(`${itemId} ${subject}`),
+    subject,
+    committedAt,
+    isReplaced,
+    isMerge: false,
+  };
+}
+
+/** A commit that merged the base branch into the branch. */
+function mergeOfBase(itemId: number, minute: number, branch: string): Commit {
+  return { ...commit(itemId, minute, `Merge main into ${branch}`), isMerge: true };
 }
 
 const LOGIN_FORM_COMMITS = [
@@ -374,7 +385,10 @@ export function createItems(): ItemRecord[] {
       {
         branch: "feature/issue-117-a-rather-long-branch-name-for-narrow-screens",
         issues: [111, 117],
-        commits: [commit(118, 1, "Read the base branch from the config")],
+        commits: [
+          commit(118, 1, "Read the base branch from the config"),
+          mergeOfBase(118, 30, "feature/issue-117-a-rather-long-branch-name-for-narrow-screens"),
+        ],
       },
     ),
   ];

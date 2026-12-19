@@ -39,9 +39,12 @@ function describeJobProblem(job: Job, head: string | null): string | null {
     : `${job.trigger} ${job.state}`;
 }
 
-/** Whether squashing changes anything: the branch has two or more commits. */
+/**
+ * Whether squashing changes anything: the branch has two or more commits of its own,
+ * not counting merges of the base branch.
+ */
 export function canSquash(proposal: Pick<Proposal, "commits">): boolean {
-  return proposal.commits.filter((commit) => !commit.isReplaced).length >= 2;
+  return proposal.commits.filter((commit) => !commit.isReplaced && !commit.isMerge).length >= 2;
 }
 
 export function countUnresolved(proposal: Pick<Proposal, "comments" | "events">): number {

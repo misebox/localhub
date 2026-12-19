@@ -79,7 +79,9 @@ test("a required trigger stops a merge until the newest commit passes", () => {
 test("squashing is offered only with two or more commits on the branch", () => {
   const one = [testCommit("a", 0)];
   const replaced = { ...testCommit("b", 1), isReplaced: true };
+  const merge = { ...testCommit("m", 3), isMerge: true };
   expect(canSquash({ commits: one })).toBe(false);
   expect(canSquash({ commits: [...one, replaced] })).toBe(false);
+  expect(canSquash({ commits: [...one, merge] })).toBe(false);
   expect(canSquash({ commits: [...one, testCommit("c", 2)] })).toBe(true);
 });

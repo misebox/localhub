@@ -23,6 +23,8 @@ pub const Commit = struct {
     committed_at: []const u8,
     /// Whether a rebase or an amend took it out of the branch.
     is_replaced: bool = false,
+    /// Whether it has two or more parents.
+    is_merge: bool,
 
     pub fn of(arena: Allocator, commit: commits.Commit, is_replaced: bool) !Commit {
         return .{
@@ -30,6 +32,7 @@ pub const Commit = struct {
             .subject = commit.subject,
             .committed_at = try arena.dupe(u8, &date.utc(commit.time)),
             .is_replaced = is_replaced,
+            .is_merge = commit.is_merge,
         };
     }
 
@@ -55,7 +58,7 @@ pub fn viewCommit(context: Context, ref: []const u8) ![]const u8 {
 
     const files = try diffs.read(context, if (parents.items.len > 0) parents.items[0] else null, hash, &.{});
     return json.text(arena, .{
-        try Commit.of(arena, .{ .hash = hash, .time = time, .subject = subject }, false),
+        try Commit.of(arena, .{ .hash = hash, .time = time, .subject = subject, .is_merge = parents.items.len >= 2 }, false),
         .{
             .body = std.mem.trim(u8, fields.rest(), "\r\n"),
             .author = author,

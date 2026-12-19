@@ -602,8 +602,9 @@ export function createMockApi(
     item.state = "closed";
     item.mergeability = "unknown";
     item.mergeCommit = fakeHash(`merge ${item.id}`);
-    const commit = describeCommit(item.mergeCommit, `Merge ${item.branch}`);
-    repository.addMerge(BASE_BRANCH, commit, body.squash === true ? [base] : [base, head], files);
+    const isSquash = body.squash === true;
+    const commit = describeCommit(item.mergeCommit, `Merge ${item.branch}`, !isSquash);
+    repository.addMerge(BASE_BRANCH, commit, isSquash ? [base] : [base, head], files);
     checkConflicts();
     item.events.push(newEvent("merged", now(), { commit: headCommit(item) }));
     if (body.keepOpen !== true) closeFinishedIssues(item);
@@ -791,6 +792,7 @@ export function createMockApi(
     const commit = describeCommit(
       fakeHash(`resolve ${branch.hash} ${base.hash}`),
       `Merge ${BASE_BRANCH} into ${item.branch}`,
+      true,
     );
     repository.addMerge(item.branch ?? "", commit, [branch, base], files);
     item.commits.push(commit);
@@ -1113,8 +1115,8 @@ function close(item: ItemRecord): void {
   item.isDraft = false;
 }
 
-function describeCommit(hash: string, subject: string): Commit {
-  return { hash, subject, committedAt: now(), isReplaced: false };
+function describeCommit(hash: string, subject: string, isMerge: boolean): Commit {
+  return { hash, subject, committedAt: now(), isReplaced: false, isMerge };
 }
 
 function isOpen(item: ItemRecord): boolean {

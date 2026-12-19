@@ -178,7 +178,7 @@ proposal の画面と `lh show` は、`mergeable`、`conflicting`（ファイル
 - コンフリクトがない
 - ブランチとベースブランチの worktree に未 commit の変更がない
 
-画面のマージのダイアログは、proposal の commit が 2 つ以上のときだけ "Squash into one commit" を出す。
+画面のマージのダイアログは、proposal 自身の commit が 2 つ以上のときだけ "Squash into one commit" を出す。ベースブランチをマージした commit は数えない。
 
 マージした後の処理は次のとおり。
 
@@ -845,7 +845,7 @@ erDiagram
 |---|---|
 | `GET /api/repository` | `{ "name": "example", "userName": "user", "settings": { "baseBranch": "main", "isBaseBranchSet": false, "requireResolved": false, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] } }`。`requiredTriggers` はマージ前に成功が必要な trigger の名前。`isBaseBranchSet` が `false` のとき、`baseBranch` は `main` か `master` のうちあるもの |
 | `PATCH /api/settings` | `{ "name": "example", "baseBranch": "", "requireResolved": true, "deleteBranchOnMerge": true, "requiredTriggers": ["check"] }`。変えるものだけを送る。`baseBranch` の `""` は `main` か `master`。`requiredTriggers` は一覧を置き換え、events に `proposal` を含まない trigger やない trigger なら 400。応答は `GET /api/repository` と同じ |
-| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
+| `GET /api/branches` | `{ "branches": [{ "name": "feature/login", "baseBranch": "main", "issue": { "id": 3, "title": "…", "state": "open" }, "proposal": null, "lastCommit": { "hash": "…", "subject": "…", "committedAt": "…", "isReplaced": false, "isMerge": false }, "proposals": [], "issues": [], "isBase": false, "deleteBlocker": null }] }`。commit の新しい順。`baseBranch` は proposal のマージ先の初期値、`issue` はブランチを作った issue、`proposal` は open の proposal の番号。`proposals` はブランチのすべての proposal、`issues` は `issue` と proposal にリンクした issue。`deleteBlocker` は削除できない理由で、できれば `null` |
 | `POST /api/branches` | `{ "name": "feature/login", "from": "main" }`。`from` のブランチの最新 commit にブランチを作る。どの worktree も切り替えない。`from` を省くとベースブランチ。名前が正しくないか、同じ名前があれば 400。応答は `GET /api/branches` と同じ |
 | `DELETE /api/branches?name=feature/login` | ブランチを削除する。「ブランチ」の条件を満たさなければ 409 `invalid_state`。応答は `GET /api/branches` と同じ |
 | `GET /api/commands` | `{ "commands": [{ "id": 1, "name": "test", "description": "Run the unit tests", "line": "bun test", "dir": "", "envFiles": [".env"], "env": [{ "name": "CI", "value": "1" }], "isShortcut": true, "triggers": ["check"], "lastRun": null }] }`。名前の順 |
@@ -994,7 +994,7 @@ proposal の応答:
     }
   ],
   "commits": [
-    { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }
+    { "hash": "a1b2c3…", "subject": "Add login form", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false, "isMerge": false }
   ],
   "reactions": [],
   "comments": [
@@ -1034,6 +1034,7 @@ proposal の応答:
 - `approveBlockers` は approve を止めている理由のエラーコード。
 - `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
+- commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）。
 
@@ -1094,7 +1095,7 @@ issue の応答は、`branch`、`baseBranch`、`headCommit`、`mergeCommit`、`i
         { "kind": "conflict", "line": 2, "branch": "const DAYS = 14;\n", "base": "const DAYS = 30;\n", "origin": "const DAYS = 7;\n" }
       ],
       "deletedBy": null,
-      "branchCommits": [{ "hash": "d4e5f6…", "subject": "Add login API", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false }],
+      "branchCommits": [{ "hash": "d4e5f6…", "subject": "Add login API", "committedAt": "2026-01-31T09:10:00Z", "isReplaced": false, "isMerge": false }],
       "baseCommits": []
     }
   ]

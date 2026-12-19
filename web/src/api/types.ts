@@ -239,6 +239,8 @@ export interface Commit {
   committedAt: string;
   /** Whether a rebase or an amend took it out of the branch. */
   isReplaced: boolean;
+  /** Whether it has two or more parents. */
+  isMerge: boolean;
 }
 
 export interface Proposal extends ItemBase {
