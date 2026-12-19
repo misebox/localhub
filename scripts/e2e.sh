@@ -113,7 +113,7 @@ has "not a localhub project"
 
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue proposal show edit comment reply delete history resolve unresolve react attach close reopen \
-    ask wait memory policy label status config guide generate safe-rm check-deny track flush ask-watch session-start; do
+    ask wait memory policy label status settings config guide generate safe-rm check-deny track flush ask-watch session-start; do
     ok "$lh" "$cmd" --help
     has "Usage: lh $cmd"
 done
@@ -249,6 +249,15 @@ ng "$lh" config set version 9
 ng "$lh" config set require_resolved maybe
 ng "$lh" config set nokey 1
 ok "$lh" config set base_branch main
+
+# ── settings ──────────────────────────────────────────────────────────
+ok "$lh" policy set ""
+ok "$lh" settings
+headings=$(grep -E '^(Policy|Memory|Commands|Triggers|Labels|General):$' "$out" | tr '\n' ' ')
+[ "$headings" = "Policy: Memory: Commands: Triggers: Labels: General: " ] || fail "settings headings: $headings"
+has "No policy."
+has "base_branch = main"
+ng "$lh" settings extra
 
 # ── check-deny ────────────────────────────────────────────────────────
 ok deny_json '"git -C . reset --hard"'

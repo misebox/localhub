@@ -191,6 +191,7 @@ lh memory search <query>           Search patterns
 lh memory edit <id> [--pattern <text>] [--context <ctx>]   Change a pattern
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
+lh settings                        Every setting at once: policy, memory, commands, triggers, labels, config
 lh serve [--port <n>] [--no-open] [--no-auth]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth)
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task

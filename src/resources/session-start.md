@@ -6,6 +6,7 @@
 - issue と proposal（ブランチをマージする提案。GitHub の Pull Request にあたる）の操作は `lh` コマンドを使う。`.localhub/` 内のファイルを直接読み書きしない。ただし `.localhub/worktrees/` の worktree の中では、普通に作業する
 - issue と proposal は通し番号を共有する。コメントは `13.2`（#13 の 2 番目のコメント）と書く
 - 設定は `lh config get` / `lh config set <key> <value>` で確認・変更する
+- プロジェクトの設定全体（policy、memory、command、trigger、label、config）は `lh settings` で一度に見られる
 - `lh` コマンドの出力を読んで、次のアクションを判断する
 - `git push` はユーザーの明示的な指示がある場合のみ
 - ラベル、依存、proposal の本文、worktree、スクリーンショット、図、コメントの確認といった習慣は `lh guide tips` に従う

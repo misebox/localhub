@@ -11,6 +11,7 @@ const proposal_cmd = @import("cmd/proposal.zig");
 const memory_cmd = @import("cmd/memory.zig");
 const policy_cmd = @import("cmd/policy.zig");
 const status_cmd = @import("cmd/status.zig");
+const settings_cmd = @import("cmd/settings.zig");
 const generate_cmd = @import("cmd/generate.zig");
 const track_cmd = @import("cmd/track.zig");
 const flush_cmd = @import("cmd/flush.zig");
@@ -64,6 +65,7 @@ const Command = enum {
     trigger,
     label,
     status,
+    settings,
     serve,
     config,
     generate,
@@ -118,6 +120,8 @@ const usage =
     \\
     \\Daily work:
     \\  status     Base branch, current branch, issues, proposals and patterns
+    \\  settings   Every setting at once: policy, memory, commands, triggers,
+    \\             labels and config
     \\  policy     Show or replace the rules for all work in the project
     \\  memory     add, edit, search, list, forget learned patterns
     \\  command    list, show, add, edit, remove commands such as tests and builds
@@ -245,6 +249,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .run => run_cmd.usage,
         .trigger => trigger_cmd.usage,
         .label => label_cmd.usage,
+        .settings => settings_cmd.usage,
         .@"run-job" =>
         \\Usage: lh run-job <id>
         \\
@@ -381,6 +386,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .label => try app.run(init, sub_args, label_cmd.run),
         .@"run-job" => try app.run(init, sub_args, run_cmd.runJob),
         .status => try app.run(init, sub_args, status_cmd.run),
+        .settings => try app.run(init, sub_args, settings_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),
         .guide => try guide_cmd.run(io, sub_args),

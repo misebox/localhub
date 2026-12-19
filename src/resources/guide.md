@@ -395,6 +395,10 @@ shows the last job of each on the base branch.
 
 ## settings: change settings
 
+`lh settings` shows every setting at once, in the order of the Settings
+tabs: the policy, the newest patterns of memory, the commands, the triggers,
+the labels and the config.
+
 Settings > General in `lh serve` changes these settings, and the triggers
 required to merge (see `commands`).
 

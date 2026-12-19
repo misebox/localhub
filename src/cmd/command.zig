@@ -72,7 +72,7 @@ fn onlyName(args: *Args) []const u8 {
     return name;
 }
 
-fn list(app: *App) !void {
+pub fn list(app: *App) !void {
     const all = try commands.list(&app.db, app.arena);
     if (all.len == 0) return app.print("No commands. Add one with `lh command add <name> <command>`\n", .{});
     var width: usize = 0;
