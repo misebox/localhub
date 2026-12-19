@@ -72,6 +72,8 @@ pub fn install(arena: Allocator, io: Io, environ: *const std.process.Environ.Map
         \\To keep these files out of git, run if needed (lh does not):
         \\  echo 'settings.local.json' >> .claude/.gitignore
         \\  echo 'skills/lh-*' >> .claude/.gitignore
+        \\Or, to keep all of .claude/ out of git:
+        \\  echo '*' >> .claude/.gitignore
         \\
     );
 }

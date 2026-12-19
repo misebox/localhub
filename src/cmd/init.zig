@@ -134,6 +134,21 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
     try update_cmd.apply(allocator, io, false);
     try registering.finish(arena, io, false);
 
-    try cli.write(io, "\nNext steps:\n  lh issue create \"Your first issue\"\n  lh issue start 1\n  lh status\n");
+    try cli.write(io,
+        \\
+        \\Set these up first; the rest of the work goes smoother:
+        \\  lh policy set <text>          the rules for all work in the project
+        \\  lh memory add <pattern>       what to remember, such as a pitfall
+        \\  lh command add <name> <line>  commands such as the tests
+        \\  lh trigger add <name> ...     run commands on proposals and merges
+        \\  lh issue label <id> <name>    labels to group issues
+        \\  lh config set <key> <value>   settings such as base_branch
+        \\
+        \\Next steps:
+        \\  lh issue create "Your first issue"
+        \\  lh issue start 1
+        \\  lh status
+        \\
+    );
     try update_cmd.hintClaude(arena, io, environ);
 }
