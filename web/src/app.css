@@ -219,7 +219,7 @@ header.top nav + .gear {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
-  margin: 0;
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -255,10 +255,60 @@ header.top nav + .gear {
   margin: 0 0 4px;
 }
 .project-card p {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
 }
 .project-card .problem {
   color: var(--danger);
+}
+/* Above the link that covers the card, so that their titles show. */
+.project-card [title] {
+  position: relative;
+}
+.project-activity,
+.localhub-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.item-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.item-count svg {
+  color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.item-count svg .is-filled {
+  fill: currentColor;
+  stroke: none;
+}
+.item-count.is-zero {
+  color: var(--muted);
+}
+.localhub-line {
+  align-items: baseline;
+  column-gap: 6px;
+}
+.localhub-line > :not(:first-child, .tag)::before {
+  content: "·";
+  margin-right: 6px;
+}
+.localhub-line .path {
+  font-size: 0.9em;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
 }
 .path {
   font-family: var(--mono);

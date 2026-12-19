@@ -512,7 +512,15 @@ http 409 GET /api/projects/my-app/items
 has '"code":"project_unavailable"'
 http 200 GET $api/items/1
 mv "$work/my.app.moved" "$work/my.app"
-# Update localhub: lh update where the files are older, then lh serve again.
+# The size of .localhub/, read apart from the list.
+http 200 GET /api/projects/serve/size
+has '{"localhubBytes":'
+lacks '"localhubBytes":0,'
+has ',"worktreeBytes":'
+http 404 GET /api/projects/nope/size
+http 405 POST /api/projects/serve/size
+# Update all and Update .localhub/: lh update where the files are older. lh
+# serve starts again only when the installed lh is newer than it.
 version=$("$lh" version | cut -d' ' -f2)
 sed 's/^version = .*/version = 0.1.0/' .localhub/config >"$work/config" && mv "$work/config" .localhub/config
 http 200 GET /api/projects
@@ -520,9 +528,38 @@ has '"name":"serve","urlName":"serve"'
 has '"version":"0.1.0"'
 http 200 GET /api/update
 has '{"version":"'"$version"'","installedVersion":"'"$version"'","path":"'
-has '"outdated":["serve"]}'
+has '"outdated":["serve"],"restarts":false}'
 http 405 PUT /api/update
-http 200 POST /api/update
+http 400 POST /api/update '{"project":1}'
+http 404 POST /api/update '{"project":"nope"}'
+has "there is no project nope"
+# A project that is up to date: nothing runs, and lh serve goes on.
+http 200 POST /api/update '{"project":"my-app"}'
+has '{"restarts":false,"failures":[]}'
+contains .localhub/config "version = 0.1.0"
+http 200 POST /api/update '{"project":"serve"}'
+has '{"restarts":false,"failures":[]}'
+contains .localhub/config "version = $version"
+http 200 GET /api/update
+has '"outdated":[],"restarts":false}'
+[ "$(grep -c '^Serving ' "$work/serve.log")" = 1 ] || fail "lh serve started again: $(cat "$work/serve.log")"
+# A newer installed lh: lh serve runs from a copy, which a script that tells a
+# newer version replaces. Update .localhub/ in one project starts lh serve
+# again, with the script, which runs this lh.
+sed 's/^version = .*/version = 0.1.0/' .localhub/config >"$work/config" && mv "$work/config" .localhub/config
+stop_serve
+mkdir -p "$work/bin" && cp "$lh" "$work/bin/lh"
+built_lh=$lh
+lh="$work/bin/lh"
+start_serve
+lh=$built_lh
+# shellcheck disable=SC2016 # the script expands them
+printf '#!/bin/sh\n[ "$1" = version ] && { echo "lh 99.0.0"; exit 0; }\nexec "%s" "$@"\n' "$lh" >"$work/lh.new"
+chmod +x "$work/lh.new" && mv "$work/lh.new" "$work/bin/lh"
+http 200 GET /api/update
+has '"installedVersion":"99.0.0"'
+has ',"restarts":true}'
+http 200 POST /api/update '{"project":"serve"}'
 has '{"restarts":true,"failures":[]}'
 for _ in $(seq 50); do
     sleep 0.1
@@ -531,7 +568,8 @@ done
 kill -0 "$serve_pid" 2>/dev/null || fail "lh serve did not come back: $(cat "$work/serve.log")"
 contains .localhub/config "version = $version"
 http 200 GET /api/update
-has '"outdated":[]}'
+has '"installedVersion":"'"$version"'"'
+has '"outdated":[],"restarts":false}'
 [ "$(grep -c '^Serving ' "$work/serve.log")" = 2 ] || fail "lh serve did not start again: $(cat "$work/serve.log")"
 # It finds new commits in every project.
 clean

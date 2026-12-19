@@ -411,11 +411,19 @@ export interface ProjectSummary {
   lastActivityAt: string | null;
   /** Why it cannot be opened. */
   problem: string | null;
-  /** The version of lh that wrote its files; empty if none did, null if they cannot be read. */
+  /** The lh version that last brought its .localhub/ up to date; empty if none did, null if it cannot be read. */
   version: string | null;
 }
 
-/** `GET /api/update`: what the Update localhub button would do. */
+/** `GET /api/projects/<name>/size`: the bytes of the files in .localhub/. */
+export interface ProjectSize {
+  /** Without those in .localhub/worktrees/. */
+  localhubBytes: number;
+  /** Those in .localhub/worktrees/. */
+  worktreeBytes: number;
+}
+
+/** `GET /api/update`: what the Update all button would do. */
 export interface UpdateStatus {
   /** The version of lh serve that answers. */
   version: string;
@@ -425,9 +433,14 @@ export interface UpdateStatus {
   path: string;
   /** The names of the projects whose files are older than the installed lh. */
   outdated: string[];
+  /** Whether lh serve starts again after the update: the installed lh is newer. */
+  restarts: boolean;
 }
 
-/** `POST /api/update`: lh serve starts again unless `lh update` failed in a project. */
+/**
+ * `POST /api/update {project?}`: `lh update` in the outdated projects, or in the one;
+ * lh serve starts again if it is older than the installed lh, unless `lh update` failed.
+ */
 export interface UpdateResult {
   restarts: boolean;
   failures: { name: string; output: string }[];

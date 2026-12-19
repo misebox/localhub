@@ -102,6 +102,7 @@ src/
 │   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
 │   ├── global_config.zig  the global config: port and registered projects
+│   ├── disk_usage.zig  the size of a project's .localhub/, for the dashboard
 │   ├── claude.zig      the skills and hooks for Claude Code, where they go, merging settings
 │   ├── hook.zig        hook input, and the project found from its cwd
 │   ├── exclude.zig     .git/info/exclude entries

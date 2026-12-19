@@ -142,6 +142,14 @@ pub fn changeSettings(arena: Allocator, io: Io, dirs: Dirs, body: []const u8) !A
     return viewSettings(arena, try global_config.read(arena, io, dirs), dirs);
 }
 
+/// The body of POST /api/update {project?}: the name in URLs of the one project
+/// to update, or null for all. An empty body is all.
+pub fn updatedProject(arena: Allocator, body: []const u8) !?[]const u8 {
+    if (std.mem.trim(u8, body, " \t\r\n").len == 0) return null;
+    const Body = struct { project: ?[]const u8 = null };
+    return (try parse(arena, Body, body)).project;
+}
+
 fn parse(arena: Allocator, comptime T: type, body: []const u8) !T {
     return std.json.parseFromSliceLeaky(T, arena, body, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,

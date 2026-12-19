@@ -2,6 +2,7 @@ import type {
   GlobalSettings,
   IssueSummary,
   ItemList,
+  ProjectSize,
   ProjectSummary,
   ProposalSummary,
   Registration,
@@ -22,6 +23,7 @@ interface ProjectRecord {
   isVisible: boolean;
   /** The version of lh that wrote its files. */
   version: string;
+  size: ProjectSize;
   handle: Handle;
 }
 
@@ -35,6 +37,7 @@ export function createMockServer(): Handle {
       path: "/home/user/work/example",
       isVisible: true,
       version: INSTALLED_VERSION,
+      size: { localhubBytes: 24_300_000, worktreeBytes: 1_230_000_000 },
       handle: createMockApi(),
     },
     {
@@ -42,6 +45,7 @@ export function createMockServer(): Handle {
       path: "/home/user/work/my.app",
       isVisible: true,
       version: "0.6.4",
+      size: { localhubBytes: 3_100_000, worktreeBytes: 0 },
       handle: createMockApi({ name: "my.app" }),
     },
   ];
@@ -85,14 +89,18 @@ export function createMockServer(): Handle {
       installedVersion: INSTALLED_VERSION,
       path: "/home/user/.local/bin/lh",
       outdated,
+      restarts: serveVersion !== INSTALLED_VERSION,
     } satisfies UpdateStatus);
   }
 
-  function update(): Response {
-    for (const project of projects) project.version = INSTALLED_VERSION;
+  /** `lh update` in all projects, or in the one; lh serve starts again if it is older. */
+  function update(body: { project?: string }): Response {
+    const updated = body.project === undefined ? projects : [find(body.project)];
+    for (const project of updated) project.version = INSTALLED_VERSION;
+    const restarts = serveVersion !== INSTALLED_VERSION;
     serveVersion = INSTALLED_VERSION;
     revision += 1;
-    return Response.json({ restarts: true, failures: [] } satisfies UpdateResult);
+    return Response.json({ restarts, failures: [] } satisfies UpdateResult);
   }
 
   async function listProjects(): Promise<Response> {
@@ -203,7 +211,10 @@ export function createMockServer(): Handle {
     if (pathname === "/api/revision") return revisionOfAll();
     if (pathname === "/api/projects" && method === "GET") return listProjects();
     if (pathname === "/api/update" && method === "GET") return viewUpdate();
-    if (pathname === "/api/update" && method === "POST") return update();
+    if (pathname === "/api/update" && method === "POST") {
+      const text = await request.text();
+      return update(text === "" ? {} : (JSON.parse(text) as { project?: string }));
+    }
     if (pathname === "/api/global-settings") {
       if (method === "GET") return viewSettings();
       if (method === "PATCH")
@@ -214,6 +225,7 @@ export function createMockServer(): Handle {
       if (api[2] === "/registration" && method === "PATCH") {
         return changeRegistration(api[1], (await request.json()) as Partial<Registration>);
       }
+      if (api[2] === "/size" && method === "GET") return Response.json(find(api[1]).size);
       return forward(find(api[1]), request, `/api${api[2]}`);
     }
     const file = /^\/projects\/([^/]+)(\/files\/.*)$/.exec(pathname);

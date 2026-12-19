@@ -419,17 +419,22 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 ### ダッシュボード
 
 - プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、run のどれかが最後に変わった時刻。
-- カードには、管理名、`repository_name`、開いている issue と proposal の件数を出す。押すとそのプロジェクトの Overview を開く。
+- カードには、管理名、`repository_name`、開いている issue と proposal の件数、最後に動きがあった時刻、パスを出す。件数は issue と proposal のアイコンと数で出し、マウスを載せると「3 open issues」のように出す。押すとそのプロジェクトの Overview を開く。
 - `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
-- カードには、`.localhub/` のファイルを書いた lh の版（`.localhub/config` の `version`）も出す。インストールされた lh より古ければ「needs update」と付ける。
+- カードの `.localhub/` の行には、`.localhub/` を最後に最新にした lh の版（`.localhub/config` の `version`）と、`.localhub/` のファイルの大きさを出す（`.localhub/ · lh 0.9.1 · 24 MB`）。インストールされた lh より古ければ「needs update」と付ける。
+- 大きさは、`.localhub/worktrees/` を除いたものと、`.localhub/worktrees/` のものを分けて数える。worktree があれば、その大きさを「worktrees 1.2 GB」の行に出す。
+  - フォルダをたどってファイルの大きさを足す。シンボリックリンクはたどらず、読めないものは飛ばす。
+  - 大きなプロジェクトではたどるのに時間がかかる（2 GB、25,000 ファイルで約 65 ms）ので、カードの一覧とは別の API で、カードごとにあとから読む。
 
 #### localhub のアップデート
 
 - 右上に、動いている `lh serve` の版を出す。インストールされた lh の版が違えば、それも出す。インストールされた lh は、`lh serve` を起動したときの実行ファイルのパスにあるもの。`scripts/install.sh` でインストールし直すと、そこが新しくなる。
-- 「Update localhub」ボタンは、インストールされた lh が動いている版と違うか、古いプロジェクトがあるときに押せる。押すと次のことをする。
+- `lh update` は `.localhub/` を最新にする（DB、ファイル、古い版の片付け）。ボタンはこれに合わせて名付ける。
+- 右上のボタンは、インストールされた lh が動いている版より新しければ「Update all to lh <版>」、古いプロジェクトだけがあれば「Update all」。どちらもなければ押せない。マウスを載せると、何をするか（「Runs lh update in 2 projects, then restarts lh serve with lh 0.7.0」）を出す。押すと次のことをする。
   1. ファイルがインストールされた lh より古い登録プロジェクトのそれぞれで、インストールされた lh の `lh update` を実行する。フォルダが見つからないなど、`.localhub/config` を読めないプロジェクトは飛ばす。
-  2. どれも成功したら、`lh serve` をインストールされた lh に置き換えて起動し直す。ポートと token は同じで、起動したときのフォルダで起動する。画面は応答が戻るのを待って読み直す。
+  2. インストールされた lh が動いている版より新しく、どれも成功したら、`lh serve` をインストールされた lh に置き換えて起動し直す。ポートと token は同じで、起動したときのフォルダで起動する。画面は応答が戻るのを待って読み直す。
   3. 失敗したプロジェクトがあれば、起動し直さず、そのプロジェクトと `lh update` の出力を出す。
+- 「needs update」のカードには「Update .localhub/」ボタンを置く。押すと、そのプロジェクトだけで同じことをする。インストールされた lh が新しければ、`lh serve` も起動し直す。失敗すれば、`lh update` の出力をそのカードに出す。
 
 ### Global Settings の画面
 
@@ -802,9 +807,10 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null, "version": "0.6.5" }] }`。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` のファイルを書いた lh の版で、記録がなければ空、読めなければ `null` |
-| `GET /api/update` | `{ "version": "0.6.5", "installedVersion": "0.7.0", "path": "…/bin/lh", "outdated": ["sqbyte"] }`。`version` は動いている版、`installedVersion` はインストールされた lh の版（実行できなければ `null`）、`outdated` はファイルがそれより古いプロジェクト |
-| `POST /api/update` | 古いプロジェクトで `lh update` を実行し、応答のあとに `lh serve` を起動し直す。応答は `{ "restarts": true, "failures": [] }`。失敗があれば `restarts` は `false` で、`failures` に `{ "name": "…", "output": "…" }` を入れる。インストールされた lh を実行できなければ 409 `lh_not_runnable` |
+| `GET /api/projects` | `{ "projects": [{ "name": "sqbyte", "urlName": "sqbyte", "path": "…", "repositoryName": "sqbyte", "isVisible": true, "openIssues": 3, "openProposals": 1, "lastActivityAt": "…", "problem": null, "version": "0.6.5" }] }`。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
+| `GET /api/projects/<管理名>/size` | `{ "localhubBytes": 24300000, "worktreeBytes": 1230000000 }`。`.localhub/` のファイルのバイト数。`localhubBytes` は `.localhub/worktrees/` を除いたもの、`worktreeBytes` は `.localhub/worktrees/` のもの。`.localhub/` がなければどちらも `0` |
+| `GET /api/update` | `{ "version": "0.6.5", "installedVersion": "0.7.0", "path": "…/bin/lh", "outdated": ["sqbyte"], "restarts": true }`。`version` は動いている版、`installedVersion` はインストールされた lh の版（実行できなければ `null`）、`outdated` はファイルがそれより古いプロジェクト、`restarts` は `POST` のあとに `lh serve` を起動し直すか（インストールされた lh のほうが新しいか） |
+| `POST /api/update` | `{ "project": "sqbyte" }` は省ける。`project`（管理名の URL での形）があればそのプロジェクトだけ、なければ古いプロジェクトすべてで、古ければ `lh update` を実行する。インストールされた lh のほうが新しければ、応答のあとに `lh serve` を起動し直す。応答は `{ "restarts": true, "failures": [] }`。失敗があれば `restarts` は `false` で、`failures` に `{ "name": "…", "output": "…" }` を入れる。`project` が登録されていなければ 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | `{ "name": "app", "isVisible": false }`。変えるものだけを送る。応答は `{ "name": "app", "urlName": "app", "isVisible": false }`。URL での形が重なれば 409 `name_taken` |
 | `GET /api/global-settings` | `{ "port": 10641, "strictPort": false, "timeZone": "Asia/Tokyo", "maxRuns": 0, "defaultMaxRuns": 4, "path": "…/config.json" }`。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | `{ "port": 10641, "strictPort": true, "timeZone": "", "maxRuns": 2 }`。変えるものだけを送る。応答は `GET` と同じ |

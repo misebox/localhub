@@ -1,6 +1,7 @@
-//! What the "Update localhub" button of the dashboard does: `lh update` in each
-//! registered project whose files an older lh wrote, with the lh that is
-//! installed, then `lh serve` again with it. docs/design.md, "複数のプロジェクト".
+//! What the "Update all" and "Update .localhub/" buttons of the dashboard do:
+//! `lh update` in each registered project, or in one, whose files an older lh
+//! wrote, with the lh that is installed, then `lh serve` again with it when it
+//! is newer. docs/design.md, "複数のプロジェクト".
 
 const std = @import("std");
 const Io = std.Io;
@@ -45,6 +46,21 @@ pub fn outdated(arena: Allocator, io: Io, projects: []const global_config.Projec
     return list.items;
 }
 
+/// Whether `lh serve` of `running` starts again with the installed lh after `lh update`.
+pub fn restarts(running: []const u8, installed: ?[]const u8) bool {
+    return isOlder(running, installed orelse return false);
+}
+
+/// Those of `projects` that `lh update` runs in: all, or the one whose name in
+/// URLs is `url_name`.
+pub fn select(arena: Allocator, projects: []const global_config.Project, url_name: ?[]const u8) ![]const global_config.Project {
+    const wanted = url_name orelse return projects;
+    for (projects, 0..) |project, i| {
+        if (std.mem.eql(u8, try global_config.urlName(arena, project.name), wanted)) return projects[i .. i + 1];
+    }
+    return &.{};
+}
+
 pub const Failure = struct { name: []const u8, output: []const u8 };
 
 /// Runs `lh update` with the lh at `exe_path` in each project. Gives those where
@@ -72,4 +88,26 @@ test "isOlder compares versions, and a missing one is older" {
     try std.testing.expect(isOlder("", "0.6.5"));
     try std.testing.expect(!isOlder("0.6.5", "0.6.5"));
     try std.testing.expect(!isOlder("0.7.0", "0.6.5"));
+}
+
+test "restarts only when the installed lh is newer" {
+    try std.testing.expect(restarts("0.9.0", "0.9.1"));
+    try std.testing.expect(!restarts("0.9.1", "0.9.1"));
+    try std.testing.expect(!restarts("0.9.1", "0.9.0"));
+    try std.testing.expect(!restarts("0.9.1", null));
+}
+
+test "select gives all projects, or the one with the name in URLs" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const projects = [_]global_config.Project{
+        .{ .name = "my.app", .path = "/a" },
+        .{ .name = "web", .path = "/b" },
+    };
+    try std.testing.expectEqual(@as(usize, 2), (try select(arena, &projects, null)).len);
+    const one = try select(arena, &projects, "my-app");
+    try std.testing.expectEqual(@as(usize, 1), one.len);
+    try std.testing.expectEqualStrings("/a", one[0].path);
+    try std.testing.expectEqual(@as(usize, 0), (try select(arena, &projects, "nope")).len);
 }

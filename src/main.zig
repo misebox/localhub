@@ -426,6 +426,7 @@ test {
     _ = @import("cmd/serve.zig");
     _ = @import("lib/refs.zig");
     _ = @import("lib/self_update.zig");
+    _ = @import("lib/disk_usage.zig");
     _ = @import("cmd/memory.zig");
     _ = @import("cmd/flush.zig");
     _ = @import("cmd/safe_rm.zig");
