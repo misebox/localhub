@@ -37,6 +37,8 @@ pub const JobState = enum {
 };
 
 pub const RunState = enum {
+    /// Read from a run whose job has not started, as it waits for a slot; never stored.
+    waiting,
     running,
     succeeded,
     failed,
@@ -126,12 +128,27 @@ pub fn get(db: *Db, arena: Allocator, id: u32) !Job {
     return found orelse db.refuse(error.NotFound, "there is no job {d}", .{id});
 }
 
-/// Marks a job as run by the process `pid`. False if it is not waiting.
+/// Gives a waiting job that no process has to the process `pid`, which runs it
+/// once it gets a slot. False if it is not waiting or another process has it.
+pub fn claim(db: *Db, arena: Allocator, id: u32, pid: i32) !bool {
+    const job = try get(db, arena, id);
+    if (job.state != .waiting or job.pid != null) return false;
+    try db.run("UPDATE jobs SET pid = ? WHERE id = ?", .{ pid, id });
+    return true;
+}
+
+/// Marks a job that `pid` claimed as running. False if it is no longer waiting,
+/// as when it was cancelled meanwhile.
 pub fn start(db: *Db, arena: Allocator, id: u32, pid: i32) !bool {
     const job = try get(db, arena, id);
-    if (job.state != .waiting) return false;
-    try db.run("UPDATE jobs SET state = 'running', pid = ? WHERE id = ?", .{ pid, id });
+    if (job.state != .waiting or job.pid != pid) return false;
+    try db.run("UPDATE jobs SET state = 'running' WHERE id = ?", .{id});
     return true;
+}
+
+/// Whether a job is still waiting, without a transaction.
+pub fn isWaiting(db: *Db, arena: Allocator, id: u32) !bool {
+    return (try get(db, arena, id)).state == .waiting;
 }
 
 /// Ends a running job, unless it was cancelled meanwhile.
@@ -258,5 +275,6 @@ pub fn getRunEntry(db: *Db, arena: Allocator, id: u32) !RunEntry {
     return found orelse db.refuse(error.NotFound, "there is no run {d}", .{id});
 }
 
-const select_entries = "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, r.state, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
+const select_entries = "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, " ++
+    "CASE WHEN j.state = 'waiting' AND r.state = 'running' THEN 'waiting' ELSE r.state END, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
     "j.origin, j.trigger_name, j.branch, j.commit_hash, j.proposal_id, j.author_kind, j.author FROM runs r JOIN jobs j ON j.id = r.job_id ";

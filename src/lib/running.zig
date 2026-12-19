@@ -9,7 +9,9 @@ const date = @import("date.zig");
 const db_mod = @import("db.zig");
 const files = @import("files.zig");
 const git = @import("git.zig");
+const global_config = @import("global_config.zig");
 const paths = @import("paths.zig");
+const slots = @import("slots.zig");
 
 const Allocator = std.mem.Allocator;
 const commands = db_mod.commands;
@@ -87,9 +89,15 @@ pub fn runHere(app: *App, command: Command) !u8 {
         .branch = try git.currentBranch(app.arena, app.io),
         .worktree = std.mem.trim(u8, top.stdout, " \r\n"),
     }, app.by);
-    _ = try jobs.start(&app.db, app.arena, job_id, processId());
+    _ = try jobs.claim(&app.db, app.arena, job_id, processId());
     _ = try jobs.addRun(&app.db, app.arena, job_id, 0, command, app.by.at);
     try app.commit();
+    const slot = try waitForSlot(app, job_id, .terminal) orelse return try stoppedWaiting(app);
+    defer slot.release(app.io);
+    try app.begin();
+    const is_started = try jobs.start(&app.db, app.arena, job_id, processId());
+    try app.commit();
+    if (!is_started) return try stoppedWaiting(app);
     const state = try execute(app, try jobs.get(&app.db, app.arena, job_id), .terminal);
     const run = (try jobs.listRuns(&app.db, app.arena, job_id))[0];
     return switch (state) {
@@ -104,15 +112,49 @@ pub fn runJob(app: *App, first_id: u32) !void {
     var next: ?u32 = first_id;
     while (next) |job_id| {
         try app.begin();
-        const is_mine = try jobs.start(&app.db, app.arena, job_id, processId());
+        const is_mine = try jobs.claim(&app.db, app.arena, job_id, processId());
         try app.commit();
         if (!is_mine) return;
+        const slot = try waitForSlot(app, job_id, .background) orelse return;
+        defer slot.release(app.io);
+        try app.begin();
+        const is_started = try jobs.start(&app.db, app.arena, job_id, processId());
+        try app.commit();
+        if (!is_started) return;
         const job = try jobs.get(&app.db, app.arena, job_id);
         _ = try execute(app, job, .background);
         if (job.event != .merged) return;
         const trigger_id = job.trigger_id orelse return;
         next = if (try jobs.nextWaiting(&app.db, app.arena, trigger_id)) |waiting| waiting.id else null;
     }
+}
+
+/// How often a job that waits for a slot looks again.
+const slot_poll_ms = 500;
+
+/// Waits for one of the slots that all projects share, as many as `max_runs` of
+/// the global config, while the job waits. Null once the job stops waiting, as
+/// when it is cancelled.
+fn waitForSlot(app: *App, job_id: u32, output: Output) !?slots.Slot {
+    const environ = app.environ orelse return error.NoEnvironment;
+    const dirs = try global_config.Dirs.fromEnviron(app.arena, environ);
+    var has_told = false;
+    while (true) {
+        const config = global_config.read(app.arena, app.io, dirs) catch global_config.Config{};
+        const limit = config.runLimit();
+        if (try slots.take(app.arena, app.io, dirs.state, limit)) |slot| return slot;
+        if (!try jobs.isWaiting(&app.db, app.arena, job_id)) return null;
+        if (output == .terminal and !has_told) {
+            try app.print("Waiting for a free slot (max_runs: {d}, in the global settings)\n", .{limit});
+            has_told = true;
+        }
+        try app.io.sleep(.fromMilliseconds(slot_poll_ms), .awake);
+    }
+}
+
+fn stoppedWaiting(app: *App) !u8 {
+    try app.print("The run was cancelled before it started\n", .{});
+    return 1;
 }
 
 /// Starts `lh run-job <id>` in a process of its own that outlives this one.
@@ -170,7 +212,8 @@ pub fn refreshStale(app: *App) !void {
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         const is_stale = switch (job.state) {
             .running => if (job.pid) |pid| !isAlive(pid) else false,
-            else => job.event == .merged or neverStarted(app, job),
+            // A process that has it waits for a slot.
+            else => if (job.pid) |pid| !isAlive(pid) else job.event == .merged or neverStarted(app, job),
         };
         if (is_stale) break;
     } else return;
@@ -186,6 +229,10 @@ fn markStale(app: *App) !void {
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         if (job.state == .running) {
             const pid = job.pid orelse continue;
+            if (!isAlive(pid)) {
+                try jobs.interrupt(&app.db, app.arena, job.id, app.by.at);
+            } else if (job.event == .merged) try busy.append(app.arena, job.trigger_id);
+        } else if (job.pid) |pid| {
             if (!isAlive(pid)) {
                 try jobs.interrupt(&app.db, app.arena, job.id, app.by.at);
             } else if (job.event == .merged) try busy.append(app.arena, job.trigger_id);

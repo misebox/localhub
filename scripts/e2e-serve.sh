@@ -475,7 +475,12 @@ http 200 PATCH /api/projects/serve/registration '{"isVisible":true}'
 http 404 GET /api/projects/nope/items
 has "there is no project nope"
 http 200 GET /api/global-settings
-has '{"port":10641,"strictPort":false,"timeZone":"","path":"'"$global"'"}'
+has '{"port":10641,"strictPort":false,"timeZone":"","maxRuns":0,"defaultMaxRuns":'
+has ',"path":"'"$global"'"}'
+http 400 PATCH /api/global-settings '{"maxRuns":257}'
+http 200 PATCH /api/global-settings '{"maxRuns":3}'
+contains "$global" '"max_runs": 3'
+http 200 PATCH /api/global-settings '{"maxRuns":0}'
 http 200 PATCH /api/global-settings '{"strictPort":true}'
 has '"strictPort":true'
 contains "$global" '"strict_port": true'

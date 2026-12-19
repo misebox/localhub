@@ -31,7 +31,7 @@ export function createMockServer(): Handle {
       handle: createMockApi({ name: "my.app" }),
     },
   ];
-  const settings = { port: 10641, strictPort: false, timeZone: "" };
+  const settings = { port: 10641, strictPort: false, timeZone: "", maxRuns: 0, defaultMaxRuns: 4 };
   let revision = 1;
 
   const find = (urlName: string): ProjectRecord => {
@@ -113,6 +113,13 @@ export function createMockServer(): Handle {
       settings.port = body.port;
     }
     if (body.strictPort !== undefined) settings.strictPort = body.strictPort;
+    if (body.maxRuns !== undefined) {
+      if (!Number.isInteger(body.maxRuns) || body.maxRuns < 0 || body.maxRuns > 256) {
+        const message = "max_runs must be 0 to 256; 0 is half the CPU cores";
+        throw new RequestError(400, "invalid_request", message);
+      }
+      settings.maxRuns = body.maxRuns;
+    }
     if (body.timeZone !== undefined) {
       if (!/^(?!\/)(?!.*\.\.)[A-Za-z0-9_+\-/]{0,64}$/.test(body.timeZone)) {
         throw new RequestError(

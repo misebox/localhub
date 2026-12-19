@@ -5,6 +5,7 @@
 //!       "port": 10641,
 //!       "strict_port": false,
 //!       "time_zone": "Asia/Tokyo",
+//!       "max_runs": 4,
 //!       "projects": [
 //!         {"name":"sqbyte","path":"/Users/me/work/sqbyte","visible":true}
 //!       ]
@@ -19,6 +20,14 @@ const files = @import("files.zig");
 const Allocator = std.mem.Allocator;
 
 pub const default_port: u16 = 10641;
+/// The most `max_runs` can be.
+pub const max_max_runs: u16 = 256;
+
+/// Half the CPU cores, at least 1.
+pub fn defaultMaxRuns() u16 {
+    const cores = std.Thread.getCpuCount() catch 2;
+    return @intCast(@max(1, @min(cores / 2, max_max_runs)));
+}
 pub const max_name_length = 64;
 
 pub const Project = struct {
@@ -43,7 +52,13 @@ pub const Config = struct {
     strict_port: bool = false,
     /// The IANA time zone the pages show times in, such as Asia/Tokyo; empty is the browser's.
     time_zone: []const u8 = "",
+    /// How many commands run at once across all projects; 0 is `defaultMaxRuns`.
+    max_runs: u16 = 0,
     projects: []const Project = &.{},
+
+    pub fn runLimit(config: Config) u16 {
+        return if (config.max_runs > 0) config.max_runs else defaultMaxRuns();
+    }
 
     /// The project whose URL form is `url_name`, ignoring case.
     pub fn findByUrlName(config: Config, url_name: []const u8) ?usize {
@@ -223,7 +238,7 @@ pub fn parse(arena: Allocator, text: []const u8) !Config {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidConfig,
     };
-    if (config.port == 0 or !isTimeZoneName(config.time_zone)) return error.InvalidConfig;
+    if (config.port == 0 or !isTimeZoneName(config.time_zone) or config.max_runs > max_max_runs) return error.InvalidConfig;
     return config;
 }
 
@@ -253,12 +268,13 @@ test "parse and format" {
     const arena = arena_state.allocator();
 
     const config = try parse(arena,
-        \\{"port": 4000, "strict_port": true, "time_zone": "Asia/Tokyo", "theme": "dark",
+        \\{"port": 4000, "strict_port": true, "time_zone": "Asia/Tokyo", "max_runs": 3, "theme": "dark",
         \\ "projects": [{"name": "sqbyte", "path": "/Users/me/work/my \"app\"", "color": "red"},
         \\              {"name": "b", "path": "/b", "visible": false}]}
     );
     try testing.expectEqual(4000, config.port);
     try testing.expect(config.strict_port);
+    try testing.expectEqual(3, config.runLimit());
     try testing.expectEqual(2, config.projects.len);
     try testing.expectEqualStrings("/Users/me/work/my \"app\"", config.projects[0].path);
     try testing.expect(config.projects[0].visible);
@@ -270,6 +286,7 @@ test "parse and format" {
         \\  "port": 4000,
         \\  "strict_port": true,
         \\  "time_zone": "Asia/Tokyo",
+        \\  "max_runs": 3,
         \\  "projects": [
         \\    {"name":"sqbyte","path":"/Users/me/work/my \"app\"","visible":true},
         \\    {"name":"b","path":"/b","visible":false}
@@ -281,7 +298,9 @@ test "parse and format" {
 
     const empty = try parse(arena, "{}");
     try testing.expectEqual(default_port, empty.port);
-    try testing.expectEqualStrings("{\n  \"port\": 10641,\n  \"strict_port\": false,\n  \"time_zone\": \"\",\n  \"projects\": []\n}\n", try format(arena, empty));
+    try testing.expectEqualStrings("{\n  \"port\": 10641,\n  \"strict_port\": false,\n  \"time_zone\": \"\",\n  \"max_runs\": 0,\n  \"projects\": []\n}\n", try format(arena, empty));
+    try testing.expectEqual(defaultMaxRuns(), empty.runLimit());
+    try testing.expect(defaultMaxRuns() >= 1);
 
     for ([_][]const u8{
         "",
@@ -290,6 +309,8 @@ test "parse and format" {
         "{\"strict_port\": \"yes\"}",
         "{\"time_zone\": \"../etc/passwd\"}",
         "{\"time_zone\": \"Asia Tokyo\"}",
+        "{\"max_runs\": 257}",
+        "{\"max_runs\": -1}",
         "{\"projects\": [{\"name\": \"x\"}]}",
         "{\"projects\": {}}",
         "[]",

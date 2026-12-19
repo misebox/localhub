@@ -25,15 +25,15 @@ export function RunPage() {
   const [tick, setTick] = createSignal(0);
   const run = createRemote<RunWithLog>(() => `/api/runs/${params.id}?read=${tick()}`);
   /** False while it is read, which throws until the answer comes. */
-  const isRunning = () => {
+  const isUnfinished = () => {
     try {
-      return run().state === "running";
+      return run().state === "waiting" || run().state === "running";
     } catch {
       return false;
     }
   };
   const timer = setInterval(() => {
-    if (isRunning()) setTick((n) => n + 1);
+    if (isUnfinished()) setTick((n) => n + 1);
   }, POLL_MS);
   onCleanup(() => clearInterval(timer));
   const cancel = createTask();
@@ -74,7 +74,7 @@ export function RunPage() {
           <Show when={run().exitCode !== null}>, exit code {run().exitCode}</Show>
         </p>
         <div class="row-actions">
-          <Show when={run().state === "running"}>
+          <Show when={isUnfinished()}>
             <Button
               variant="danger"
               loading={cancel.isBusy()}
