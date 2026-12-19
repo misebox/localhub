@@ -27,8 +27,7 @@ pub const usage =
     \\                       --dir: where it runs, from the root of the worktree.
     \\                       --env-file: read before it runs, from the root of the
     \\                       repository. --env: set for it, after the files.
-    \\                       --shortcut: a button on the overview page. 16 commands
-    \\                       at most
+    \\                       --shortcut: a button on the overview page
     \\  edit <name> [--name <new>] [--command <command>] [--description <text>]
     \\      [--dir <path>] [--env-file <path>]... [--no-env-files]
     \\      [--env <NAME=value>]... [--no-env] [--shortcut | --no-shortcut]

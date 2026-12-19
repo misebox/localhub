@@ -73,7 +73,7 @@ pub fn list(app: *App) ![]const u8 {
     const all = try commands.list(&app.db, app.arena);
     const views = try app.arena.alloc(CommandView, all.len);
     for (all, views) |command, *command_view| command_view.* = try viewCommand(app, command);
-    return json.text(app.arena, .{ .commands = views, .max_count = commands.max_count });
+    return json.text(app.arena, .{ .commands = views });
 }
 
 pub fn view(app: *App, name: []const u8) ![]const u8 {

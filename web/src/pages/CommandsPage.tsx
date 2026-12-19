@@ -69,7 +69,7 @@ const COLUMNS: Column<Command>[] = [
 ];
 
 export function CommandsPage() {
-  const list = createRemote<{ commands: Command[]; maxCount: number }>(() => "/api/commands");
+  const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
   return (
     <>
       <ProjectHeader tab="Commands" />
@@ -78,20 +78,12 @@ export function CommandsPage() {
         shortcut buttons of the overview, and the triggers. <code>lh run &lt;name&gt;</code> runs
         one in the current worktree.
       </p>
+      <p>
+        <a class="so-button so-button--primary so-button--md" href={to("/project/commands/new")}>
+          Add command
+        </a>
+      </p>
       <Loading fallback={<Skeleton height="16rem" />}>
-        <Show
-          when={list().commands.length < list().maxCount}
-          fallback={<p class="muted">A project can have {list().maxCount} commands at most.</p>}
-        >
-          <p>
-            <a
-              class="so-button so-button--primary so-button--md"
-              href={to("/project/commands/new")}
-            >
-              Add command
-            </a>
-          </p>
-        </Show>
         <Show when={list().commands.length > 0} fallback={<EmptyState title="No commands yet" />}>
           <Table aria-label="Commands" columns={COLUMNS} data={list().commands} />
         </Show>

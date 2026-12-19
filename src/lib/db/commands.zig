@@ -8,7 +8,6 @@ const Allocator = std.mem.Allocator;
 const By = db_mod.By;
 const Db = db_mod.Db;
 
-pub const max_count = 16;
 pub const max_name = 64;
 /// Words that `lh run` takes as its subcommands.
 const reserved_names = [_][]const u8{ "list", "show", "cancel" };
@@ -45,9 +44,6 @@ pub const max_description = 200;
 pub const columns = "c.id, c.name, c.line, c.dir, c.is_shortcut, c.created_at, c.updated_at, c.description";
 
 pub fn create(db: *Db, arena: Allocator, fields: Fields, by: By) !u32 {
-    const Count = struct { count: u32 };
-    const count = (try db.first(arena, Count, "SELECT count(*) FROM commands", .{})) orelse Count{ .count = 0 };
-    if (count.count >= max_count) return db.refuse(error.InvalidRequest, "a project can have {d} commands at most", .{max_count});
     const name = fields.name orelse return db.refuse(error.InvalidRequest, "a command needs a name", .{});
     const line = fields.line orelse return db.refuse(error.InvalidRequest, "a command needs a line to run", .{});
     try checkFields(db, arena, fields, null);

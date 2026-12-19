@@ -18,7 +18,6 @@ import { USER } from "./data.ts";
 import { RequestError } from "./errors.ts";
 import { matches, matchesAny, problemOfList } from "./glob.ts";
 
-export const MAX_COMMANDS = 16;
 export const MAX_TRIGGERS = 16;
 /** How long a run of the mock runs. */
 export const RUN_MS = 2000;
@@ -114,9 +113,6 @@ export class Commands {
   }
 
   create(fields: CommandFields): Command {
-    if (this.commands.length >= MAX_COMMANDS) {
-      throw invalid(`a project can have ${MAX_COMMANDS} commands at most`);
-    }
     const command: CommandRecord = {
       id: this.nextId++,
       name: "",

@@ -290,7 +290,6 @@ settle
 start_serve
 http 200 GET $api/commands
 has '"name":"greet"'
-has '"maxCount":16'
 http 200 POST $api/commands '{"name":"web","line":"echo from web"}'
 http 200 GET $api/commands/web
 has '"line":"echo from web"'
