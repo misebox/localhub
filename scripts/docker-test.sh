@@ -3,14 +3,18 @@
 # tests that ask lh to delete /tmp, / and /etc (scripts/e2e-isolated.sh).
 #
 # Usage: scripts/docker-test.sh [all|e2e|isolated] [--once] [-v|--verbose]
+#        scripts/docker-test.sh update <project>
 #        scripts/docker-test.sh clean
 #   all           e2e.sh and e2e-isolated.sh (default)
+#   update        try the lh built here on a copy of a project's .git and
+#                 .localhub/ (without its worktrees): lh update, then commands
+#                 that read the data. The project itself is not touched.
 #   --once        also delete the base image afterwards
 #   -v, --verbose print each step, and every check with its command and output
 #   clean         delete everything this script made in Docker (containers
 #                 left by an interrupted run, and the images)
 #
-# The base image (lh-test-base: debian slim with git) is built once and
+# The base image (lh-test-base: debian slim with git and sqlite3) is built once and
 # reused. Each run starts one container with no mounts, no network, a
 # non-root user, no extra privileges and a read-only root, sends lh and the tests
 # into it through stdin, runs the tests with ctr (scripts/docker/container.sh)
@@ -39,14 +43,24 @@ clean() {
 tests=all
 once=false
 verbose=0
-for arg in "$@"; do
-    case "$arg" in
-        all | e2e | isolated) tests=$arg ;;
+project=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        all | e2e | isolated) tests=$1 ;;
+        update)
+            [ $# -ge 2 ] || { echo "usage: $0 update <project>" >&2; exit 1; }
+            tests=update
+            project=$(cd "$2" && pwd -P)
+            [ -d "$project/.localhub" ] && [ -d "$project/.git" ] ||
+                { echo "error: $project has no .localhub/ and .git/" >&2; exit 1; }
+            shift
+            ;;
         --once) once=true ;;
         -v | --verbose) verbose=1 ;;
         clean) clean; exit 0 ;;
-        *) echo "usage: $0 [all|e2e|isolated] [--once] [-v|--verbose] | clean" >&2; exit 1 ;;
+        *) echo "usage: $0 [all|e2e|isolated] [--once] [-v|--verbose] | update <project> | clean" >&2; exit 1 ;;
     esac
+    shift
 done
 
 # step <message>: shown with --verbose only.
@@ -110,16 +124,35 @@ dir=/home/tester/lh-test
 cwd=/home/tester
 source scripts/docker/container.sh
 
-step "Sending into it: the scripts of e2e.sh and $out/bin/lh -> $dir/"
+step "Sending into it: the scripts of e2e.sh, the schemas the upgrade tests use and $out/bin/lh -> $dir/"
 ctr mkdir -p "$dir"
-# Stream the files straight from where they are; no macOS metadata.
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C scripts e2e.sh e2e-claude.sh e2e-projects.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh e2e-commands.sh e2e-ask.sh -C "$PWD/$out/bin" lh |
+# Stream the files straight from where they are; no macOS metadata. Laid out as
+# in the repository, so e2e.sh finds src/lib/schema/ next to scripts/.
+e2e_scripts=(e2e.sh e2e-claude.sh e2e-projects.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh e2e-commands.sh e2e-ask.sh)
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${e2e_scripts[@]/#/scripts/}" src/lib/schema -C "$PWD/$out/bin" lh |
     ctr_stdin tar -xf - -C "$dir"
+
+if [ "$tests" = update ]; then
+    copy=/home/tester/project
+    step "Sending a copy of $project/.git and .localhub/ -> $copy/"
+    ctr mkdir -p "$copy"
+    COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$project" --exclude=.localhub/worktrees .git .localhub |
+        ctr_stdin tar -xf - -C "$copy"
+    cwd=$copy
+    echo "== lh update"
+    ctr "$dir/lh" update
+    echo "== lh status"
+    ctr "$dir/lh" status
+    echo "== lh run list --all"
+    ctr "$dir/lh" run list --all
+    echo "The copy is up to date; $project was not changed."
+    exit 0
+fi
 
 status=0
 if [ "$tests" != isolated ]; then
-    step "Running in the container: $dir/e2e.sh $dir/lh"
-    ctr env E2E_DIR=/home/tester/e2e E2E_VERBOSE="$verbose" "$dir/e2e.sh" "$dir/lh" || status=$?
+    step "Running in the container: $dir/scripts/e2e.sh $dir/lh"
+    ctr env E2E_DIR=/home/tester/e2e E2E_VERBOSE="$verbose" "$dir/scripts/e2e.sh" "$dir/lh" || status=$?
 fi
 if [ "$status" = 0 ] && [ "$tests" != e2e ]; then
     step "Running scripts/e2e-isolated.sh against the container"
