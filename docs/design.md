@@ -510,14 +510,15 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | 項目 | 内容 |
 |---|---|
 | 名前 | `[A-Za-z0-9][A-Za-z0-9_.-]*`、64 文字まで。大文字と小文字を区別せずに一意。変えられる |
-| 契機 | `pushed`、`proposal`、`approved`、`merged`、`closed` のどれか 1 つ |
+| 契機 | `pushed`、`proposal`、`approved`、`merged`、`closed` から 1 つ以上 |
+| 必須 | 契機に `proposal` を含むときだけ。オンなら、成功するまでマージできない |
 | ブランチ | パターンを 1 行に 1 つ。空ならすべて |
 | 変更範囲 | パターンを 1 行に 1 つ。空ならすべて |
 | コマンド | 順番付きのコマンドの並び。1 つ以上 |
-| 必須 | 契機が `proposal` のときだけ。オンなら、成功するまでマージできない |
 
 - `.localhub/lh.db` に保存する。1 プロジェクトに 16 個まで。
-- 契機とブランチと変更範囲のすべてに当たったときに実行する。
+- 契機のどれかが来て、ブランチと変更範囲に当たったときに実行する。ブランチと変更範囲は、どの契機でも同じものを使い、下の表のとおりに契機ごとに判定する。
+- 契機ごとにブランチを変えたいときは、トリガーを分ける。
 
 | 契機 | いつ | ブランチの判定 | 実行する commit | 変更ファイル |
 |---|---|---|---|---|
@@ -529,6 +530,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - ブランチの先頭と proposal の commit が変わったことは、動いている `lh serve` が見つける。止まっている間に変わった分は、次に起動したときに 1 回だけ実行する。
 - マージでベースブランチの先頭も進むので、`merged` と、ベースブランチに当たる `pushed` の両方が動く。
+- 契機に `pushed` と `proposal` の両方を含むトリガーは、draft か open の proposal があるブランチでは `pushed` で実行しない。同じ commit を `proposal` で実行するため。
 
 #### パターン
 
@@ -544,18 +546,18 @@ GitHub Actions の `paths` と同じ書き方。ブランチと変更範囲で�
 
 - 当たったトリガーは同時に実行する。ジョブごとに専用の worktree を使う。
 - 1 つのジョブの中では、コマンドを順に実行し、失敗したところで止める。
-- 実行中に同じトリガーの次の契機が来たとき:
+- ジョブは、どの契機で動いたかを持つ。実行中に、同じトリガーの同じ契機が次に来たとき:
   - `pushed` は同じブランチの、`proposal` は同じ proposal の、実行中のジョブを中止して最新の commit で実行し直す。
   - `merged` は終わるのを待ち、最新のマージの commit だけを実行する。自動では中止しない。
   - `approved` と `closed` は毎回実行する。
-- `lh pr check <id>` と proposal の画面のボタンは、契機が `proposal` で当たるトリガーを、最新の commit で実行し直す。
+- `lh pr check <id>` と proposal の画面のボタンは、契機に `proposal` を含み、ブランチと変更範囲に当たるトリガーを、最新の commit で実行し直す。
 - コマンドには次の環境変数を足す。`LH_EVENT`（契機）、`LH_TRIGGER`（トリガーの名前）、`LH_BRANCH`（`pushed` はそのブランチ、ほかは proposal のブランチ）、`LH_BASE_BRANCH`（`pushed` はベースブランチ、ほかはマージ先）、`LH_COMMIT`（実行する commit）、`LH_PROPOSAL`（proposal の番号。`pushed` では空）。
-- 結果はジョブごとに記録する。proposal の画面と `lh show` には、その proposal のジョブをトリガーごとに最新のものだけ出す。`/` には、ベースブランチに当たった `pushed` と `merged` の最新のジョブを出す。コマンドやトリガーを削除しても、名前と成否は残る。
+- 結果はジョブごとに記録する。proposal の画面と `lh show` には、その proposal のジョブを、トリガーと契機の組ごとに最新のものだけ出す。`/` には、ベースブランチに当たった `pushed` と `merged` の最新のジョブを出す。コマンドやトリガーを削除しても、名前と成否は残る。
 - 失敗してもマージは戻さない。
 
 #### 必須
 
-- 契機が `proposal` で必須のトリガーのうち、ブランチと変更範囲に当たるものが、すべて最新の commit で成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
+- 必須のトリガーのうち、ブランチと変更範囲に当たるものが、すべて最新の commit で `proposal` のジョブとして成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
 - 当たらないトリガーは、マージの条件に数えない。
 
 AI が書いたコードが自動で動くので、本番用の値を持つコマンドは入れない。画面でそう案内する。
@@ -656,8 +658,8 @@ lh run list [<name>] [--all]
 lh run show <run> / cancel <run>
 lh trigger list
 lh trigger show <name>
-lh trigger add <name> --on <event> --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]
-lh trigger edit <name> [--name <new>] [--on <event>] [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required|--optional]
+lh trigger add <name> --on <event>... --command <name>... [--branch <pattern>]... [--path <pattern>]... [--required]
+lh trigger edit <name> [--name <new>] [--on <event>]... [--command <name>]... [--branch <pattern>]... [--no-branches] [--path <pattern>]... [--no-paths] [--required|--optional]
 lh trigger remove <name>
 lh pr check <id>
 lh label list
@@ -669,7 +671,7 @@ lh label delete <name>
 - `lh command edit` の `--env-file` と `--env` は一覧を置き換える。`--no-env-files` と `--no-env` は空にする。
 - `list`、`show`、`cancel` はコマンドの名前に使えない。
 - `lh run list` は新しい 20 件を出す。`--all` で全件。
-- `lh trigger edit` の `--command`、`--branch`、`--path` は一覧を置き換える。`--no-branches` と `--no-paths` は空にする。`--required` は契機が `proposal` のときだけ使える。契機を `proposal` 以外に変えると、必須は外れる。
+- `--on` は重ねられ、`--on pushed proposal` とも書ける。`lh trigger edit` の `--on`、`--command`、`--branch`、`--path` は一覧を置き換える。`--no-branches` と `--no-paths` は空にする。`--required` は契機に `proposal` を含むときだけ使える。契機から `proposal` を外すと、必須は外れる。
 - `lh run <name>` は出力を端末にも出し、コマンドの終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
@@ -789,11 +791,11 @@ erDiagram
 | `POST /api/commands/test/runs` | `{ "branch": "feature/login" }`。ブランチを使っている worktree で実行する。どこにもなければ、専用の worktree でそのブランチの最新 commit を実行する。`branch` を省くとベースブランチ（ショートカット）。応答はログ付きのラン |
 | `GET /api/runs/7` | `{ "id": 7, "name": "test", "line": "bun test", "commandName": "test", "state": "running", "exitCode": null, "origin": "branch", "trigger": null, "branch": "feature/login", "commit": "…", "proposal": null, "author": {…}, "startedAt": "…", "finishedAt": null, "log": "…" }`。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`origin` は `cli`、`shortcut`、`branch`、`trigger`。`trigger` は `origin` が `trigger` のときのトリガーの名前（実行したときのもの） |
 | `POST /api/runs/7/cancel` | ランと、トリガーなら同じジョブの後に続くコマンドを中止する。応答は `GET /api/runs/7` と同じ |
-| `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "event": "proposal", "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [ジョブ], "maxCount": 16 }`。作った順。`baseJobs` は、契機が `pushed` か `merged` のトリガーごとの、ベースブランチでの最新のジョブ |
-| `POST /api/triggers` | `{ "name": "check", "event": "proposal", "branches": [], "paths": [], "commands": ["test"], "isRequired": false }`。`name`、`event`、`commands` 以外は省ける。パターンが正しくなければ 400、除外だけなら 400。応答は `GET /api/triggers` と同じ |
+| `GET /api/triggers` | `{ "triggers": [{ "id": 1, "name": "check", "events": ["pushed", "proposal"], "branches": ["main"], "paths": ["src/**", "!src/**/*.test.ts"], "commands": ["test", "lint"], "isRequired": true }], "baseJobs": [ジョブ], "maxCount": 16 }`。作った順。`events` は表の順。`baseJobs` は、契機に `pushed` か `merged` を含むトリガーの、契機ごとの、ベースブランチでの最新のジョブ |
+| `POST /api/triggers` | `{ "name": "check", "events": ["proposal"], "branches": [], "paths": [], "commands": ["test"], "isRequired": false }`。`name`、`events`、`commands` 以外は省ける。`events` が空なら 400。パターンが正しくなければ 400、除外だけなら 400。応答は `GET /api/triggers` と同じ |
 | `PATCH /api/triggers/check` | 変えるものだけを送る。`branches`、`paths`、`commands` は一覧を置き換える。応答は `GET /api/triggers` と同じ |
 | `DELETE /api/triggers/check` | 削除する。実行中のジョブは最後まで動かす。応答は `GET /api/triggers` と同じ |
-| `POST /api/proposals/13/check` | 契機が `proposal` で当たるトリガーを、最新の commit で実行する。実行中のものは中止する。当たるトリガーがなければ 409 `invalid_state`。応答は item |
+| `POST /api/proposals/13/check` | 契機に `proposal` を含み、ブランチと変更範囲に当たるトリガーを、最新の commit で実行する。実行中のものは中止する。当たるトリガーがなければ 409 `invalid_state`。応答は item |
 | `GET /api/policy` | `{ "body": "…", "bodyHtml": "…", "revision": "…" }`。方針がなければ `body` は空 |
 | `PUT /api/policy` | `{ "body": "…", "revision": "…" }`。`revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
 | `GET /api/patterns` | `{ "patterns": [{ "id": "p001", "context": "zig", "pattern": "…", "addedOn": "2026-01-31" }] }`。新しい順 |
@@ -953,7 +955,7 @@ proposal の応答:
 
 - `verdict` は最新の commit に対する最後の判定。新しい commit が増えると `null` になる。
 - `approveBlockers` は approve を止めている理由のエラーコード。
-- `jobs` は、この proposal のジョブを、トリガーごとに最新のものだけ並べたもの。この形をジョブと呼ぶ。`trigger` は実行したときのトリガーの名前。`isRequired` は今の設定で、トリガーが消えていれば `false`。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。
+- `jobs` は、この proposal のジョブを、トリガーと契機の組ごとに最新のものだけ並べたもの。この形をジョブと呼ぶ。`trigger` は実行したときのトリガーの名前、`event` は動いた契機。`isRequired` は、`event` が `proposal` で、今のトリガーが必須のとき `true`。トリガーが消えていれば `false`。`state` はランの状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、コマンドの前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 
 イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の状態、`asked` では添えた一言、`typed` では新しい種類（未分類に戻したら `null`）。
@@ -1051,7 +1053,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 | `/project/commands/<name>` | コマンドの編集とランの一覧 |
 | `/project/runs/<run>` | ランのログ。実行中は追記を出し、中止できる |
 | `/project/triggers` | トリガーの一覧 |
-| `/project/triggers/new` | トリガーの追加。必須の欄は契機が `proposal` のときだけ出す |
+| `/project/triggers/new` | トリガーの追加。契機はチェックボックスで選ぶ。必須の欄は契機のすぐ下に、`proposal` を選んだときだけ出す |
 | `/project/triggers/<name>` | トリガーの編集と削除 |
 | `/project/labels` | ラベルの名前と色の変更、削除 |
 | `/project/settings` | 設定の変更 |
