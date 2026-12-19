@@ -3,7 +3,7 @@ import { For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { Repository, Tree } from "../api/types.ts";
 import { FileView } from "../components/FileView.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { PageTitle } from "../components/PageTitle.tsx";
 import { to } from "../project.ts";
 import { Skeleton } from "../ui";
 
@@ -16,7 +16,7 @@ export function DocsPage() {
   const repository = createRemote<Repository>(() => "/api/repository");
   return (
     <>
-      <ProjectHeader tab="Docs" />
+      <PageTitle text="Docs" />
       <Loading fallback={<Skeleton height="12rem" />}>
         <p class="muted">The documents on {repository().settings.baseBranch}.</p>
         <TopDocs branch={repository().settings.baseBranch} />
@@ -68,7 +68,7 @@ function DocList(props: { branch: string; paths: string[] }) {
             <For each={props.paths}>
               {(each) => (
                 <a
-                  href={to(`/project/docs?${new URLSearchParams({ file: each })}`)}
+                  href={to(`/docs?${new URLSearchParams({ file: each })}`)}
                   aria-current={each === path() ? "page" : undefined}
                 >
                   {each}

@@ -35,7 +35,7 @@ import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { OverviewPage } from "./pages/OverviewPage.tsx";
 import { PolicyPage } from "./pages/PolicyPage.tsx";
 import { ProposalsPage } from "./pages/ProposalsPage.tsx";
-import { SettingsPage } from "./pages/SettingsPage.tsx";
+import { GeneralPage } from "./pages/GeneralPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
 
 export const Router = createRouter({
@@ -51,25 +51,25 @@ export const Router = createRouter({
         { path: "/issues/new", component: NewIssuePage },
         { path: "/proposals", component: ProposalsPage },
         { path: "/proposals/new", component: NewProposalPage },
-        { path: "/project", component: PolicyPage },
-        { path: "/project/memory", component: MemoryPage },
-        { path: "/project/settings", component: SettingsPage },
-        { path: "/project/commands", component: CommandsPage },
-        { path: "/project/commands/new", component: NewCommandPage },
-        { path: "/project/commands/:name", component: CommandPage },
-        { path: "/project/commands/:name/edit", component: EditCommandPage },
-        { path: "/project/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
-        { path: "/project/triggers", component: TriggersPage },
-        { path: "/project/triggers/new", component: NewTriggerPage },
-        { path: "/project/triggers/:name", component: TriggerPage },
-        { path: "/project/triggers/:name/edit", component: EditTriggerPage },
-        { path: "/project/labels", component: LabelsPage },
-        { path: "/project/docs", component: DocsPage },
         { path: "/branches", component: BranchesPage },
         { path: "/commits/*ref", component: BranchCommitsPage },
         { path: "/commit/:hash", component: CommitPage },
         { path: "/tree/*at", component: TreePage },
         { path: "/blob/*at", component: BlobPage },
+        { path: "/docs", component: DocsPage },
+        { path: "/settings", component: PolicyPage },
+        { path: "/settings/memory", component: MemoryPage },
+        { path: "/settings/commands", component: CommandsPage },
+        { path: "/settings/commands/new", component: NewCommandPage },
+        { path: "/settings/commands/:name", component: CommandPage },
+        { path: "/settings/commands/:name/edit", component: EditCommandPage },
+        { path: "/settings/runs/:id", component: RunPage, matchFilters: { id: /^\d+$/ } },
+        { path: "/settings/triggers", component: TriggersPage },
+        { path: "/settings/triggers/new", component: NewTriggerPage },
+        { path: "/settings/triggers/:name", component: TriggerPage },
+        { path: "/settings/triggers/:name/edit", component: EditTriggerPage },
+        { path: "/settings/labels", component: LabelsPage },
+        { path: "/settings/general", component: GeneralPage },
         {
           path: "/:id",
           component: ItemLayout,

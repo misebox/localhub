@@ -3,11 +3,11 @@ import type { Run, RunWithLog } from "../api/types.ts";
 import { to } from "../project.ts";
 
 export function runHref(id: number): string {
-  return to(`/project/runs/${id}`);
+  return to(`/settings/runs/${id}`);
 }
 
 export function commandHref(name: string): string {
-  return to(`/project/commands/${encodeURIComponent(name)}`);
+  return to(`/settings/commands/${encodeURIComponent(name)}`);
 }
 
 /** Runs a command on the newest commit of a branch, or of the base branch. */

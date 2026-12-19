@@ -16,7 +16,7 @@ import {
 import { Age } from "../components/Age.tsx";
 import { CommitLink } from "../components/CommitLink.tsx";
 import { PageForm } from "../components/PageForm.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import {
@@ -72,14 +72,14 @@ export function CommandsPage() {
   const list = createRemote<{ commands: Command[] }>(() => "/api/commands");
   return (
     <>
-      <ProjectHeader tab="Commands" />
+      <SettingsHeader tab="Commands" />
       <p class="muted">
         Commands run with <code>sh -c</code> in a worktree of lh: from the Branches page, the
         shortcut buttons of the overview, and the triggers. <code>lh run &lt;name&gt;</code> runs
         one in the current worktree.
       </p>
       <p>
-        <a class="so-button so-button--primary so-button--md" href={to("/project/commands/new")}>
+        <a class="so-button so-button--primary so-button--md" href={to("/settings/commands/new")}>
           Add command
         </a>
       </p>
@@ -96,12 +96,12 @@ export function NewCommandPage() {
   const navigate = useNavigate();
   return (
     <>
-      <ProjectHeader tab="Commands" />
+      <SettingsHeader tab="Commands" />
       <h2>Add a command</h2>
       <CommandForm
         submitLabel="Add command"
         actions={
-          <a class="so-button so-button--ghost so-button--md" href={to("/project/commands")}>
+          <a class="so-button so-button--ghost so-button--md" href={to("/settings/commands")}>
             Cancel
           </a>
         }
@@ -130,7 +130,7 @@ export function CommandPage() {
   const [isDeleting, setIsDeleting] = createSignal(false);
   return (
     <>
-      <ProjectHeader tab="Commands" />
+      <SettingsHeader tab="Commands" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <div class="title-bar">
           <h2>{found().command.name}</h2>
@@ -168,7 +168,7 @@ export function EditCommandPage() {
   const [isDeleting, setIsDeleting] = createSignal(false);
   return (
     <>
-      <ProjectHeader tab="Commands" />
+      <SettingsHeader tab="Commands" />
       <Loading fallback={<Skeleton height="16rem" />}>
         <h2>Edit {found().command.name}</h2>
         <CommandForm
@@ -213,7 +213,7 @@ function DeleteCommandDialog(props: { name: string; open: boolean; onClose: () =
       variant="danger"
       onConfirm={async () => {
         await sendJson("DELETE", apiPathOf(props.name));
-        navigate(to("/project/commands"));
+        navigate(to("/settings/commands"));
       }}
       onClose={() => props.onClose()}
     >
@@ -278,7 +278,7 @@ function RunsOn(props: { command: Command }) {
       </Show>
       <For each={props.command.triggers}>
         {(trigger) => (
-          <a class="tag" href={to(`/project/triggers/${encodeURIComponent(trigger)}`)}>
+          <a class="tag" href={to(`/settings/triggers/${encodeURIComponent(trigger)}`)}>
             {trigger}
           </a>
         )}

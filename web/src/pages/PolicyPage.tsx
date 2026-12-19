@@ -4,7 +4,7 @@ import { createRemote } from "../api/createRemote.ts";
 import type { Policy } from "../api/types.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { createTask } from "../item/createTask.ts";
 import { Button, Skeleton, TextArea } from "../ui";
 
@@ -26,7 +26,7 @@ export function PolicyPage() {
 
   return (
     <>
-      <ProjectHeader tab="Policy" />
+      <SettingsHeader tab="Policy" />
       <p class="muted">
         Rules for all work in this project. Claude Code reads them when it starts.
       </p>

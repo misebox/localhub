@@ -4,7 +4,7 @@ import { createRemote } from "../api/createRemote.ts";
 import type { Pattern } from "../api/types.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
-import { ProjectHeader } from "../components/ProjectHeader.tsx";
+import { SettingsHeader } from "../components/SettingsHeader.tsx";
 import { formatCount } from "../format.ts";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
@@ -38,7 +38,7 @@ export function MemoryPage() {
 
   return (
     <>
-      <ProjectHeader tab="Memory" />
+      <SettingsHeader tab="Memory" />
       <p class="muted">
         Notes of what was learned, written here or with <code>lh memory add</code>.
       </p>

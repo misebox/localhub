@@ -7,7 +7,9 @@ test("a page belongs to the section of its path", () => {
   expect(sectionOf("/proposals", null)).toBe("Proposals");
   expect(sectionOf("/commits/main", null)).toBe("Branches");
   expect(sectionOf("/blob/main/a.txt", null)).toBe("Branches");
-  expect(sectionOf("/project/memory", null)).toBe("Project");
+  expect(sectionOf("/docs", null)).toBe("Docs");
+  expect(sectionOf("/settings/memory", null)).toBe("Settings");
+  expect(sectionOf("/settings", null)).toBe("Settings");
 });
 
 test("an item page belongs to the section of its kind", () => {
