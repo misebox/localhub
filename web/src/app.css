@@ -999,17 +999,150 @@ a.label-chip {
   flex-wrap: wrap;
   gap: 4px;
 }
-.label-rows {
-  padding: 0;
-  list-style: none;
-}
-.label-rows li {
+/* Settings > Labels: one row a label. The name is edited in its own color,
+   and a bar shows its share of issues next to the count. */
+.labels-head {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 0;
+  gap: 8px 16px;
+  margin: 20px 0 8px;
+}
+.labels-head p {
+  margin: 0;
+}
+.label-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.label-add .so-text-field__input {
+  width: 18ch;
+}
+.label-add .error-text {
+  flex-basis: 100%;
+  margin: 0;
+}
+.label-table {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+.label-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 24ch) 1fr auto;
+  grid-template-areas: "swatch name usage delete";
+  align-items: center;
+  gap: 4px 14px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--rule);
+}
+.label-row > .label-swatch {
+  grid-area: swatch;
+}
+.label-row > .label-palette,
+.label-row > .error-text {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.label-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--badge) 60%, var(--ink));
+  border-radius: 6px;
+  background: var(--badge);
+  cursor: pointer;
+}
+.label-swatch[aria-expanded="true"],
+.label-swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--page),
+    0 0 0 3px var(--ink);
+}
+/* The color it has shows a check, so that it does not rest on the color alone. */
+.label-swatch[aria-pressed="true"]::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--page);
+  mask: var(--g-check) center / 14px no-repeat;
+}
+.label-swatch:disabled {
+  cursor: progress;
+}
+.label-name {
+  grid-area: name;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.label-name-input {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--badge) 40%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--badge) 12%, transparent);
+  color: var(--badge);
+  font: inherit;
+  font-size: 14px;
+}
+.label-name-input:hover {
+  border-color: color-mix(in srgb, var(--badge) 70%, transparent);
+}
+.label-name-input:focus-visible {
+  border-color: var(--badge);
+}
+.label-usage {
+  grid-area: usage;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: start;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.label-bar {
+  width: 96px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--rule);
+}
+.label-bar::before {
+  content: "";
+  display: block;
+  width: calc(var(--share) * 100%);
+  height: 100%;
+  background: var(--badge);
+}
+.label-delete {
+  grid-area: delete;
+}
+.label-palette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 6px 36px;
+}
+@media (max-width: 560px) {
+  .label-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "swatch name delete"
+      ". usage usage";
+  }
+  .label-palette {
+    padding-left: 0;
+  }
 }
 .label-filter {
   display: flex;
