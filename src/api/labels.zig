@@ -16,6 +16,17 @@ pub fn list(app: *App) ![]const u8 {
     });
 }
 
+/// The name of a new label, and its color; without one it gets the color that the fewest labels have.
+pub const NewLabel = struct { name: []const u8, color: ?[]const u8 = null };
+
+pub fn create(app: *App, body: NewLabel) ![]const u8 {
+    try app.begin();
+    const label = try labels.create(&app.db, app.arena, body.name, app.by);
+    if (body.color) |color| _ = try labels.setColor(&app.db, app.arena, label.name, try labels.parseColor(&app.db, color));
+    try app.commit();
+    return list(app);
+}
+
 /// A new name, a new color, or both.
 pub const Body = struct { name: ?[]const u8 = null, color: ?[]const u8 = null };
 

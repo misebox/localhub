@@ -46,6 +46,17 @@ export class Labels {
     return label;
   }
 
+  create(body: { name?: unknown; color?: unknown }): void {
+    const clean = cleanName(String(body.name ?? ""));
+    const other = this.all.find((one) => sameName(one.name, clean));
+    if (other) {
+      const message = `there is a label ${other.name} already`;
+      throw new RequestError(400, "invalid_request", message);
+    }
+    const label = this.findOrCreate(clean);
+    if (body.color !== undefined) label.color = readColor(body.color);
+  }
+
   change(name: string, body: { name?: unknown; color?: unknown }): void {
     const label = this.find(name);
     if (body.color !== undefined) label.color = readColor(body.color);

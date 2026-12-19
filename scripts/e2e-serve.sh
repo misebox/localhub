@@ -375,6 +375,11 @@ has '"labels":[]'
 http 200 GET $api/labels
 has '"name":"web","color":"red","issueCount":0'
 http 200 DELETE "$api/labels?name=web"
+http 200 POST $api/labels '{"name":" docs ","color":"sky"}'
+has '"name":"docs","color":"sky","issueCount":0'
+http 400 POST $api/labels '{"name":"DOCS"}'
+has "there is a label docs already"
+http 200 DELETE "$api/labels?name=docs"
 http 200 DELETE "$api/items/$issue/dependencies/2"
 ok "$lh" issue start "$issue"
 branch=$(git branch --show-current)

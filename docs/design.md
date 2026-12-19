@@ -71,7 +71,7 @@ issue は作るときに種類を 1 つ選べる。選ばなければ未分類�
 
 issue にはラベルをいくつでも付けられる。proposal には付けない（つながる issue のラベルで追える）。
 
-- ラベルは、名前を初めて issue に付けたときにできる。名前の変更、色の変更、削除は `lh label` と Project の Labels タブで行う。
+- ラベルは、名前を初めて issue に付けたときか、Project の Labels タブの Add label で作ったときにできる。名前の変更、色の変更、削除は `lh label` と Labels タブで行う。
 - 名前は前後の空白を除き、1〜16 文字。文字数は Unicode のコードポイントで数える。間の空白と日本語は使える。制御文字は使えない。
 - 名前は大文字と小文字を区別せずに一意。付けるときと絞り込むときも区別しない。
 - 色は次の 16 色のどれか。色相を離してあり、明るい背景でも暗い背景でも読める。新しいラベルには、使っているラベルが最も少ない色を選ぶ。同じ数なら、この並びを 7 つずつ進んだ順（`red`、`teal`、`magenta`、`green`、…）で先のものを選び、最初のラベルどうしの色相を離す。DB には色の名前を入れる。
@@ -856,6 +856,7 @@ erDiagram
 | `PUT /api/items/3/type` | `{ "issueType": "bug" }`。`null` で未分類に戻す。issue だけ |
 | `PUT /api/items/3/labels` | `{ "labels": ["UI", "設計"] }`。issue のラベルをこの名前の集まりにする。ない名前はラベルを作る。issue だけ |
 | `GET /api/labels` | `{ "labels": [{ "name": "UI", "color": "red", "issueCount": 2 }], "colors": ["red", …], "maxCount": 100, "maxName": 16 }`。名前の順。`issueCount` は削除していない issue の数 |
+| `POST /api/labels` | `{ "name": "UI", "color": "teal" }`。ラベルを作る。`color` を省くと、使っているラベルが一番少ない色にする。同じ名前があれば断る。応答は `GET /api/labels` と同じ |
 | `PATCH /api/labels?name=UI` | `{ "name": "画面", "color": "teal" }`。どちらも省ける。応答は `GET /api/labels` と同じ |
 | `DELETE /api/labels?name=UI` | ラベルを削除し、issue から外す。応答は `GET /api/labels` と同じ |
 | `POST /api/items/13/comments` | `{ "body": "…", "parent": 2 }`。`parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す。`"commit": "d4e5f6…", "position": { "path": "login.ts", "line": 12 }` |

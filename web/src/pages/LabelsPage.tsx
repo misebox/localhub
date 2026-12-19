@@ -9,22 +9,46 @@ import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { listHref } from "../lists/listQuery.ts";
 import { to } from "../project.ts";
-import { Button, EmptyState, SelectInput, Skeleton, TextFieldInput } from "../ui";
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  DialogHeader,
+  EmptyState,
+  SelectInput,
+  Skeleton,
+  TextField,
+  TextFieldInput,
+} from "../ui";
 
 export function LabelsPage() {
   const list = createRemote<LabelList>(() => "/api/labels");
+  const [isAdding, setIsAdding] = createSignal(false);
   return (
     <>
       <ProjectHeader tab="Labels" />
       <p class="muted">
-        Names of your own to group issues. A label is made the first time an issue gets it, on the
-        page of the issue or with <code>lh issue label</code>.
+        Names of your own to group issues. A label is made here, or the first time an issue gets it,
+        on the page of the issue or with <code>lh issue label</code>.
       </p>
       <Loading fallback={<Skeleton height="12rem" />}>
         <Show
-          when={list().labels.length > 0}
-          fallback={<EmptyState title="No labels" description="Add one on the page of an issue." />}
+          when={list().labels.length < list().maxCount}
+          fallback={<p class="muted">A project can have {list().maxCount} labels at most.</p>}
         >
+          <p>
+            <Button variant="primary" onClick={() => setIsAdding(true)}>
+              Add label
+            </Button>
+          </p>
+        </Show>
+        <AddLabelDialog
+          open={isAdding()}
+          maxName={list().maxName}
+          onClose={() => setIsAdding(false)}
+        />
+        <Show when={list().labels.length > 0} fallback={<EmptyState title="No labels yet" />}>
           <p class="muted">
             {list().labels.length} of {list().maxCount} labels
           </p>
@@ -36,6 +60,56 @@ export function LabelsPage() {
         </Show>
       </Loading>
     </>
+  );
+}
+
+/** A new label gets the color that the fewest labels have; its row changes it. */
+function AddLabelDialog(props: { open: boolean; maxName: number; onClose: () => void }) {
+  return (
+    <Dialog open={props.open} onClose={() => props.onClose()} size="sm">
+      <Show when={props.open}>
+        <AddLabelForm maxName={props.maxName} onClose={() => props.onClose()} />
+      </Show>
+    </Dialog>
+  );
+}
+
+function AddLabelForm(props: { maxName: number; onClose: () => void }) {
+  const task = createTask();
+  const [name, setName] = createSignal("");
+  const isEmpty = () => name().trim() === "";
+
+  async function add(): Promise<void> {
+    if (isEmpty()) return;
+    if (await task.run(() => sendJson("POST", "/api/labels", { name: name().trim() }))) {
+      props.onClose();
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void add();
+      }}
+    >
+      <DialogHeader>Add a label</DialogHeader>
+      <DialogBody>
+        <TextField
+          label="Name"
+          hint={`Up to ${props.maxName} characters`}
+          value={name()}
+          onInput={setName}
+        />
+        <ErrorText message={task.error()} />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={() => props.onClose()}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={isEmpty()} loading={task.isBusy()}>
+          Add label
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 

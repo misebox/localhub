@@ -172,11 +172,13 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     return null;
 }
 
-/// PATCH and DELETE /api/labels?name=: the name is in the query, as it may have
-/// any characters.
+/// POST /api/labels makes one. PATCH and DELETE /api/labels?name=: the name is
+/// in the query, as it may have any characters.
 fn changeLabels(context: Context, parts: Parts, request: Request) !?[]const u8 {
     const app = context.app;
-    if (!parts.match("labels") or (request.method != .PATCH and request.method != .DELETE)) return null;
+    if (!parts.match("labels")) return null;
+    if (request.method == .POST) return try labels_api.create(app, try parse(context, labels_api.NewLabel, request));
+    if (request.method != .PATCH and request.method != .DELETE) return null;
     const name = try request.query.get(&app.db, app.arena, "name") orelse
         return app.db.refuse(error.InvalidRequest, "the name of the label is missing", .{});
     if (request.method == .DELETE) return try labels_api.delete(app, name);

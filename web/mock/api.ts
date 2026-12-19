@@ -921,6 +921,9 @@ export function createMockApi(
         return createIssue((await request.json()) as Body);
       case "GET labels":
         return Response.json(labels.list());
+      case "POST labels":
+        labels.create((await request.json()) as Body);
+        return changes(labels.list());
       case "PATCH labels":
         return changeLabels("PATCH", url, (await request.json()) as Body);
       case "DELETE labels":
