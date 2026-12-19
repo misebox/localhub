@@ -28,7 +28,7 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
     try app.print("\nMemory:\n", .{});
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
-    try memory_cmd.writeNewest(&stdout.interface, try patterns.read(app.arena, app.io), 10);
+    try memory_cmd.writeNewest(&stdout.interface, try patterns.parse(app.arena, try patterns.read(app.arena, app.io)), 10);
     try stdout.interface.flush();
 
     try app.print("\nCommands:\n", .{});

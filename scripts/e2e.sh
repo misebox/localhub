@@ -221,11 +221,15 @@ cp "$work/config" .localhub/config
 ok "$lh" memory add 'use "quotes" and \ backslash' --context zig
 has "Added pattern p001"
 ok "$lh" memory search QUOTES
-has 'use \"quotes\" and \\ backslash'
+has 'p001 [zig] use "quotes" and \ backslash'
 ok "$lh" memory edit p001 --pattern "use single quotes" --context shell
 has "Edited pattern p001: use single quotes [shell]"
 ok "$lh" memory search single
-has '"context":"shell","pattern":"use single quotes","ts":"'
+has 'p001 [shell] use single quotes'
+ok "$lh" memory search SHELL --json
+has '{"patterns":[{"id":"p001","context":"shell","pattern":"use single quotes","addedOn":"'
+ok "$lh" memory list --json
+has '{"patterns":[{"id":"p001","context":"shell","pattern":"use single quotes","addedOn":"'
 ng "$lh" memory edit p001 --pattern " "
 has "the pattern is empty"
 ng "$lh" memory edit p009 --context x

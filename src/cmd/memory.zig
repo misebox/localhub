@@ -1,7 +1,10 @@
 const std = @import("std");
 const Io = std.Io;
+const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const json = @import("../lib/json.zig");
 const patterns = @import("../lib/patterns.zig");
+const project = @import("../api/project.zig");
 
 pub const usage =
     \\Usage: lh memory <subcommand> [args]
@@ -10,9 +13,12 @@ pub const usage =
     \\  add <pattern> [--context <ctx>]  Record a pattern
     \\  edit <pattern-id> [--pattern <text>] [--context <ctx>]
     \\                                   Change the text or the context of a pattern
-    \\  search <query>                   Search patterns
-    \\  list [--limit <n>]               List the oldest n patterns (default 20)
+    \\  search <query> [--json]          Search the patterns and their contexts
+    \\  list [--limit <n>] [--json]      List the oldest n patterns (default 20)
     \\  forget <pattern-id>              Delete a pattern
+    \\
+    \\Each pattern is one line: its id, [context] and text. --json prints
+    \\{"patterns":[...]} as GET /api/patterns of `lh serve` does.
     \\
 ;
 
@@ -86,90 +92,127 @@ fn editPattern(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !vo
 }
 
 fn search(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    if (args.len == 0) cli.fail(io, "usage: lh memory search <query>", .{});
-
-    const query: []const u8 = args[0];
-    const content = try patterns.read(arena, io);
-
-    var buf: [4096]u8 = undefined;
-    var fw = cli.stdoutWriter(io, &buf);
-    const w = &fw.interface;
-    var found = false;
-
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) continue;
-        if (std.ascii.findIgnoreCase(line, query) != null) {
-            try w.print("{s}\n", .{line});
-            found = true;
+    const usage_line = "usage: lh memory search <query> [--json]";
+    var query: ?[]const u8 = null;
+    var is_json = false;
+    for (args) |arg| {
+        if (args_mod.isFlag(arg, "--json")) {
+            is_json = true;
+        } else if (query == null and !args_mod.isOption(arg)) {
+            query = arg;
+        } else {
+            cli.fail(io, "unknown argument: {s} ({s})", .{ arg, usage_line });
         }
     }
+    const text = query orelse cli.fail(io, usage_line, .{});
 
-    if (!found) try w.writeAll("No matching patterns.\n");
-    try w.flush();
+    var found: std.ArrayList(patterns.Pattern) = .empty;
+    for (try patterns.parse(arena, try patterns.read(arena, io))) |pattern| {
+        const is_match = std.ascii.findIgnoreCase(pattern.pattern, text) != null or
+            std.ascii.findIgnoreCase(pattern.context, text) != null;
+        if (is_match) try found.append(arena, pattern);
+    }
+    try print(arena, io, found.items, is_json, "No matching patterns.\n");
 }
 
 fn listPatterns(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {
-    var limit: u32 = 20;
+    var limit: usize = 20;
+    var is_json = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], "--limit") and i + 1 < args.len) {
-            limit = std.fmt.parseInt(u32, args[i + 1], 10) catch cli.fail(io, "invalid --limit: {s}", .{args[i + 1]});
+        if (args_mod.isFlag(args[i], "--limit") and i + 1 < args.len) {
+            limit = std.fmt.parseInt(usize, args[i + 1], 10) catch cli.fail(io, "invalid --limit: {s}", .{args[i + 1]});
             i += 1;
+        } else if (args_mod.isFlag(args[i], "--json")) {
+            is_json = true;
         } else {
             cli.fail(io, "unknown argument: {s}", .{args[i]});
         }
     }
 
-    const content = try patterns.read(arena, io);
+    const found = try patterns.parse(arena, try patterns.read(arena, io));
+    try print(arena, io, found[0..@min(limit, found.len)], is_json, "No patterns.\n");
+}
 
+/// Prints `found` for people, or as the JSON of GET /api/patterns.
+fn print(arena: std.mem.Allocator, io: Io, found: []const patterns.Pattern, is_json: bool, none: []const u8) !void {
     var buf: [4096]u8 = undefined;
     var fw = cli.stdoutWriter(io, &buf);
     const w = &fw.interface;
-    var count: u32 = 0;
-
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) continue;
-        if (count >= limit) break;
-        try w.print("{s}\n", .{line});
-        count += 1;
+    if (is_json) {
+        try json.write(w, try project.viewPatterns(arena, found));
+        try w.writeByte('\n');
+    } else if (found.len == 0) {
+        try w.writeAll(none);
+    } else {
+        try writePatterns(w, found);
     }
-
-    if (count == 0) try w.writeAll("No patterns.\n");
     try w.flush();
 }
 
-/// The number of patterns and the newest `limit` of them, as `list` writes them.
-pub fn writeNewest(w: *Io.Writer, content: []const u8, limit: usize) !void {
-    var total: usize = 0;
-    var counting = std.mem.splitScalar(u8, content, '\n');
-    while (counting.next()) |line| total += @intFromBool(line.len > 0);
-    if (total == 0) return w.writeAll("No patterns. Add one with `lh memory add <pattern>`.\n");
-
-    const skipped = total -| limit;
-    try w.print("{d} patterns, the newest {d}:\n", .{ total, total - skipped });
-    var index: usize = 0;
-    var lines = std.mem.splitScalar(u8, content, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) continue;
-        if (index >= skipped) try w.print("{s}\n", .{line});
-        index += 1;
+/// One pattern a line, the texts lined up: "p001 [web] Solid 2 has no classList".
+pub fn writePatterns(w: *Io.Writer, found: []const patterns.Pattern) !void {
+    var width: usize = 0;
+    for (found) |pattern| width = @max(width, pattern.context.len);
+    for (found) |pattern| {
+        try w.print("{s} [{s}] ", .{ pattern.id, pattern.context });
+        try w.splatByteAll(' ', width - pattern.context.len);
+        try w.print("{s}\n", .{pattern.pattern});
     }
+}
+
+test writePatterns {
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try writePatterns(&out.writer, &.{
+        .{ .id = "p001", .context = "web", .pattern = "Solid 2 has no classList", .ts = "2026-12-01" },
+        .{ .id = "p002", .context = "zig", .pattern = "use \"quotes\"", .ts = "2026-12-02" },
+        .{ .id = "p003", .context = "general", .pattern = "Run fmt", .ts = "2026-12-03" },
+    });
+    try std.testing.expectEqualStrings(
+        \\p001 [web]     Solid 2 has no classList
+        \\p002 [zig]     use "quotes"
+        \\p003 [general] Run fmt
+        \\
+    , out.written());
+}
+
+/// The number of patterns and the newest `limit` of them, as `list` writes them.
+pub fn writeNewest(w: *Io.Writer, found: []const patterns.Pattern, limit: usize) !void {
+    if (found.len == 0) return w.writeAll("No patterns. Add one with `lh memory add <pattern>`.\n");
+    const newest = found[found.len -| limit..];
+    try w.print("{d} patterns, the newest {d}:\n", .{ found.len, newest.len });
+    try writePatterns(w, newest);
     try w.writeAll("List them with `lh memory list`, search with `lh memory search <query>`.\n");
 }
 
 test writeNewest {
     var out: Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try writeNewest(&out.writer, "a\n\nb\nc\n", 2);
+    try writeNewest(&out.writer, &.{
+        .{ .id = "p001", .context = "zig", .pattern = "a", .ts = "" },
+        .{ .id = "p002", .context = "zig", .pattern = "b", .ts = "" },
+        .{ .id = "p003", .context = "web", .pattern = "c", .ts = "" },
+    }, 2);
     try std.testing.expectEqualStrings(
-        "3 patterns, the newest 2:\nb\nc\nList them with `lh memory list`, search with `lh memory search <query>`.\n",
+        "3 patterns, the newest 2:\np002 [zig] b\np003 [web] c\nList them with `lh memory list`, search with `lh memory search <query>`.\n",
         out.written(),
     );
     out.clearRetainingCapacity();
-    try writeNewest(&out.writer, "\n", 2);
+    try writeNewest(&out.writer, &.{}, 2);
     try std.testing.expectEqualStrings("No patterns. Add one with `lh memory add <pattern>`.\n", out.written());
+}
+
+test "--json is the JSON of GET /api/patterns" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const found: []const patterns.Pattern = &.{.{ .id = "p001", .context = "web", .pattern = "x", .ts = "2026-12-01" }};
+    try json.write(&out.writer, try project.viewPatterns(arena.allocator(), found));
+    try std.testing.expectEqualStrings(
+        \\{"patterns":[{"id":"p001","context":"web","pattern":"x","addedOn":"2026-12-01"}]}
+    , out.written());
 }
 
 fn forget(arena: std.mem.Allocator, io: Io, args: []const [:0]const u8) !void {

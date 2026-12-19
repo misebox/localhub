@@ -187,7 +187,7 @@ lh close <id> / reopen <id>        Close an issue or a proposal, or open it agai
 lh policy                          Show the rules for all work in the project
 lh policy set <text> | --file <path>   Replace them
 lh memory add <pattern> [--context <ctx>]   Record pattern
-lh memory search <query>           Search patterns
+lh memory search <query> [--json]  Search patterns
 lh memory edit <id> [--pattern <text>] [--context <ctx>]   Change a pattern
 lh memory list/forget              Manage patterns
 lh status [--web]                  Project overview
