@@ -7,6 +7,8 @@ const proposal: ProposalSummary = {
   id: 13,
   title: "Add login page",
   state: "open",
+  isDraft: false,
+  isMerged: false,
   branch: "login",
   issues: [],
   verdict: null,
@@ -34,6 +36,6 @@ test("after a request for changes there is nothing to do", () => {
 });
 
 test("a draft cannot be reviewed or merged", () => {
-  expect(labelOf({ state: "draft" })).toBe("Finish the draft");
-  expect(labelOf({ state: "draft", unresolvedCount: 3 })).toBe("Resolve 3 comments");
+  expect(labelOf({ isDraft: true })).toBe("Finish the draft");
+  expect(labelOf({ isDraft: true, unresolvedCount: 3 })).toBe("Resolve 3 comments");
 });

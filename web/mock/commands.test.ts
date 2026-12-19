@@ -133,7 +133,7 @@ test("a required trigger that matches stops a merge until the newest commit pass
   // A required trigger whose paths do not match does not count.
   await api.send("PATCH", "triggers/check", { paths: ["nowhere/**"] });
   const merged = (await api.send("POST", "proposals/118/merge", merge)).body as Proposal;
-  expect(merged.state).toBe("merged");
+  expect([merged.state, merged.isMerged]).toEqual(["closed", true]);
   const build = merged.jobs.find((job) => job.trigger === "build");
   expect([build?.event, build?.runs.map((run) => run.name)]).toEqual(["merged", ["build"]]);
   const triggers = (await api.send("GET", "triggers")).body as Triggers;

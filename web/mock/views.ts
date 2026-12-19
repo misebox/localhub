@@ -1,11 +1,10 @@
 import type {
   Comment,
   CommentPosition,
-  IssueState,
   IssueSummary,
   Item,
+  ItemMark,
   ItemRef,
-  ProposalState,
   ProposalSummary,
   Reaction,
 } from "../src/api/types.ts";
@@ -35,7 +34,8 @@ export function viewSummary(
     return {
       ...base,
       kind: "issue",
-      state: item.state as IssueState,
+      state: item.state,
+      blockedReason: item.blockedReason,
       issueType: item.issueType,
       labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       branches: item.branches,
@@ -46,7 +46,9 @@ export function viewSummary(
   return {
     ...base,
     kind: "proposal",
-    state: item.state as ProposalState,
+    state: item.state,
+    isDraft: item.isDraft,
+    isMerged: isMerged(item),
     branch: item.branch,
     issues: item.issues,
     verdict: item.verdict,
@@ -61,9 +63,7 @@ export function viewItem(
   requireResolved: boolean,
 ): Item {
   const refs = (isIncluded: (other: ItemRecord) => boolean): ItemRef[] =>
-    all
-      .filter((other) => !other.isDeleted && isIncluded(other))
-      .map(({ id, title, state }) => ({ id, title, state }));
+    all.filter((other) => !other.isDeleted && isIncluded(other)).map(viewRef);
   const base = {
     id: item.id,
     title: item.title,
@@ -90,7 +90,7 @@ export function viewItem(
     return {
       ...base,
       kind: "issue",
-      state: item.state as IssueState,
+      state: item.state,
       issueType: item.issueType,
       labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       blockedReason: item.blockedReason,
@@ -104,7 +104,9 @@ export function viewItem(
   return {
     ...base,
     kind: "proposal",
-    state: item.state as ProposalState,
+    state: item.state,
+    isDraft: item.isDraft,
+    isMerged: isMerged(item),
     branch: item.branch,
     baseBranch: "main",
     headCommit: headCommit(item),
@@ -118,6 +120,20 @@ export function viewItem(
     // The API of the mock sets these from its commands.
     jobs: [],
   };
+}
+
+export function isMerged(item: ItemRecord): boolean {
+  return item.mergeCommit !== null;
+}
+
+export function markOf(item: ItemRecord): ItemMark | null {
+  if (item.blockedReason !== null) return "blocked";
+  if (item.isDraft) return "draft";
+  return isMerged(item) ? "merged" : null;
+}
+
+export function viewRef(item: ItemRecord): ItemRef {
+  return { id: item.id, title: item.title, state: item.state, mark: markOf(item) };
 }
 
 export function headCommit(item: ItemRecord): string | null {

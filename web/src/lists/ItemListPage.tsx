@@ -22,6 +22,7 @@ import {
   markSortable,
   parseListQuery,
   sortBy,
+  STATES,
   type ListQuery,
 } from "./listQuery.ts";
 import { LabelFilter } from "./LabelFilter.tsx";
@@ -60,9 +61,9 @@ export function ItemListPage<T extends IssueSummary | ProposalSummary>(
 
   const stateOptions = createProjection<SegmentedControlOption[]>(
     () =>
-      LISTS[props.kind].states.map((state) => ({
+      STATES.map((state) => ({
         value: state,
-        label: `${capitalize(state)} ${list.counts[state] ?? 0}`,
+        label: `${capitalize(state)} ${list.counts[state]}`,
       })),
     [],
     { key: "value" },

@@ -31,7 +31,7 @@ export class Repository {
     this.add({ ...first, committedAt: minutesAfterStart(0) }, [], FIRST_FILES, USER.name);
     this.branches.set(BASE_BRANCH, first.hash);
 
-    const finished = items.filter((item) => item.state === "merged" || item.state === "closed");
+    const finished = items.filter((item) => item.state === "closed");
     for (const item of finished) this.addProposal(item, this.head(BASE_BRANCH));
     const fork = this.head(BASE_BRANCH);
     const subjects = ["Keep sessions for 30 days", "Remove the old API notes", "Redraw the logo"];
@@ -41,7 +41,7 @@ export class Repository {
       this.addProposal(item, item.id === 114 ? fork : this.head(BASE_BRANCH));
     }
     for (const name of items.flatMap((item) => item.branches)) {
-      const isGone = finished.some((item) => item.state === "merged" && item.branch === name);
+      const isGone = finished.some((item) => item.mergeCommit !== null && item.branch === name);
       if (!isGone && !this.branches.has(name)) this.branches.set(name, this.head(BASE_BRANCH).hash);
     }
   }
@@ -218,7 +218,7 @@ export class Repository {
       this.add(commit, [parent], changes, AGENT.name);
       if (!commit.isReplaced) parent = this.head(commit.hash);
     }
-    if (item.branch !== null && item.state !== "merged")
+    if (item.branch !== null && item.mergeCommit === null)
       this.branches.set(item.branch, parent.hash);
     if (item.mergeCommit === null) return;
     const merge = {

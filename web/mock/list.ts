@@ -1,12 +1,16 @@
-import type { IssueSummary, ProposalSummary } from "../src/api/types.ts";
+import type { IssueSummary, ItemList, ProposalSummary } from "../src/api/types.ts";
+import { RequestError } from "./errors.ts";
 
 type Summary = IssueSummary | ProposalSummary;
 
 const DEFAULT_PER_PAGE = 50;
-const FINISHED_STATES: readonly string[] = ["closed", "merged"];
+const STATES: readonly string[] = ["open", "closed", "all"];
 
 export function listItems(items: readonly Summary[], params: URLSearchParams) {
   const state = params.get("state") ?? "all";
+  if (!STATES.includes(state)) {
+    throw new RequestError(400, "invalid_request", "state must be open, closed or all");
+  }
   const page = Number(params.get("page") ?? 1);
   const wantedPerPage = params.get("perPage") ?? DEFAULT_PER_PAGE;
   const perPage = wantedPerPage === "all" ? Math.max(items.length, 1) : Number(wantedPerPage);
@@ -19,7 +23,7 @@ export function listItems(items: readonly Summary[], params: URLSearchParams) {
       hasType(item, params.get("type") ?? "") &&
       hasLabels(item, params.getAll("label")),
   );
-  const inState = matching.filter((item) => isInState(item, state));
+  const inState = matching.filter((item) => state === "all" || item.state === state);
   const sorted = sortItems(inState, params.get("sort") ?? "id", params.get("dir") === "asc");
   return {
     items: sorted.slice((page - 1) * perPage, page * perPage),
@@ -48,16 +52,9 @@ function hasLabels(item: Summary, names: readonly string[]): boolean {
   );
 }
 
-function isInState(item: Summary, state: string): boolean {
-  if (state === "all") return true;
-  if (state === "active") return !FINISHED_STATES.includes(item.state);
-  return item.state === state;
-}
-
-function countStates(items: readonly Summary[]): Record<string, number> {
-  const counts: Record<string, number> = { all: items.length };
-  for (const { state } of items) counts[state] = (counts[state] ?? 0) + 1;
-  return counts;
+function countStates(items: readonly Summary[]): ItemList<Summary>["counts"] {
+  const open = items.filter((item) => item.state === "open").length;
+  return { open, closed: items.length - open, all: items.length };
 }
 
 /** Equal items stay newest first; items without a value go last either way. */

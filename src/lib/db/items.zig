@@ -10,22 +10,37 @@ const By = db_mod.By;
 const Db = db_mod.Db;
 
 pub const Kind = enum { issue, proposal };
-pub const State = enum {
-    draft,
-    open,
-    blocked,
-    merged,
-    closed,
+pub const State = enum { open, closed };
 
-    pub fn isFinished(state: State) bool {
-        return state == .merged or state == .closed;
+/// Which states a list shows.
+pub const StateFilter = enum {
+    open,
+    closed,
+    all,
+
+    pub fn matches(filter: StateFilter, state: State) bool {
+        return switch (filter) {
+            .open => state == .open,
+            .closed => state == .closed,
+            .all => true,
+        };
     }
 };
+
+/// What an item is besides its state: a blocked issue and a draft proposal are
+/// open, a merged proposal is closed.
+pub const Mark = enum { blocked, draft, merged };
+
+/// The mark of an issue `s`, of a proposal `p`, or of either, as a column.
+pub const select_issue_mark = "CASE WHEN s.blocked_reason IS NOT NULL THEN 'blocked' END";
+pub const select_proposal_mark = "CASE WHEN p.is_draft = 1 THEN 'draft' WHEN p.merge_commit IS NOT NULL THEN 'merged' END";
+const select_mark = "coalesce(" ++ select_issue_mark ++ ", " ++ select_proposal_mark ++ ")";
 
 pub const Item = struct {
     id: u32,
     kind: Kind,
     state: State,
+    mark: ?Mark,
     title: []const u8,
     body: []const u8,
     author: Author,
@@ -37,7 +52,7 @@ pub const Item = struct {
 };
 
 /// Another item, as shown in a link to it.
-pub const Ref = struct { id: u32, title: []const u8, state: State };
+pub const Ref = struct { id: u32, title: []const u8, state: State, mark: ?Mark };
 
 pub const EventKind = enum {
     approved,
@@ -91,7 +106,9 @@ pub const Commits = struct { base: []const u8, head: []const u8 };
 
 pub fn find(db: *Db, arena: Allocator, id: u32) !?Item {
     return db.first(arena, Item,
-        \\SELECT i.id, i.kind, coalesce(s.status, p.state), i.title, i.body, i.author_kind, i.author,
+        \\SELECT i.id, i.kind, coalesce(s.state, p.state),
+    ++ select_mark ++
+        \\, i.title, i.body, i.author_kind, i.author,
         \\  (SELECT count(*) FROM revisions r WHERE r.item_id = i.id AND r.comment_id IS NULL),
         \\  i.is_deleted, i.created_at, i.updated_at
         \\FROM items i
@@ -204,7 +221,7 @@ pub fn delete(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !vo
         return db.refuse(error.HasDependents, "{s} depends on #{d}", .{ list.items, id });
     }
     try keepText(db, item, by);
-    if (!item.state.isFinished()) try close(db, arena, id, commits, by);
+    if (item.state == .open) try close(db, arena, id, commits, by);
     try db.run("UPDATE items SET is_deleted = 1, updated_at = ? WHERE id = ?", .{ by.at, id });
     try addEvent(db, id, .{ .kind = .deleted }, by);
 }
@@ -219,25 +236,37 @@ pub fn listRevisions(db: *Db, arena: Allocator, id: u32) ![]Revision {
 
 // ---- State ----
 
-pub fn refuseState(db: *Db, item: Item, to: State) error{ OutOfMemory, InvalidState } {
-    return db.refuse(error.InvalidState, "#{d} cannot go from {t} to {t}", .{ item.id, item.state, to });
+/// The state with its mark, such as "closed (merged)".
+pub fn describe(state: State, mark: ?Mark) []const u8 {
+    return switch (mark orelse return @tagName(state)) {
+        .blocked => "open (blocked)",
+        .draft => "open (draft)",
+        .merged => "closed (merged)",
+    };
+}
+
+/// Refuses a change that the state or the mark of the item does not allow.
+pub fn refuseState(db: *Db, item: Item, comptime rule: []const u8) error{ OutOfMemory, InvalidState } {
+    return db.refuse(error.InvalidState, "#{d} is {s}; " ++ rule, .{ item.id, describe(item.state, item.mark) });
 }
 
 /// `commits` is for a proposal whose branch exists.
 pub fn close(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !void {
     const item = try getLive(db, arena, id);
-    if (item.state.isFinished()) return refuseState(db, item, .closed);
+    if (item.state == .closed) return refuseState(db, item, "it is closed already");
     switch (item.kind) {
         .issue => try db.run(
-            "UPDATE issues SET status = 'closed', blocked_reason = NULL, closed_at = ? WHERE item_id = ?",
+            "UPDATE issues SET state = 'closed', blocked_reason = NULL, closed_at = ? WHERE item_id = ?",
             .{ by.at, id },
         ),
         .proposal => try db.run(
-            "UPDATE proposals SET state = 'closed', finished_at = ?, base_commit = ?, head_commit = ? WHERE item_id = ?",
+            "UPDATE proposals SET state = 'closed', is_draft = 0, finished_at = ?, base_commit = ?, head_commit = ? WHERE item_id = ?",
             .{ by.at, if (commits) |c| c.base else null, if (commits) |c| c.head else null, id },
         ),
     }
-    try addEvent(db, id, .{ .kind = .closed, .detail = @tagName(item.state) }, by);
+    // What `reopen` gives back.
+    const before = if (item.mark) |mark| @tagName(mark) else "open";
+    try addEvent(db, id, .{ .kind = .closed, .detail = before }, by);
     try touch(db, id, by);
 }
 
@@ -362,8 +391,8 @@ pub const Summary = struct {
 pub fn summary(db: *Db, arena: Allocator) !Summary {
     const found = try db.first(arena, Summary,
         \\SELECT
-        \\  (SELECT count(*) FROM issues s JOIN items i ON i.id = s.item_id WHERE s.status <> 'closed' AND i.is_deleted = 0),
-        \\  (SELECT count(*) FROM proposals p JOIN items i ON i.id = p.item_id WHERE p.state IN ('draft', 'open') AND i.is_deleted = 0),
+        \\  (SELECT count(*) FROM issues s JOIN items i ON i.id = s.item_id WHERE s.state = 'open' AND i.is_deleted = 0),
+        \\  (SELECT count(*) FROM proposals p JOIN items i ON i.id = p.item_id WHERE p.state = 'open' AND i.is_deleted = 0),
         \\  (SELECT max(t) FROM (
         \\    SELECT max(updated_at) AS t FROM items
         \\    UNION ALL SELECT max(created_at) FROM comments

@@ -378,6 +378,13 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
         .PUT => {
             if (parts.match("items/#/state")) {
                 return try setState(context, id, request);
+            } else if (parts.match("items/#/blocked")) {
+                // null unblocks.
+                const body = try parse(context, struct { blockedReason: ?[]const u8 }, request);
+                try if (body.blockedReason) |reason| issues.block(db, arena, id, reason, by) else issues.unblock(db, arena, id, by);
+            } else if (parts.match("items/#/draft")) {
+                const body = try parse(context, struct { isDraft: bool }, request);
+                try proposals.setDraft(db, arena, id, body.isDraft, by);
             } else if (parts.match("items/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);
@@ -422,7 +429,7 @@ fn readReaction(context: Context, parts: Parts) !items.ReactionKind {
 fn setState(context: Context, id: u32, request: Request) !Change {
     const app = context.app;
     const db = &app.db;
-    const body = try parse(context, struct { state: items.State, reason: []const u8 = "" }, request);
+    const body = try parse(context, struct { state: items.State }, request);
     const item = try items.getLive(db, app.arena, id);
     switch (body.state) {
         .closed => {
@@ -430,12 +437,9 @@ fn setState(context: Context, id: u32, request: Request) !Change {
             return if (item.kind == .proposal) .closed else .other;
         },
         .open => try switch (item.kind) {
-            .issue => issues.open(db, app.arena, id, app.by),
-            .proposal => proposals.setState(db, app.arena, id, .open, app.by),
+            .issue => issues.reopen(db, app.arena, id, app.by),
+            .proposal => proposals.reopen(db, app.arena, id, app.by),
         },
-        .blocked => if (item.kind == .issue) try issues.block(db, app.arena, id, body.reason, app.by) else return items.refuseState(db, item, body.state),
-        .draft => if (item.kind == .proposal) try proposals.setState(db, app.arena, id, .draft, app.by) else return items.refuseState(db, item, body.state),
-        .merged => return items.refuseState(db, item, body.state),
     }
     return .other;
 }

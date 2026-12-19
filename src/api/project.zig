@@ -95,7 +95,7 @@ pub fn listBranches(app: *App) ![]const u8 {
         if (issue) |own| try issue_refs.append(arena, own);
         const proposal_refs = try arena.alloc(items.Ref, found.len);
         for (found, proposal_refs) |proposal, *ref| {
-            ref.* = .{ .id = proposal.id, .title = proposal.title, .state = proposal.state };
+            ref.* = .{ .id = proposal.id, .title = proposal.title, .state = proposal.state, .mark = proposal.mark };
             for (try proposals.listIssues(db, arena, proposal.id)) |linked| {
                 for (issue_refs.items) |known| {
                     if (known.id == linked.id) break;
@@ -107,7 +107,7 @@ pub fn listBranches(app: *App) ![]const u8 {
             .name = name,
             .base_branch = base_branch,
             .issue = issue,
-            .proposal = try proposals.findActive(db, arena, name),
+            .proposal = try proposals.findOpen(db, arena, name),
             .last_commit = .{ .hash = hash, .subject = subject, .committed_at = try arena.dupe(u8, &date.utc(time)) },
             .proposals = proposal_refs,
             .issues = issue_refs.items,
@@ -120,7 +120,7 @@ pub fn listBranches(app: *App) ![]const u8 {
 
 fn refOf(app: *App, id: u32) !items.Ref {
     const item = try items.get(&app.db, app.arena, id);
-    return .{ .id = id, .title = item.title, .state = item.state };
+    return .{ .id = id, .title = item.title, .state = item.state, .mark = item.mark };
 }
 
 /// Why a branch at `head` cannot be deleted, or null. One whose proposal was merged
@@ -130,17 +130,17 @@ fn deleteBlocker(app: *App, name: []const u8, base_branch: []const u8, head: []c
     const db = &app.db;
     const arena = app.arena;
     if (try app.findBaseBranch()) |base| if (std.mem.eql(u8, base, name)) return "it is the base branch";
-    if (try proposals.findActive(db, arena, name)) |id| return try std.fmt.allocPrint(arena, "#{d} is open on it", .{id});
+    if (try proposals.findOpen(db, arena, name)) |id| return try std.fmt.allocPrint(arena, "#{d} is open on it", .{id});
     for (try proposals.listInto(db, arena, name)) |other| return try std.fmt.allocPrint(arena, "#{d} merges into it", .{other.id});
     for (try proposals.listOfBranch(db, arena, name)) |proposal| {
-        if (proposal.state == .merged) if (proposal.head_commit) |merged| if (std.mem.eql(u8, merged, head)) return null;
+        if (proposal.mark == .merged) if (proposal.head_commit) |merged| if (std.mem.eql(u8, merged, head)) return null;
     }
     if (base_branch.len == 0) return "it is not merged";
     const result = try git.run(arena, app.io, &.{ "merge-base", "--is-ancestor", head, base_branch });
     if (!result.success()) return "it has commits that are not merged";
     if (try db_mod.issues.findByBranch(db, arena, name)) |id| {
         const issue = try items.get(db, arena, id);
-        if (!issue.state.isFinished()) return try std.fmt.allocPrint(arena, "#{d} is not closed", .{id});
+        if (issue.state == .open) return try std.fmt.allocPrint(arena, "#{d} is not closed", .{id});
     }
     return null;
 }
@@ -156,7 +156,7 @@ pub fn deleteBranch(app: *App, name: []const u8) ![]const u8 {
         return app.db.refuse(error.InvalidState, "cannot delete {s}: {s}", .{ name, why });
     }
     for (try proposals.listOfBranch(&app.db, app.arena, name)) |proposal| {
-        if (proposal.state == .merged) {
+        if (proposal.mark == .merged) {
             try items.addEvent(&app.db, proposal.id, .{ .kind = .branch_deleted, .detail = name }, app.by);
             break;
         }

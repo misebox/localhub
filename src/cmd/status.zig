@@ -8,6 +8,7 @@ const patterns = @import("../lib/patterns.zig");
 const proposal_cmd = @import("proposal.zig");
 const web = @import("../lib/web.zig");
 
+const Mark = db_mod.items.Mark;
 const State = db_mod.items.State;
 
 pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
@@ -26,30 +27,40 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
 
     const issues = try db_mod.issues.list(&app.db, app.arena);
     const proposals = try db_mod.proposals.list(&app.db, app.arena);
-    try w.print("\nIssues: {d} open, {d} blocked, {d} closed\n", .{
-        countState(issues, .open), countState(issues, .blocked), countState(issues, .closed),
-    });
-    try w.print("Proposals: {d} open, {d} draft, {d} merged, {d} closed\n", .{
-        countState(proposals, .open), countState(proposals, .draft), countState(proposals, .merged), countState(proposals, .closed),
+    var issue_counts: Counts = .{};
+    for (issues) |issue| issue_counts.add(issue.state, if (issue.blocked_reason != null) .blocked else null);
+    var proposal_counts: Counts = .{};
+    for (proposals) |proposal| proposal_counts.add(proposal.state, proposal.mark);
+    try w.print("\nIssues: {d} open ({d} blocked), {d} closed\n", .{ issue_counts.open, issue_counts.marks.get(.blocked), issue_counts.closed });
+    try w.print("Proposals: {d} open ({d} draft), {d} closed ({d} merged)\n", .{
+        proposal_counts.open, proposal_counts.marks.get(.draft), proposal_counts.closed, proposal_counts.marks.get(.merged),
     });
     try w.print("Memory: {d} patterns\n", .{try countPatterns(app)});
 
-    if (countState(issues, .open) + countState(issues, .blocked) > 0) {
+    if (issue_counts.open > 0) {
         try w.writeAll("\nIssues:\n");
-        try issue_cmd.writeList(app, w, &.{ .open, .blocked }, .{});
+        try issue_cmd.writeList(app, w, .open, .{});
     }
-    if (countState(proposals, .open) + countState(proposals, .draft) > 0) {
+    if (proposal_counts.open > 0) {
         try w.writeAll("\nProposals:\n");
-        try proposal_cmd.writeList(app, w, false);
+        try proposal_cmd.writeList(app, w, .open);
     }
     try w.flush();
 }
 
-fn countState(summaries: anytype, state: State) usize {
-    var count: usize = 0;
-    for (summaries) |summary| count += @intFromBool(summary.state == state);
-    return count;
-}
+const Counts = struct {
+    open: usize = 0,
+    closed: usize = 0,
+    marks: std.enums.EnumArray(Mark, usize) = .initFill(0),
+
+    fn add(counts: *Counts, state: State, mark: ?Mark) void {
+        switch (state) {
+            .open => counts.open += 1,
+            .closed => counts.closed += 1,
+        }
+        if (mark) |found| counts.marks.getPtr(found).* += 1;
+    }
+};
 
 fn countPatterns(app: *App) !usize {
     const content = try patterns.read(app.arena, app.io);

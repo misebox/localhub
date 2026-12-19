@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import type { Issue } from "../api/types.ts";
+import type { Issue, ItemState } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { Button, TextField } from "../ui";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -11,23 +11,28 @@ export function IssueActions(props: { issue: Issue }) {
   const change = createTask();
   const [isBlocking, setIsBlocking] = createSignal(false);
   const [reason, setReason] = createSignal("");
-  const setState = (state: string) => void change.run(() => send("PUT", "/state", { state }));
+  const setState = (state: ItemState) => void change.run(() => send("PUT", "/state", { state }));
+  const isOpen = () => props.issue.state === "open";
 
   return (
     <Show when={!props.issue.isDeleted}>
       <ErrorText message={change.error()} />
-      <Show when={props.issue.state === "open"}>
+      <Show when={isOpen() && props.issue.blockedReason === null}>
         <Button size="sm" onClick={() => setIsBlocking(true)}>
           Block
         </Button>
       </Show>
-      <Show when={props.issue.state === "blocked"}>
-        <Button size="sm" loading={change.isBusy()} onClick={() => setState("open")}>
+      <Show when={props.issue.blockedReason !== null}>
+        <Button
+          size="sm"
+          loading={change.isBusy()}
+          onClick={() => void change.run(() => send("PUT", "/blocked", { blockedReason: null }))}
+        >
           Unblock
         </Button>
       </Show>
       <Show
-        when={props.issue.state === "closed"}
+        when={!isOpen()}
         fallback={
           <Button size="sm" loading={change.isBusy()} onClick={() => setState("closed")}>
             Close issue
@@ -44,7 +49,7 @@ export function IssueActions(props: { issue: Issue }) {
         confirmLabel="Block"
         isDisabled={reason().trim() === ""}
         onConfirm={async () => {
-          await send("PUT", "/state", { state: "blocked", reason: reason() });
+          await send("PUT", "/blocked", { blockedReason: reason() });
           setReason("");
         }}
         onClose={() => setIsBlocking(false)}

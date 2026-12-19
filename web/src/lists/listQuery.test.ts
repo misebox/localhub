@@ -62,7 +62,7 @@ test("only issues have a type filter, which goes to the API", () => {
 });
 
 test("unknown values fall back to the defaults", () => {
-  const search = "?state=merged&verdict=approved&type=task&sort=verdict&dir=up&page=-2";
+  const search = "?state=draft&verdict=approved&type=task&sort=verdict&dir=up&page=-2";
   expect(parseListQuery("issue", search)).toEqual(defaults);
 });
 

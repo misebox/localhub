@@ -148,12 +148,12 @@ lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the li
 lh issue label|unlabel <id> <name>...   Add labels (a new name makes one), or take them off
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
-lh issue list [--all|--blocked] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
-lh issue block <id> <reason> / unblock <id>   Set an issue aside, or open it again
+lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
+lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
 lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]
                                    Propose to merge the current branch (pr is short for proposal)
-lh pr list [--all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
-lh pr ready <id> / draft <id>      Open a draft / make it a draft
+lh pr list [--state open|closed|all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
+lh pr ready <id> / draft <id>      Take the draft mark off an open proposal / put it on
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts

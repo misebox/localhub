@@ -4,14 +4,13 @@ import type {
   Author,
   Comment,
   Commit,
-  IssueState,
   IssueType,
   ItemEvent,
   ItemKind,
+  ItemState,
   Label,
   Mergeability,
   Pattern,
-  ProposalState,
   ReactionKind,
   Revision,
   Verdict,
@@ -40,7 +39,7 @@ export interface ItemRecord {
   kind: ItemKind;
   title: string;
   body: string;
-  state: IssueState | ProposalState;
+  state: ItemState;
   author: Author;
   isDeleted: boolean;
   comments: CommentRecord[];
@@ -58,12 +57,14 @@ export interface ItemRecord {
   dependsOn: number[];
   /** Either side may have the link. */
   related: number[];
+  isDraft: boolean;
   branch: string | null;
   issues: number[];
   verdict: Verdict | null;
   mergeability: Mergeability;
   conflictPaths: string[];
   commits: Commit[];
+  /** Set when it was merged. */
   mergeCommit: string | null;
 }
 
@@ -105,6 +106,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   branches: [],
   dependsOn: [],
   related: [],
+  isDraft: false,
   branch: null,
   issues: [],
   verdict: null,
@@ -193,7 +195,7 @@ const finishedItems = () =>
         events: [newEvent("closed", minutesAfterStart(issueId * 600 + 80))],
       }),
       proposal(issueId + 1, `Finish task ${i + 1}`, {
-        state: isRejected ? "closed" : "merged",
+        state: "closed",
         branch: `feature/issue-${issueId}`,
         issues: [issueId],
         verdict: isRejected ? "changes_requested" : "approved",
@@ -345,13 +347,12 @@ export function createItems(): ItemRecord[] {
     }),
     issue(115, "Wait for the new certificate", {
       issueType: "chore",
-      state: "blocked",
       blockedReason: "The certificate arrives on Monday",
       branches: ["feature/issue-115-certificate"],
       author: AGENT,
     }),
     proposal(116, "Session storage: which store to use", {
-      state: "draft",
+      isDraft: true,
       mergeability: "unknown",
       comments: comments(116, [{ body: "Cookies?" }, { body: "A table?" }, { body: "Redis?" }]),
       events: [

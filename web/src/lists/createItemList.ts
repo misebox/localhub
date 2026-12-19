@@ -10,7 +10,13 @@ export function createItemList<T extends IssueSummary | ProposalSummary>(
   query: Accessor<Partial<ListQuery>>,
 ) {
   const revision = useContext(RevisionContext);
-  const empty: ItemList<T> = { items: [], page: 1, perPage: 1, total: 0, counts: {} };
+  const empty: ItemList<T> = {
+    items: [],
+    page: 1,
+    perPage: 1,
+    total: 0,
+    counts: { open: 0, closed: 0, all: 0 },
+  };
   return createProjection<ItemList<T>>(
     () => {
       revision();

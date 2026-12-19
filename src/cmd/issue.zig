@@ -53,17 +53,18 @@ pub const usage =
     \\                       worktree under .localhub/worktrees/ and print its path
     \\  link <id> <branch> [--base <branch>]
     \\                       Make an existing branch a branch of the issue
-    \\  block <id> <reason>  Set an issue aside
-    \\  unblock <id>         Make a blocked issue open again
+    \\  block <id> <reason>  Mark an open issue as blocked: it cannot go on
+    \\  unblock <id>         Take the blocked mark off
     \\
     \\Look:
-    \\  list [--all|--blocked] [--type <type>] [--label <name>]...
-    \\                           Open issues ("waits for #N" while a dependency
-    \\                           is open); --all adds blocked and closed ones.
-    \\                           --type: only that type, or `none` for issues
-    \\                           without one. --label: only issues with all the
-    \\                           labels given. --json: as JSON. --web: in the
-    \\                           browser, while `lh serve` runs
+    \\  list [--state open|closed|all] [--type <type>] [--label <name>]...
+    \\                           Open issues, blocked ones included ("waits for
+    \\                           #N" while a dependency is open). --state: those
+    \\                           in that state. --type: only that type, or
+    \\                           `none` for issues without one. --label: only
+    \\                           issues with all the labels given. --json: as
+    \\                           JSON. --web: in the browser, while `lh serve`
+    \\                           runs
     \\
     \\show, edit, comment, close and delete work on issues and proposals alike:
     \\lh show 3, lh close 3, ... (`lh help` lists them). `lh edit 3 --type bug`
@@ -108,7 +109,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .block => "lh issue block <id> <reason>",
         .unblock => "lh issue unblock <id>",
-        .list => "lh issue list [--all | --blocked] [--type <type>] [--label <name>]... [--json | --web]",
+        .list => "lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json | --web]",
     } };
     switch (sub) {
         .create => try create(app, &args),
@@ -367,9 +368,7 @@ fn unblock(app: *App, args: *Args) !void {
     const id = nextId(args);
     if (args.next()) |extra| args.unexpected(extra);
     try app.begin();
-    const item = try items.get(&app.db, app.arena, id);
-    if (item.state != .blocked) app.fail("#{d} is not blocked", .{id});
-    try issues.open(&app.db, app.arena, id, app.by);
+    try issues.unblock(&app.db, app.arena, id, app.by);
     try app.commit();
     try app.print("Unblocked #{d}\n", .{id});
 }
@@ -481,16 +480,14 @@ fn link(app: *App, args: *Args) !void {
 // ---- List ----
 
 fn list(app: *App, args: *Args) !void {
-    var shown: enum { open, blocked, all } = .open;
+    var shown: items.StateFilter = .open;
     var is_json = false;
     var issue_type: ?[]const u8 = null;
     var label_names: std.ArrayList([]const u8) = .empty;
     var page: web.Options = .{};
     while (args.next()) |arg| {
-        if (args_mod.isFlag(arg, "--all")) {
-            shown = .all;
-        } else if (args_mod.isFlag(arg, "--blocked")) {
-            shown = .blocked;
+        if (args.enumOption(items.StateFilter, arg, "--state")) |value| {
+            shown = value;
         } else if (args_mod.isFlag(arg, "--json")) {
             is_json = true;
         } else if (args.option(arg, "--type")) |value| {
@@ -516,18 +513,13 @@ fn list(app: *App, args: *Args) !void {
         return web.open(app, path.written(), page);
     }
     if (is_json) return print_json.all(app, lists.listIssues, .{
-        .state = @tagName(shown),
+        .state = shown,
         .issue_type = type_filter orelse "",
         .labels = label_names.items,
     });
-    const states: []const items.State = switch (shown) {
-        .open => &.{.open},
-        .blocked => &.{.blocked},
-        .all => &.{ .open, .blocked, .closed },
-    };
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
-    try writeList(app, &stdout.interface, states, .{ .issue_type = type_filter, .labels = label_names.items });
+    try writeList(app, &stdout.interface, shown, .{ .issue_type = type_filter, .labels = label_names.items });
     try stdout.interface.flush();
 }
 
@@ -538,20 +530,24 @@ pub const Filter = struct {
     labels: []const []const u8 = &.{},
 };
 
-/// One "#1  open     Title  [bug]  {ui, 設計}  (waits for #3)" line per issue in
-/// these states that `filter` lets through.
-pub fn writeList(app: *App, w: *Writer, states: []const items.State, filter: Filter) !void {
+/// One "#1    open     Title  [bug]  {ui, 設計}  (waits for #3)" line per
+/// issue in `shown` that `filter` lets through.
+pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter, filter: Filter) !void {
     const all = try issues.list(&app.db, app.arena);
     std.mem.reverse(issues.Summary, all);
     const all_labels = try labels.ofIssues(&app.db, app.arena);
     for (all) |issue| {
-        if (std.mem.findScalar(items.State, states, issue.state) == null) continue;
+        if (!shown.matches(issue.state)) continue;
         const type_name = if (issue.issue_type) |kind| @tagName(kind) else "none";
         if (filter.issue_type) |wanted| if (!std.mem.eql(u8, wanted, type_name)) continue;
         var names: std.ArrayList([]const u8) = .empty;
         for (all_labels) |label| if (label.issue_id == issue.id) try names.append(app.arena, label.name);
         if (!hasAll(names.items, filter.labels)) continue;
-        try w.print("#{d: <4} {t: <8} {s}", .{ issue.id, issue.state, issue.title });
+        const state = if (issue.blocked_reason) |reason|
+            try std.fmt.allocPrint(app.arena, "open (blocked: {s})", .{reason})
+        else
+            @tagName(issue.state);
+        try w.print("#{d: <4} {s: <8} {s}", .{ issue.id, state, issue.title });
         if (issue.issue_type) |kind| try w.print("  [{t}]", .{kind});
         if (names.items.len > 0) try w.print("  {{{s}}}", .{try std.mem.join(app.arena, ", ", names.items)});
         if (issue.state != .closed) try writeWaiting(app, w, issue.id);

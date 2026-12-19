@@ -22,6 +22,19 @@ pub const Args = struct {
         return args.next() orelse cli.fail(args.io, "{s} needs a value (usage: {s})", .{ name, args.usage });
     }
 
+    /// The value after `arg`, one of the names of `T`, if `arg` is the option `name`.
+    pub fn enumOption(args: *Args, comptime T: type, arg: []const u8, name: []const u8) ?T {
+        const value = args.option(arg, name) orelse return null;
+        return std.meta.stringToEnum(T, value) orelse {
+            const names = comptime names: {
+                var text: []const u8 = "";
+                for (std.meta.fieldNames(T), 0..) |field, i| text = text ++ (if (i > 0) ", " else "") ++ field;
+                break :names text;
+            };
+            cli.fail(args.io, "{s} must be one of {s}: {s}", .{ name, names, value });
+        };
+    }
+
     pub fn fail(args: *const Args) noreturn {
         cli.fail(args.io, "usage: {s}", .{args.usage});
     }

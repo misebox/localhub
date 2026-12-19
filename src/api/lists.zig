@@ -10,12 +10,12 @@ const query_mod = @import("query.zig");
 
 const Allocator = std.mem.Allocator;
 const State = db_mod.items.State;
+const StateFilter = db_mod.items.StateFilter;
 const issues = db_mod.issues;
 const proposals = db_mod.proposals;
 
 pub const Options = struct {
-    /// The name of a state, "active" (not finished) or "all".
-    state: []const u8 = "all",
+    state: StateFilter = .all,
     /// A part of the title.
     title: []const u8 = "",
     /// A verdict or "none"; empty for all.
@@ -38,6 +38,7 @@ const IssueRow = struct {
     kind: db_mod.items.Kind,
     title: []const u8,
     state: State,
+    blocked_reason: ?[]const u8,
     issue_type: ?issues.IssueType,
     labels: []const items_view.LabelView,
     branches: []const []const u8,
@@ -55,6 +56,8 @@ const ProposalRow = struct {
     kind: db_mod.items.Kind,
     title: []const u8,
     state: State,
+    is_draft: bool,
+    is_merged: bool,
     branch: ?[]const u8,
     issues: []const u32,
     verdict: ?proposals.Verdict,
@@ -68,8 +71,10 @@ const ProposalRow = struct {
 pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
     const db = &context.app.db;
     const arena = context.app.arena;
+    const state = try query.get(db, arena, "state") orelse "all";
     const options: Options = .{
-        .state = try query.get(db, arena, "state") orelse "all",
+        .state = std.meta.stringToEnum(StateFilter, state) orelse
+            return db.refuse(error.InvalidRequest, "state must be open, closed or all", .{}),
         .title = try query.get(db, arena, "q") orelse "",
         .verdict = try query.get(db, arena, "verdict") orelse "",
         .issue = try query.getNumber(db, arena, "issue"),
@@ -109,6 +114,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .kind = .issue,
             .title = summary.title,
             .state = summary.state,
+            .blocked_reason = summary.blocked_reason,
             .issue_type = summary.issue_type,
             .labels = labels.items,
             .branches = branches.items,
@@ -138,10 +144,12 @@ pub fn listProposals(context: Context, options: Options) anyerror![]const u8 {
             .kind = .proposal,
             .title = summary.title,
             .state = summary.state,
+            .is_draft = summary.mark == .draft,
+            .is_merged = summary.mark == .merged,
             .branch = summary.branch,
             .issues = issue_ids.items,
             .verdict = if (head) |commit| try proposals.verdictAt(db, arena, summary.id, commit) else null,
-            .mergeability = if (summary.state.isFinished())
+            .mergeability = if (summary.state == .closed)
                 .unknown
             else
                 (try items_view.checkMerge(context, tips.get(summary.base_branch), head)).status,
@@ -171,14 +179,16 @@ fn readTips(context: Context) !std.StringHashMapUnmanaged([]const u8) {
 
 /// `rows` are newest first.
 fn select(arena: Allocator, comptime Row: type, rows: []const Row, options: Options) ![]const u8 {
-    var counts: std.enums.EnumArray(State, usize) = .initFill(0);
-    var match_count: usize = 0;
+    var counts: struct { open: usize = 0, closed: usize = 0, all: usize = 0 } = .{};
     var selected: std.ArrayList(Sortable(Row)) = .empty;
     for (rows) |row| {
         if (!matches(row, options)) continue;
-        match_count += 1;
-        counts.getPtr(row.state).* += 1;
-        if (isInState(row.state, options.state)) try selected.append(arena, .{ .row = row, .key = keyOf(row, options.sort) });
+        counts.all += 1;
+        switch (row.state) {
+            .open => counts.open += 1,
+            .closed => counts.closed += 1,
+        }
+        if (options.state.matches(row.state)) try selected.append(arena, .{ .row = row, .key = keyOf(row, options.sort) });
     }
     // Stable: equal rows stay newest first.
     std.mem.sort(Sortable(Row), selected.items, options.is_ascending, Sortable(Row).isBefore);
@@ -193,7 +203,7 @@ fn select(arena: Allocator, comptime Row: type, rows: []const Row, options: Opti
         .page = page.number,
         .per_page = page.size,
         .total = total,
-        .counts = try writeCounts(arena, counts, match_count),
+        .counts = counts,
     });
 }
 
@@ -219,23 +229,6 @@ fn hasAll(labels: []const items_view.LabelView, wanted: []const []const u8) bool
         } else return false;
     }
     return true;
-}
-
-fn isInState(state: State, wanted: []const u8) bool {
-    if (std.mem.eql(u8, wanted, "all")) return true;
-    if (std.mem.eql(u8, wanted, "active")) return !state.isFinished();
-    return std.mem.eql(u8, wanted, @tagName(state));
-}
-
-/// States without items are left out.
-fn writeCounts(arena: Allocator, counts: std.enums.EnumArray(State, usize), all: usize) !json.Raw {
-    var text: std.ArrayList(u8) = .empty;
-    try text.print(arena, "{{\"all\":{d}", .{all});
-    for (std.enums.values(State)) |state| {
-        if (counts.get(state) > 0) try text.print(arena, ",\"{t}\":{d}", .{ state, counts.get(state) });
-    }
-    try text.append(arena, '}');
-    return .{ .json = text.items };
 }
 
 const Key = union(enum) { number: u64, text: []const u8 };
@@ -269,6 +262,7 @@ fn toKey(value: anytype) ?Key {
     return switch (@typeInfo(@TypeOf(value))) {
         .optional => if (value) |some| toKey(some) else null,
         .int => .{ .number = value },
+        .bool => .{ .number = @intFromBool(value) },
         .@"enum" => .{ .text = @tagName(value) },
         // A label sorts by its name.
         .@"struct" => .{ .text = value.name },
@@ -290,6 +284,8 @@ test select {
         .kind = .proposal,
         .title = "",
         .state = .open,
+        .is_draft = false,
+        .is_merged = false,
         .branch = null,
         .issues = &.{},
         .verdict = null,
@@ -302,12 +298,14 @@ test select {
     const Source = struct { u32, []const u8, State, ?proposals.Verdict, []const u32 };
     const sources = [_]Source{
         .{ 5, "beta", .open, .approved, &.{2} },
-        .{ 4, "Alpha", .merged, null, &.{1} },
+        .{ 4, "Alpha", .closed, null, &.{1} },
         .{ 3, "gamma", .open, null, &.{} },
-        .{ 2, "alpha 2", .draft, .changes_requested, &.{ 1, 2 } },
+        .{ 2, "alpha 2", .open, .changes_requested, &.{ 1, 2 } },
     };
     var rows: [sources.len]ProposalRow = @splat(blank);
     for (sources, &rows) |source, *row| row.id, row.title, row.state, row.verdict, row.issues = source;
+    rows[1].is_merged = true;
+    rows[3].is_draft = true;
 
     const cases = [_]struct { Options, []const u8 }{
         .{ .{}, "5 4 3 2" },
@@ -316,8 +314,8 @@ test select {
         .{ .{ .sort = "verdict", .is_ascending = true }, "5 2 4 3" },
         .{ .{ .sort = "verdict" }, "2 5 4 3" },
         .{ .{ .sort = "unknown" }, "5 4 3 2" },
-        .{ .{ .state = "active" }, "5 3 2" },
-        .{ .{ .state = "merged" }, "4" },
+        .{ .{ .state = .open }, "5 3 2" },
+        .{ .{ .state = .closed }, "4" },
         .{ .{ .title = "ALPHA" }, "4 2" },
         .{ .{ .verdict = "none" }, "4 3" },
         .{ .{ .issue = 1 }, "4 2" },
@@ -331,8 +329,11 @@ test select {
         for (list.items, 0..) |item, i| try ids.print(arena.allocator(), "{s}{d}", .{ if (i > 0) " " else "", item.id });
         try testing.expectEqualStrings(case[1], ids.items);
     }
-    const open = try select(arena.allocator(), ProposalRow, &rows, .{ .state = "open", .title = "a", .page = .{ .number = 1, .size = 1 } });
-    try testing.expect(std.mem.endsWith(u8, open, "\"page\":1,\"perPage\":1,\"total\":2,\"counts\":{\"all\":4,\"draft\":1,\"open\":2,\"merged\":1}}"));
+    const open = try select(arena.allocator(), ProposalRow, &rows, .{ .state = .open, .title = "beta", .page = .{ .number = 1, .size = 1 } });
+    try testing.expect(std.mem.endsWith(u8, open, "\"page\":1,\"perPage\":1,\"total\":1,\"counts\":{\"open\":1,\"closed\":0,\"all\":1}}"));
+    const drafts = try select(arena.allocator(), ProposalRow, &rows, .{ .state = .open, .title = "alpha" });
+    try testing.expect(std.mem.find(u8, drafts, "\"isDraft\":true") != null);
+    try testing.expect(std.mem.endsWith(u8, drafts, "\"counts\":{\"open\":1,\"closed\":1,\"all\":2}}"));
 }
 
 test "issues by type" {
@@ -343,6 +344,7 @@ test "issues by type" {
         .kind = .issue,
         .title = "",
         .state = .open,
+        .blocked_reason = null,
         .issue_type = null,
         .labels = &.{},
         .branches = &.{},

@@ -142,7 +142,8 @@ fn dropNextIds(arena: Allocator, io: Io) !void {
 
 const OldIssue = struct {
     id: u32,
-    status: items.State,
+    /// The folder it was in.
+    status: enum { open, blocked, closed },
     slug: []const u8,
     title: []const u8,
     body: []const u8,
@@ -162,7 +163,7 @@ const OldIssue = struct {
 /// In the order of their numbers.
 fn readIssues(arena: Allocator, io: Io) ![]OldIssue {
     var list: std.ArrayList(OldIssue) = .empty;
-    const places = [_]struct { []const u8, items.State }{
+    const places = [_]struct { []const u8, @FieldType(OldIssue, "status") }{
         .{ issues_dir ++ "/open", .open }, .{ issues_dir ++ "/blocked", .blocked }, .{ issues_dir ++ "/closed", .closed },
     };
     for (places) |place| {
@@ -300,7 +301,7 @@ const Migration = struct {
         try import.addIssue(m.db, issue.id, .{
             .title = issue.title,
             .body = issue.body,
-            .status = issue.status,
+            .state = if (is_closed) .closed else .open,
             .blocked_reason = if (is_blocked) reason orelse "No reason recorded" else null,
             .slug = issue.slug,
             .closed_at = if (is_closed) closed_at orelse issue.updated else null,
@@ -371,9 +372,8 @@ const Migration = struct {
     fn addProposal(m: *Migration, id: u32, group: Group) !void {
         const last = group.last();
         const base_branch = last.base orelse m.base_branch;
-        const state: items.State = if (last.merged != null)
-            .merged
-        else if (isCancelled(last) or !try m.hasOwnCommits(group.branch, base_branch)) .closed else .open;
+        const is_merged = last.merged != null;
+        const state: items.State = if (is_merged or isCancelled(last) or !try m.hasOwnCommits(group.branch, base_branch)) .closed else .open;
 
         var linked: std.ArrayList(u32) = .empty;
         var review_ids: std.ArrayList(u32) = .empty;
@@ -388,18 +388,19 @@ const Migration = struct {
             if (review.head == null) if (review.verdict) |verdict| try body.print(m.arena, "Verdict: {s}", .{verdict});
         }
         const updated = date.utc(last.updated);
-        const finished_at: ?[]const u8 = switch (state) {
-            .merged => try m.loggedAt(last.id, .merged, null) orelse &updated,
-            .closed => try m.loggedAt(last.id, .review_verdict, "cancelled") orelse &updated,
-            else => null,
-        };
+        const finished_at: ?[]const u8 = if (is_merged)
+            try m.loggedAt(last.id, .merged, null) orelse &updated
+        else if (state == .closed)
+            try m.loggedAt(last.id, .review_verdict, "cancelled") orelse &updated
+        else
+            null;
         try import.addProposal(m.db, id, .{
             .title = try m.titleOf(group, linked.items),
             .body = body.items,
             .state = state,
             .branch = group.branch,
             .base_branch = base_branch,
-            .commits = if (state.isFinished()) try m.commitsOf(last, base_branch) else null,
+            .commits = if (state == .closed) try m.commitsOf(last, base_branch) else null,
             .merge_commit = last.merged,
             .finished_at = finished_at,
             .issues = linked.items,
@@ -408,7 +409,7 @@ const Migration = struct {
 
         for (group.reviews.items) |review| try m.addReview(id, review);
         if (finished_at) |at| {
-            const event: items.NewEvent = if (state == .merged)
+            const event: items.NewEvent = if (is_merged)
                 .{ .kind = .merged, .commit = last.head }
             else
                 .{ .kind = .closed, .detail = "open" };

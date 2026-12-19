@@ -148,10 +148,13 @@ To change or remove one:
 
 To see what is there:
 
-    lh issue list               # open issues
-    lh issue list --all         # open, blocked and closed
-    lh issue list --blocked
+    lh issue list                  # open issues, blocked ones too
+    lh issue list --state closed
+    lh issue list --state all
     lh show 1
+
+An issue is open or closed. An open issue can be marked as blocked, which
+the list shows as `open (blocked: <reason>)`.
 
 To attach files:
 
@@ -202,10 +205,10 @@ instead of making a new one:
 While working:
 
     lh comment 1 "Form done, validation next"
-    lh issue block 1 "Waiting for the API spec"     # set aside
-    lh issue unblock 1                              # back to open
+    lh issue block 1 "Waiting for the API spec"     # mark as blocked
+    lh issue unblock 1                              # take the mark off
 
-- Blocked issues are not shown by `lh issue list`; use `--blocked`.
+- A blocked issue stays open. Closing it takes the mark off.
 - `lh show 1` lists the comments and what happened to the issue.
 - When Claude Code finishes a reply on an issue branch, lh records the files
   it changed with its Edit and Write tools; `lh show 1` counts them.
@@ -227,9 +230,11 @@ On the issue branch, with the work committed:
   1,4` names other issues, `--no-issue` none, `--title` another title.
 - New commits on the branch are part of the proposal at once. Uncommitted
   changes are not.
-- `--draft` makes a draft, also before there is a branch. `lh pr ready 2`
-  opens it.
-- A branch has one draft or open proposal at a time.
+- A proposal is open or closed. `--draft` marks an open proposal as a draft,
+  also before there is a branch. A draft cannot be approved or merged.
+  `lh pr ready 2` takes the mark off, and `lh pr draft 2` puts it back.
+- A merged proposal is closed and shown as `closed (merged)`.
+- A branch has one open proposal at a time.
 
 Read the changes and comment on them:
 
@@ -282,11 +287,13 @@ conflicts. Edit them, `git add` them and run `git commit`.
 
 To look at proposals:
 
-    lh pr list          # drafts and open ones
-    lh pr list --all    # also merged and closed ones
+    lh pr list                  # open ones, drafts too
+    lh pr list --state all      # also the closed ones, merged or not
     lh show 2
 
-`lh close 2` closes a proposal without merging it. `lh pr link 2 4` connects
+`lh close 2` closes a proposal without merging it, and `lh reopen 2` opens
+it again, as a draft if it was one. A merged proposal cannot be reopened.
+`lh pr link 2 4` connects
 it to another issue, and `lh pr unlink 2 4` takes that back.
 
 `/lh-review` in Claude Code reviews a proposal from several perspectives and

@@ -28,19 +28,25 @@ async function listProposals(query: string): Promise<ItemList<ProposalSummary>> 
 }
 
 test("counts follow the search but not the state", async () => {
-  const { total, counts } = await listProposals("state=draft&q=LOGIN");
+  const { total, counts } = await listProposals("state=closed&q=LOGIN");
   expect(total).toBe(0);
-  expect(counts).toEqual({ all: 2, open: 2 });
+  expect(counts).toEqual({ open: 2, closed: 0, all: 2 });
 });
 
-test("the active state leaves out merged and closed proposals", async () => {
-  const { items } = await listProposals("state=active");
-  expect(items.map((item) => item.id)).toEqual([118, 116, 114, 113]);
+test("open proposals include drafts, and closed ones the merged", async () => {
+  const open = await listProposals("state=open");
+  expect(open.items.map((item) => item.id)).toEqual([118, 116, 114, 113]);
+  expect(open.items.filter((item) => item.isDraft).map((item) => item.id)).toEqual([116]);
+  const closed = await listProposals("state=closed&perPage=all");
+  expect(closed.items.every((item) => item.state === "closed")).toBe(true);
+  expect(closed.items.some((item) => item.isMerged)).toBe(true);
+  const { status } = await send(createMockApi(), "GET", "items?kind=proposal&state=draft");
+  expect(status).toBe(400);
 });
 
 test("proposals without a verdict go last in both directions", async () => {
   for (const dir of ["asc", "desc"]) {
-    const { items } = await listProposals(`state=active&sort=verdict&dir=${dir}`);
+    const { items } = await listProposals(`state=open&sort=verdict&dir=${dir}`);
     expect(items.slice(1).map((item) => item.id)).toEqual([118, 116, 113]);
   }
 });
@@ -175,7 +181,7 @@ test("a merge needs an approval of the newest commit, then closes the issue", as
   expect(stale.body.error.code).toBe("stale_commit");
   await send(handle, "POST", "proposals/118/verdicts", { verdict: "approved", commit });
   const { body } = await send(handle, "POST", "proposals/118/merge", { commit });
-  expect(body.state).toBe("merged");
+  expect(body).toMatchObject({ state: "closed", isMerged: true });
   const states = (body as Proposal).issues.map(({ id, state }) => [id, state]);
   expect(states).toEqual([
     [111, "open"],
@@ -192,9 +198,27 @@ test("unresolved comments stop an approval only if the project asks for it", asy
   expect(body.error.code).toBe("unresolved_comments");
 });
 
-test("a draft without a branch cannot be opened", async () => {
-  const { body } = await send(createMockApi(), "PUT", "items/116/state", { state: "open" });
-  expect(body.error.code).toBe("invalid_state");
+test("a draft without a branch cannot be ready, and is reopened as a draft", async () => {
+  const handle = createMockApi();
+  const ready = await send(handle, "PUT", "items/116/draft", { isDraft: false });
+  expect(ready.body.error.code).toBe("invalid_state");
+  const closed = await send(handle, "PUT", "items/116/state", { state: "closed" });
+  expect(closed.body).toMatchObject({ state: "closed", isDraft: false });
+  const reopened = await send(handle, "PUT", "items/116/state", { state: "open" });
+  expect(reopened.body).toMatchObject({ state: "open", isDraft: true });
+});
+
+test("a blocked issue stays open, and closing takes the mark off", async () => {
+  const handle = createMockApi();
+  const blocked = await send(handle, "PUT", "items/111/blocked", { blockedReason: "A key" });
+  expect(blocked.body).toMatchObject({ state: "open", blockedReason: "A key" });
+  const list = (await send(handle, "GET", "items?kind=issue&state=open&perPage=all"))
+    .body as ItemList<IssueSummary>;
+  expect(list.items.find((item) => item.id === 111)?.blockedReason).toBe("A key");
+  const closed = await send(handle, "PUT", "items/111/state", { state: "closed" });
+  expect(closed.body).toMatchObject({ state: "closed", blockedReason: null });
+  const late = await send(handle, "PUT", "items/111/blocked", { blockedReason: "Late" });
+  expect(late.body.error.code).toBe("invalid_state");
 });
 
 test("a person has one reaction, which a new one replaces, and the last update stays", async () => {

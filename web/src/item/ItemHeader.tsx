@@ -4,7 +4,8 @@ import { createSignal, Show } from "solid-js";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
-import { StateLabel } from "../components/StateLabel.tsx";
+import { ItemStateLabel } from "../components/StateLabel.tsx";
+import { markOf } from "../marks.ts";
 import { Time } from "../components/Time.tsx";
 import { itemHref } from "../paths.ts";
 import { Button, TextField } from "../ui";
@@ -63,7 +64,7 @@ export function ItemHeader(props: { actions?: JSX.Element }) {
         </PageTitle>
         <div class="item-meta">
           <span class="item-kind">{kindName()}</span>
-          <StateLabel state={item.state} />
+          <ItemStateLabel state={item.state} mark={markOf(item)} />
           <span>
             <AuthorName author={item.author} /> <Time at={item.createdAt} />
           </span>

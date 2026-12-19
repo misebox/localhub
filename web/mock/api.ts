@@ -8,10 +8,8 @@ import type {
   ConflictResolution,
   EnvVar,
   FileContent,
-  IssueState,
   IssueType,
   ItemEvent,
-  ItemRef,
   Policy,
   ProposalDiff,
   Repository as RepositoryView,
@@ -42,7 +40,15 @@ import { Memory } from "./memory.ts";
 import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
 import { splitLines } from "./textDiff.ts";
 import { highlight } from "./highlight.ts";
-import { headCommit, isUnresolved, viewItem, viewSummary } from "./views.ts";
+import {
+  headCommit,
+  isMerged,
+  isUnresolved,
+  markOf,
+  viewItem,
+  viewRef,
+  viewSummary,
+} from "./views.ts";
 
 const COMMITS_PER_PAGE = 50;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -118,7 +124,7 @@ export function createMockApi(
 
   function startCheck(item: ItemRecord): Response {
     checkNotDeleted(item);
-    if (!isActive(item)) throw invalidState(item, "checked");
+    if (!isOpen(item)) throw invalidState(item, "it is closed");
     const occasion = occasionOf(item, "proposal");
     if (occasion === null || item.branch === null) {
       throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
@@ -162,7 +168,7 @@ export function createMockApi(
       commands: ["build"],
     });
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
-    for (const item of items.filter(isActive)) {
+    for (const item of items.filter(isOpen)) {
       const occasion = item.branch === null ? null : occasionOf(item, "proposal");
       if (occasion) commands.startTriggers(occasion, false, hourAgo);
     }
@@ -218,7 +224,7 @@ export function createMockApi(
       const message = "a proposal without a branch must be a draft";
       throw new RequestError(400, "invalid_request", message);
     }
-    const other = items.find((i) => branch !== null && i.branch === branch && isActive(i));
+    const other = items.find((i) => branch !== null && i.branch === branch && isOpen(i));
     if (other) {
       throw new RequestError(409, "branch_has_proposal", `${branch} already has #${other.id}`);
     }
@@ -232,7 +238,7 @@ export function createMockApi(
       requireText({ title: title ?? commits[0]?.subject }, "title"),
       {
         ...readNew(body),
-        state: body.isDraft === true ? "draft" : "open",
+        isDraft: body.isDraft === true,
         branch,
         issues,
         commits,
@@ -301,13 +307,11 @@ export function createMockApi(
       return {
         name,
         baseBranch: BASE_BRANCH,
-        issue: issue
-          ? { id: issue.id, title: issue.title, state: issue.state as IssueState }
-          : null,
-        proposal: proposals.find(isActive)?.id ?? null,
+        issue: issue ? viewRef(issue) : null,
+        proposal: proposals.find(isOpen)?.id ?? null,
         lastCommit: toCommit(repository.head(name)),
-        proposals: proposals.map(refOf),
-        issues: issues.map(refOf),
+        proposals: proposals.map(viewRef),
+        issues: issues.map(viewRef),
         isBase: name === BASE_BRANCH,
         deleteBlocker: deleteBlocker(name),
       };
@@ -318,10 +322,10 @@ export function createMockApi(
   function deleteBlocker(name: string): string | null {
     if (name === BASE_BRANCH) return "it is the base branch";
     const proposals = items.filter((i) => i.kind === "proposal" && i.branch === name);
-    const active = proposals.find(isActive);
+    const active = proposals.find(isOpen);
     if (active) return `#${active.id} is open on it`;
     const head = repository.head(name);
-    if (proposals.some((p) => p.state === "merged" && headCommit(p) === head.hash)) return null;
+    if (proposals.some((p) => isMerged(p) && headCommit(p) === head.hash)) return null;
     if (!repository.log(repository.head(BASE_BRANCH)).includes(head)) {
       return "it has commits that are not merged";
     }
@@ -459,7 +463,7 @@ export function createMockApi(
       throw new RequestError(409, "has_dependents", `${ids} depends on #${item.id}`);
     }
     item.revisions.push(snapshot(item, null));
-    if (item.state !== "merged" && item.state !== "closed") close(item);
+    if (isOpen(item)) close(item);
     item.isDeleted = true;
     item.events.push(newEvent("deleted", now()));
     return saved(item);
@@ -467,23 +471,64 @@ export function createMockApi(
 
   function changeState(item: ItemRecord, body: Body): Response {
     checkNotDeleted(item);
-    if (body.state === item.state || item.state === "merged") throw invalidState(item, body.state);
-    if (item.kind === "proposal") return changeProposalState(item, body.state);
     if (body.state === "closed") {
+      if (!isOpen(item)) throw invalidState(item, "it is closed already");
       close(item);
-    } else if (body.state === "blocked" && item.state === "open") {
-      const reason = requireText(body, "reason");
-      item.state = "blocked";
-      item.blockedReason = reason;
-      item.events.push(newEvent("blocked", now(), { detail: reason }));
-    } else if (body.state === "open") {
-      item.events.push(newEvent(item.state === "closed" ? "reopened" : "unblocked", now()));
-      item.state = "open";
-      item.blockedReason = null;
-    } else {
-      throw invalidState(item, body.state);
+      if (item.kind === "proposal") startTriggers(item, "closed");
+      return saved(item);
     }
+    if (body.state !== "open") {
+      throw new RequestError(400, "invalid_request", "state must be open or closed");
+    }
+    if (isOpen(item) || isMerged(item)) {
+      throw invalidState(item, "only a closed item that was not merged can be reopened");
+    }
+    if (item.kind === "proposal") {
+      const wasDraft = item.events.findLast((event) => event.kind === "closed")?.detail === "draft";
+      if (!wasDraft) checkHasBranch(item);
+      checkBranchIsFree(item);
+      item.isDraft = wasDraft;
+    }
+    item.state = "open";
+    item.events.push(newEvent("reopened", now()));
     return saved(item);
+  }
+
+  function setBlocked(item: ItemRecord, body: Body): Response {
+    checkKind(item, "issue");
+    if (!isOpen(item)) throw invalidState(item, "only an open issue can be blocked");
+    if (body.blockedReason === null) {
+      if (item.blockedReason === null) throw invalidState(item, "it is not blocked");
+      item.blockedReason = null;
+      item.events.push(newEvent("unblocked", now()));
+      return saved(item);
+    }
+    const reason = requireText(body, "blockedReason").trim();
+    item.blockedReason = reason;
+    item.events.push(newEvent("blocked", now(), { detail: reason }));
+    return saved(item);
+  }
+
+  function setDraft(item: ItemRecord, body: Body): Response {
+    checkKind(item, "proposal");
+    if (typeof body.isDraft !== "boolean") {
+      throw new RequestError(400, "invalid_request", "isDraft must be true or false");
+    }
+    if (!isOpen(item)) throw invalidState(item, "only an open proposal can be a draft or ready");
+    if (item.isDraft === body.isDraft) throw invalidState(item, "nothing to change");
+    if (!body.isDraft) checkHasBranch(item);
+    item.isDraft = body.isDraft;
+    item.events.push(newEvent(body.isDraft ? "drafted" : "readied", now()));
+    return saved(item);
+  }
+
+  function checkBranchIsFree(item: ItemRecord): void {
+    const other = items.find(
+      (i) => i !== item && i.branch !== null && i.branch === item.branch && isOpen(i),
+    );
+    if (other) {
+      throw new RequestError(409, "branch_has_proposal", `${item.branch} already has #${other.id}`);
+    }
   }
 
   function setType(item: ItemRecord, body: Body): Response {
@@ -498,33 +543,12 @@ export function createMockApi(
     return saved(item);
   }
 
-  function changeProposalState(item: ItemRecord, state: unknown): Response {
-    if (state === "closed") {
-      close(item);
-      startTriggers(item, "closed");
-      return saved(item);
-    }
-    if (state !== "draft" && state !== "open") throw invalidState(item, state);
-    if (state === "open" && item.branch === null) {
-      throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
-    }
-    const other = items.find(
-      (i) => i !== item && i.branch !== null && i.branch === item.branch && isActive(i),
-    );
-    if (other) {
-      const message = `${item.branch} already has #${other.id}`;
-      throw new RequestError(409, "branch_has_proposal", message);
-    }
-    const kind = state === "open" ? "readied" : "drafted";
-    item.events.push(newEvent(item.state === "closed" ? "reopened" : kind, now()));
-    item.state = state;
-    return saved(item);
-  }
-
   function judge(item: ItemRecord, body: Body): Response {
     checkCommit(item, body);
     const { verdict } = body;
-    if (item.state !== "open") throw invalidState(item, verdict);
+    if (!isReady(item)) {
+      throw invalidState(item, "only an open proposal that is not a draft gets a verdict");
+    }
     if (verdict !== "approved" && verdict !== "changes_requested") {
       throw new RequestError(400, "invalid_request", "The verdict is unknown");
     }
@@ -537,7 +561,9 @@ export function createMockApi(
 
   function merge(item: ItemRecord, body: Body): Response {
     checkCommit(item, body);
-    if (item.state !== "open") throw invalidState(item, "merged");
+    if (!isReady(item)) {
+      throw invalidState(item, "only an open proposal that is not a draft can be merged");
+    }
     if (item.verdict !== "approved") {
       throw new RequestError(409, "not_approved", `#${item.id} is not approved`);
     }
@@ -550,7 +576,7 @@ export function createMockApi(
     if (check) commands.checkRequired(check);
     const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
     const { files } = repository.merge(head, base);
-    item.state = "merged";
+    item.state = "closed";
     item.mergeability = "unknown";
     item.mergeCommit = fakeHash(`merge ${item.id}`);
     const commit = describeCommit(item.mergeCommit, `Merge ${item.branch}`);
@@ -572,7 +598,7 @@ export function createMockApi(
 
   function closeFinishedIssues(merged: ItemRecord): void {
     for (const issue of items) {
-      const isNeeded = items.some((i) => i.state === "open" && i.issues.includes(issue.id));
+      const isNeeded = items.some((i) => isReady(i) && i.issues.includes(issue.id));
       if (!merged.issues.includes(issue.id) || isNeeded || issue.state === "closed") continue;
       close(issue);
     }
@@ -620,7 +646,7 @@ export function createMockApi(
   }
 
   function checkConflicts(): void {
-    for (const item of items.filter((i) => i.kind === "proposal" && isActive(i))) {
+    for (const item of items.filter((i) => i.kind === "proposal" && isOpen(i))) {
       if (item.branch === null) continue;
       const head = repository.head(item.branch);
       const { conflicts } = repository.merge(head, repository.head(BASE_BRANCH));
@@ -710,7 +736,7 @@ export function createMockApi(
   }
 
   function viewConflicts(item: ItemRecord) {
-    if (!isActive(item)) throw invalidState(item, "resolved");
+    if (!isOpen(item)) throw invalidState(item, "it is closed");
     const [head, base] = [findCommit(item.branch), repository.head(BASE_BRANCH)];
     const { conflicts } = repository.merge(head, base);
     return { headCommit: head.hash, baseCommit: base.hash, files: conflicts };
@@ -952,6 +978,10 @@ export function createMockApi(
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
+      case "PUT blocked":
+        return setBlocked(item, await readBody());
+      case "PUT draft":
+        return setDraft(item, await readBody());
       case "PUT type":
         return setType(item, await readBody());
       case "PUT labels":
@@ -1011,10 +1041,6 @@ function readTriggerFields(body: Body): TriggerFields {
   return fields;
 }
 
-function refOf(item: ItemRecord): ItemRef {
-  return { id: item.id, title: item.title, state: item.state as ItemRef["state"] };
-}
-
 /** The fields of a command that a body sets. */
 function readFields(body: Body): CommandFields {
   const fields: CommandFields = {};
@@ -1054,17 +1080,37 @@ function readNew(body: Body) {
 }
 
 function close(item: ItemRecord): void {
-  item.events.push(newEvent("closed", now(), { detail: item.state }));
+  item.events.push(newEvent("closed", now(), { detail: markOf(item) ?? "open" }));
   item.state = "closed";
   item.blockedReason = null;
+  item.isDraft = false;
 }
 
 function describeCommit(hash: string, subject: string): Commit {
   return { hash, subject, committedAt: now(), isReplaced: false };
 }
 
-function isActive(item: ItemRecord): boolean {
-  return item.state === "draft" || item.state === "open";
+function isOpen(item: ItemRecord): boolean {
+  return item.state === "open";
+}
+
+function checkKind(item: ItemRecord, kind: ItemRecord["kind"]): void {
+  checkNotDeleted(item);
+  if (item.kind !== kind) {
+    const name = kind === "issue" ? "an issue" : "a proposal";
+    throw new RequestError(400, "invalid_request", `#${item.id} is not ${name}`);
+  }
+}
+
+function checkHasBranch(item: ItemRecord): void {
+  if (item.branch === null) {
+    throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
+  }
+}
+
+/** Open and not a draft: it can get a verdict and be merged. */
+function isReady(item: ItemRecord): boolean {
+  return isOpen(item) && !item.isDraft;
 }
 
 function checkCommit(item: ItemRecord, body: Body): void {
@@ -1130,12 +1176,11 @@ function requireText(body: Body, key: string): string {
   throw new RequestError(400, "invalid_request", `The ${key} is empty`);
 }
 
-function invalidState(item: ItemRecord, state: unknown): RequestError {
-  return new RequestError(
-    409,
-    "invalid_state",
-    `#${item.id} cannot go from ${item.state} to ${state}`,
-  );
+/** Refuses a change that the state or the mark of the item does not allow. */
+function invalidState(item: ItemRecord, rule: string): RequestError {
+  const mark = markOf(item);
+  const state = mark === null ? item.state : `${item.state} (${mark})`;
+  return new RequestError(409, "invalid_state", `#${item.id} is ${state}; ${rule}`);
 }
 
 function noSuchPage(url: URL): RequestError {

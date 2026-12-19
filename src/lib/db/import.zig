@@ -20,7 +20,7 @@ fn addItem(db: *Db, id: u32, kind: items.Kind, title: []const u8, body: []const 
 pub const Issue = struct {
     title: []const u8,
     body: []const u8,
-    status: items.State,
+    state: items.State,
     blocked_reason: ?[]const u8,
     slug: []const u8,
     closed_at: ?[]const u8,
@@ -29,8 +29,8 @@ pub const Issue = struct {
 pub fn addIssue(db: *Db, id: u32, issue: Issue, by: By) !void {
     try addItem(db, id, .issue, issue.title, issue.body, by);
     try db.run(
-        "INSERT INTO issues (item_id, status, blocked_reason, slug, closed_at) VALUES (?, ?, ?, ?, ?)",
-        .{ id, issue.status, issue.blocked_reason, issue.slug, issue.closed_at },
+        "INSERT INTO issues (item_id, state, blocked_reason, slug, closed_at) VALUES (?, ?, ?, ?, ?)",
+        .{ id, issue.state, issue.blocked_reason, issue.slug, issue.closed_at },
     );
 }
 

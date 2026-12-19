@@ -142,8 +142,12 @@ ok "$lh" show 3
 lacks "Branch:"
 
 ok "$lh" issue block 2 "waiting"
-ok "$lh" issue list --blocked
-has "Second"
+ok "$lh" issue list
+has "open (blocked: waiting) Second"
+ok "$lh" issue list --state closed
+lacks "Second"
+ng "$lh" issue list --state blocked
+has "--state must be one of open, closed, all"
 ng "$lh" reopen 2
 has "lh issue unblock"
 ok "$lh" issue unblock 2
@@ -258,6 +262,7 @@ has "deleted the branch"
 ok "$lh" pr diff 5
 has "+TWO"
 ng "$lh" reopen 5
+has "#5 is closed (merged)"
 
 # A draft needs no branch; it is reopened as a draft.
 ok "$lh" pr create --draft --title "An idea"
@@ -268,12 +273,15 @@ has "has no branch"
 ok "$lh" close 6
 ok "$lh" reopen 6
 ok "$lh" show 6
-has "draft proposal"
+has "open (draft) proposal"
+ok "$lh" pr list
+has "open (draft)    An idea"
 ok "$lh" delete 6
 ng "$lh" comment 6 "late"
 has "is deleted"
-ok "$lh" pr list --all
+ok "$lh" pr list --state all
 lacks "An idea"
+has "closed (merged) Login page"
 
 # Conflicts stop a merge; update leaves them in the files of the branch's worktree.
 ok "$lh" issue start 3 --worktree

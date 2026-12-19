@@ -30,12 +30,12 @@ pub const usage =
     \\                       Propose to merge the current branch. Without --title:
     \\                       the issue's title, or the subject of the first commit.
     \\                       Without --issue: the issue of the branch
-    \\  list [--all] [--json | --web]
-    \\                       Draft and open proposals; --all adds merged and
-    \\                       closed. --json: as JSON. --web: in the browser,
-    \\                       while `lh serve` runs
-    \\  ready <id>           Open a draft
-    \\  draft <id>           Make an open proposal a draft
+    \\  list [--state open|closed|all] [--json | --web]
+    \\                       Open proposals, drafts included. --state: those in
+    \\                       that state; merged ones are closed. --json: as
+    \\                       JSON. --web: in the browser, while `lh serve` runs
+    \\  ready <id>           Take the draft mark off an open proposal
+    \\  draft <id>           Mark an open proposal as a draft
     \\  diff <id> [--from <commit>] [--to <commit>]
     \\                       The changes. --from: only those after a commit
     \\  approve <id>         Say that the newest commit can be merged
@@ -80,7 +80,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         app.fail("unknown proposal subcommand: {s} (run `lh pr --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .create => "lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no-issue] [--branch <name>] [--base <branch>] [--draft]",
-        .list => "lh pr list [--all] [--json | --web]",
+        .list => "lh pr list [--state open|closed|all] [--json | --web]",
         .ready => "lh pr ready <id>",
         .draft => "lh pr draft <id>",
         .diff => "lh pr diff <id> [--from <commit>] [--to <commit>]",
@@ -95,8 +95,8 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     switch (sub) {
         .create => try create(app, &args),
         .list => try list(app, &args),
-        .ready => try setState(app, onlyId(&args), .open),
-        .draft => try setState(app, onlyId(&args), .draft),
+        .ready => try setDraft(app, onlyId(&args), false),
+        .draft => try setDraft(app, onlyId(&args), true),
         .diff => try diff(app, &args),
         .approve => try judge(app, onlyId(&args), .approved),
         .@"request-changes" => try judge(app, onlyId(&args), .changes_requested),
@@ -206,37 +206,35 @@ fn readText(app: *App, path: []const u8) ![]const u8 {
 // ---- List ----
 
 fn list(app: *App, args: *Args) !void {
-    var shows_all = false;
+    var shown: items.StateFilter = .open;
     var is_json = false;
     var page: web.Options = .{};
     while (args.next()) |arg| {
-        if (args_mod.isFlag(arg, "--all")) {
-            shows_all = true;
+        if (args.enumOption(items.StateFilter, arg, "--state")) |value| {
+            shown = value;
         } else if (args_mod.isFlag(arg, "--json")) {
             is_json = true;
         } else if (!page.take(arg)) args.unexpected(arg);
     }
     page.check(app.io);
-    if (page.web) {
-        // The page has no list of drafts and open ones together.
-        return web.open(app, if (shows_all) "/proposals?state=all" else "/proposals?state=open", page);
-    }
-    if (is_json) return print_json.all(app, lists.listProposals, .{ .state = if (shows_all) "all" else "active" });
+    if (page.web) return web.open(app, try std.fmt.allocPrint(app.arena, "/proposals?state={t}", .{shown}), page);
+    if (is_json) return print_json.all(app, lists.listProposals, .{ .state = shown });
     var buffer: [4096]u8 = undefined;
     var stdout = cli.stdoutWriter(app.io, &buffer);
-    try writeList(app, &stdout.interface, shows_all);
+    try writeList(app, &stdout.interface, shown);
     try stdout.interface.flush();
 }
 
-/// One "#13  open    Title  (approved, 2 unresolved, conflicts)" line per proposal.
-pub fn writeList(app: *App, w: *Writer, shows_finished: bool) !void {
+/// One "#13   open (draft)    Title  (approved, 2 unresolved, conflicts)" line per
+/// proposal in `shown`.
+pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter) !void {
     const all = try proposals.list(&app.db, app.arena);
     std.mem.reverse(proposals.Summary, all);
     for (all) |proposal| {
-        if (proposal.state.isFinished() and !shows_finished) continue;
-        try w.print("#{d: <4} {t: <8} {s}", .{ proposal.id, proposal.state, proposal.title });
+        if (!shown.matches(proposal.state)) continue;
+        try w.print("#{d: <4} {s: <15} {s}", .{ proposal.id, items.describe(proposal.state, proposal.mark), proposal.title });
         var notes: std.ArrayList([]const u8) = .empty;
-        if (!proposal.state.isFinished()) if (try app.commitsOf(proposal.id)) |commits| {
+        if (proposal.state == .open) if (try app.commitsOf(proposal.id)) |commits| {
             if (try proposals.verdictAt(&app.db, app.arena, proposal.id, commits.head)) |verdict| {
                 try notes.append(app.arena, show_mod.verdictText(verdict));
             }
@@ -257,13 +255,13 @@ fn hasConflicts(app: *App, base_branch: []const u8, head: []const u8) !bool {
 
 // ---- Review ----
 
-fn setState(app: *App, id: u32, state: proposals.ActiveState) !void {
+fn setDraft(app: *App, id: u32, is_draft: bool) !void {
     try app.begin();
     const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    if (item.state == .closed) app.fail("#{d} is closed: use `lh reopen {d}`", .{ id, id });
-    try proposals.setState(&app.db, app.arena, id, state, app.by);
+    if (item.state == .closed and item.mark != .merged) app.fail("#{d} is closed: use `lh reopen {d}`", .{ id, id });
+    try proposals.setDraft(&app.db, app.arena, id, is_draft, app.by);
     try app.commit();
-    try app.print("#{d} is {s}\n", .{ id, if (state == .draft) "a draft" else "open" });
+    try app.print("#{d} is {s}\n", .{ id, if (is_draft) "a draft" else "ready" });
 }
 
 fn diff(app: *App, args: *Args) !void {

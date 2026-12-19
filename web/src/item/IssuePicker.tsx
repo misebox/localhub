@@ -1,7 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { IssueSummary, ItemList, ItemRef } from "../api/types.ts";
-import { StateLabel } from "../components/StateLabel.tsx";
+import { ItemStateLabel } from "../components/StateLabel.tsx";
+import { markOf } from "../marks.ts";
 import { SearchField } from "../ui";
 import { findIssues } from "./findIssues.ts";
 
@@ -29,9 +30,13 @@ export function IssuePicker(props: IssuePickerProps) {
         <For each={found()} keyed={(issue: IssueSummary) => issue.id}>
           {(issue) => (
             <li>
-              <button type="button" disabled={props.isBusy} onClick={() => props.onPick(issue())}>
+              <button
+                type="button"
+                disabled={props.isBusy}
+                onClick={() => props.onPick({ ...issue(), mark: markOf(issue()) })}
+              >
                 #{issue().id} {issue().title}
-                <StateLabel state={issue().state} />
+                <ItemStateLabel state={issue().state} mark={markOf(issue())} />
               </button>
             </li>
           )}
