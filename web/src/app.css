@@ -1140,10 +1140,17 @@ a.label-chip {
 .prose blockquote > :last-child {
   margin-bottom: 0;
 }
+/* Small until clicked, unless the text gives a size; an image in a link keeps its own size. */
 .prose img {
-  max-width: 100%;
+  max-width: min(100%, 360px);
+  max-height: 240px;
   border: 1px solid var(--rule);
   border-radius: 8px;
+}
+.prose img:is([width], [height]),
+.prose a img {
+  max-width: 100%;
+  max-height: none;
 }
 .prose img,
 .preview img {

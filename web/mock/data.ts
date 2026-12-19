@@ -216,7 +216,7 @@ const LOGIN_PAGE_BODY = `Users cannot sign in yet. Add a page with a form.
 - Show the error next to its field
 - Keep the session for 30 days
 
-<img src="/files/1/sketch.svg" alt="Sketch of the form" width="160">
+![Sketch of the form](/files/1/sketch.svg) <img src="/files/1/sketch.svg" alt="Sketch of the form" width="160">
 
 The session store is discussed in #116.
 
@@ -224,7 +224,7 @@ The session store is discussed in #116.
 const session = await signIn({ email, password });
 \`\`\``;
 
-const SKETCH = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+const SKETCH = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="640" height="360">
 <rect width="320" height="180" fill="#f5f6fa"/>
 <rect x="60" y="40" width="200" height="26" rx="6" fill="#fff" stroke="#cfd3e0"/>
 <rect x="60" y="78" width="200" height="26" rx="6" fill="#fff" stroke="#cfd3e0"/>
