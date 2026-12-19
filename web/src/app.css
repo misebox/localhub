@@ -1152,6 +1152,10 @@ a.label-chip {
   max-width: 100%;
   max-height: none;
 }
+/* Narrowed to the text, an image with a width and a height keeps its shape. */
+.prose img[width][height] {
+  height: auto;
+}
 .prose img,
 .preview img {
   cursor: zoom-in;
