@@ -124,6 +124,7 @@ web/
 ## Design notes
 
 - All data access through `lh` — Claude Code never reads/writes `.localhub/` directly, except in the worktrees in `.localhub/worktrees/`
+- Only `src/lib/db.zig` and `src/lib/db/` read and write the database
 - A command that changes issues or proposals holds the lh lock (`flock`) and one `BEGIN IMMEDIATE` transaction, git operations included (`App.begin`, `App.commit`)
 - The rules of issues and proposals (who may edit, which state may follow which) are in `src/lib/db/`; a refused change is an error of `RuleError` with a message for the user. Code that the API uses must refuse this way: `App.fail` ends the process
 - A proposal's commits are read from git while it is open, and stored when it is closed, merged or not. Its head commits are kept as `refs/lh/<id>/<commit>`
