@@ -880,9 +880,6 @@ html[data-item-bar] .item-header:not(.is-editing) h1 {
 html[data-item-bar] .side {
   top: calc(var(--top-bar) + 16px + var(--item-head) + var(--item-tabs, 0px));
 }
-html[data-item-bar] .diff-file {
-  scroll-margin-top: calc(var(--top-bar) + 15px + var(--item-head) + var(--item-tabs, 0px));
-}
 html[data-item-bar] .diff-file[open] > summary {
   top: calc(var(--top-bar) + var(--item-head) + var(--item-tabs, 0px));
 }
@@ -1836,6 +1833,12 @@ a.label-usage:hover {
 .diff-summary > ul {
   margin: 0 0 8px;
 }
+.diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
 .diff-summary > ul {
   padding: 0;
   list-style: none;
@@ -1858,7 +1861,7 @@ a.label-usage:hover {
   margin-top: 16px;
   border: 1px solid var(--edge);
   border-radius: 10px;
-  scroll-margin-top: calc(var(--top-bar) + 15px);
+  scroll-margin-top: calc(var(--top-bar) + 15px + var(--item-bar, 0px));
 }
 .diff-file > summary {
   display: flex;
