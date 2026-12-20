@@ -879,7 +879,7 @@ html[data-item-bar] .item-header:not(.is-editing) h1 {
   display: none;
 }
 html[data-item-bar] .side {
-  top: calc(var(--top-bar) + 16px + var(--item-head) + var(--item-tabs, 0px));
+  --side-top: calc(var(--top-bar) + 16px + var(--item-head) + var(--item-tabs, 0px));
 }
 html[data-item-bar] .diff-file[open] > summary {
   top: calc(var(--top-bar) + var(--item-head) + var(--item-tabs, 0px));
@@ -1210,10 +1210,22 @@ a.label-usage:hover {
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* Scrolls on its own when it is taller than the window. */
 .side {
+  --side-top: calc(var(--top-bar) + 31px);
+  --side-bottom: 16px;
   position: sticky;
-  top: calc(var(--top-bar) + 31px);
+  top: var(--side-top);
+  max-height: calc(100dvh - var(--side-top) - var(--side-bottom));
+  /* Room for the focus rings, which the scroll area would cut. */
+  margin: 0 -4px;
+  padding: 0 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
   font-size: 14px;
+}
+body:has(.floating-bar) .side {
+  --side-bottom: 76px;
 }
 .side h2 {
   margin: 0;
@@ -2338,6 +2350,8 @@ a.label-usage:hover {
   .side {
     position: static;
     grid-row: 2;
+    max-height: none;
+    overflow-y: visible;
   }
 }
 @media (max-width: 640px) {
