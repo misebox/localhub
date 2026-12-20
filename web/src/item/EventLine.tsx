@@ -9,6 +9,7 @@ import { Time } from "../components/Time.tsx";
 const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   approved: "approved",
   changes_requested: "requested changes",
+  verdict_withdrawn: "withdrew the verdict",
   resolved: "resolved",
   unresolved: "unresolved",
   blocked: "marked it as blocked:",

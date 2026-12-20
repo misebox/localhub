@@ -155,6 +155,7 @@ export interface Comment {
 export type ItemEventKind =
   | "approved"
   | "changes_requested"
+  | "verdict_withdrawn"
   | "resolved"
   | "unresolved"
   | "blocked"

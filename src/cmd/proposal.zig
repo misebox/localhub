@@ -42,6 +42,7 @@ pub const usage =
     \\  approve <id>         Say that the newest commit can be merged
     \\  request-changes <id>
     \\                       Say that it needs changes first
+    \\  withdraw <id>        Take back the verdict on the newest commit
     \\  update <id>          Merge the base branch into the branch, in its worktree.
     \\                       Conflicts are left in the files for you to solve
     \\  merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]
@@ -75,6 +76,7 @@ const Subcommand = enum {
     diff,
     approve,
     @"request-changes",
+    withdraw,
     update,
     merge,
     link,
@@ -95,6 +97,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .diff => "lh pr diff <id> [--from <commit>] [--to <commit>]",
         .approve => "lh pr approve <id>",
         .@"request-changes" => "lh pr request-changes <id>",
+        .withdraw => "lh pr withdraw <id>",
         .update => "lh pr update <id>",
         .merge => "lh pr merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]",
         .link => "lh pr link <id> <issue>...",
@@ -109,6 +112,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .diff => try diff(app, &args),
         .approve => try judge(app, onlyId(&args), .approved),
         .@"request-changes" => try judge(app, onlyId(&args), .changes_requested),
+        .withdraw => try withdraw(app, onlyId(&args)),
         .update => try update(app, onlyId(&args)),
         .merge => try merge(app, &args),
         .link => try link(app, &args, true),
@@ -311,6 +315,15 @@ fn judge(app: *App, id: u32, verdict: proposals.Verdict) !void {
     const proposal = try proposals.get(&app.db, app.arena, id);
     if (proposal.branch) |branch| try app.warnUncommitted(branch);
     if (verdict == .approved) startTriggers(app, id, .approved, null);
+}
+
+fn withdraw(app: *App, id: u32) !void {
+    try app.begin();
+    _ = try items.getLiveOf(&app.db, app.arena, id, .proposal);
+    const commits = try app.commitsOf(id) orelse app.fail("the branch of #{d} is gone", .{id});
+    try proposals.withdrawVerdict(&app.db, app.arena, id, commits.head, app.by);
+    try app.commit();
+    try app.print("#{d} at {s}: verdict withdrawn\n", .{ id, commits.head[0..10] });
 }
 
 fn link(app: *App, args: *Args, is_linked: bool) !void {

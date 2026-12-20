@@ -184,6 +184,9 @@ test("a merge needs an approval of the newest commit, then closes the issue", as
   });
   expect(stale.body.error.code).toBe("stale_commit");
   await send(handle, "POST", "proposals/118/verdicts", { verdict: "approved", commit });
+  const withdrawn = await send(handle, "POST", "proposals/118/verdicts", { verdict: null, commit });
+  expect(withdrawn.body.verdict).toBeNull();
+  await send(handle, "POST", "proposals/118/verdicts", { verdict: "approved", commit });
   const { body } = await send(handle, "POST", "proposals/118/merge", { commit });
   expect(body).toMatchObject({ state: "closed", isMerged: true });
   const states = (body as Proposal).issues.map(({ id, state }) => [id, state]);

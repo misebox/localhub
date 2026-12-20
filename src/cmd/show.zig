@@ -202,6 +202,7 @@ pub fn verdictText(verdict: proposals.Verdict) []const u8 {
 fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
     const text = switch (event.kind) {
         .changes_requested => "requested changes",
+        .verdict_withdrawn => "withdrew the verdict",
         .unresolved => "opened again",
         .readied => "marked as ready",
         .drafted => "turned into a draft",

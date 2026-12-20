@@ -68,6 +68,7 @@ pub const Ref = struct { id: u32, title: []const u8, state: State, mark: ?Mark }
 pub const EventKind = enum {
     approved,
     changes_requested,
+    verdict_withdrawn,
     resolved,
     unresolved,
     blocked,

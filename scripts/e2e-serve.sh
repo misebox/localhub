@@ -315,6 +315,11 @@ has '"branch":"BRANCH\n"'
 has '"subject":"Change the list on main"'
 http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
 has '"verdict":"approved"'
+http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":null,\"commit\":\"$head\"}"
+has '"verdict":null'
+http 409 POST "$api/proposals/$id/verdicts" "{\"verdict\":null,\"commit\":\"$head\"}"
+has '"code":"invalid_state"'
+http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
 merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"merge_conflict"'
