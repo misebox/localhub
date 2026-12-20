@@ -289,7 +289,7 @@ issue、proposal、コメントは、書いた人が編集と削除をできる�
 - 同じ内容は 1 つだけ保存する。`attachments` は名前と種類を持ち、`files` を参照する。
 - 1 ファイル 100 MB まで。
 - 本文には `![画面](/files/5/login.webp)` の形で入る。
-- 添付を付けた人だけが削除できる。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
+- 添付を付けた人だけが、画面か `lh attach --delete <番号>` で削除できる。番号は `/files/5/…` の `5`。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
 
 ### 画像の変換
 
@@ -354,7 +354,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
 - 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
 - 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
-- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。
+- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。Global Settings の画面の「Remove」で登録を外せる。ファイルは消さない。
 
 ### lh serve
 
@@ -415,7 +415,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
 - `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
-- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
+- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。フォルダがないプロジェクトにだけ「Remove」を出し、確認してから登録を外す。
 
 ## policy と memory
 
@@ -524,7 +524,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 | `/branches` の実行ボタン、ブランチのページの shortcut | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
 | trigger | 専用の worktree。job ごとに 1 つ | event ごとに決まる commit（「trigger」） |
 
-- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は取り消せる。
+- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は、最初の command の run を waiting として出し、そこから取り消せる。
 - 実行するプロセスは、`$XDG_STATE_HOME/localhub/run-slots/<i>.lock`（`i` は `max_runs` 未満）のどれかをロックしてから始める。ロックはプロセスが終われば外れるので、異常終了しても残らない。`max_runs` を変えると、次に始めるものから従う。
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。`lh run clean` で消せる（「片付け」）。
@@ -532,7 +532,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 ### run
 
 - 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
-- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。worktree を用意できないなど、command を始める前に job が終わったときは、その run も同じ状態で終える。
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。
@@ -566,7 +566,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 | `proposal` | proposal を作ったとき、ブランチに commit が増えたとき。draft も含む | マージ先 | proposal の最新 commit | proposal の変更全体（分岐点から最新 commit まで） |
 | `approved` | 最新の commit が approve されたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
 | `merged` | `lh pr merge` と画面のマージのあと | マージ先 | マージでできた commit | proposal の変更全体 |
-| `closed` | マージせずに閉じたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
+| `closed` | マージせずに閉じたとき。open の proposal を削除したときも含む | マージ先 | proposal の最新 commit | proposal の変更全体 |
 
 - proposal のブランチに commit が増えたことは、動いている `lh serve` が見つける（「変更の見張り」）。止まっている間に増えた分は、次に起動したときに 1 回だけ実行する。
 - proposal のないブランチと、ベースブランチへの直接の commit では動かない。手で動かすときは、ブランチのページの実行ボタンを使う。
@@ -615,7 +615,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 コマンドの一覧は `lh help`、オプションは `lh <command> --help` で見る。
 
 - コマンドは対象ごとにまとめる。
-  - `lh issue`: create list show edit close reopen delete history start link depends relate unrelate label unlabel block unblock import
+  - `lh issue`: create list show edit close reopen delete history start link unlink depends relate unrelate label unlabel block unblock import
   - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes check update merge link unlink
   - `lh comment`: add reply edit delete resolve unresolve react
   - `lh agent`: ask wait
@@ -629,11 +629,13 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
+- ない関連、リンク、リアクション、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
 - `list`、`show`、`cancel`、`clean` は command の名前に使えない。
 - `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
+- `lh issue unlink` は、issue からブランチを外す。git のブランチは残す。削除した issue からも外せるので、そのブランチを別の issue につなげられる。イベントは残さない。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。
 - 読むだけのコマンドは `--json` を受け取り、文字の代わりに JSON を 1 行で出す。API に同じものがあれば、その応答と同じ形。API にないもの（`lh status` など）は、API と同じ camelCase のキーを使う。
 
@@ -705,11 +707,12 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
+| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`isMissing` はフォルダがないか。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
 | `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
 | `GET /api/update` | 動いている版、インストールされた lh の版（実行できなければ `null`）、ファイルがそれより古いプロジェクト、`POST` のあとに `lh serve` を起動し直すか |
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | 管理名と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
+| `DELETE /api/projects/<管理名>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |

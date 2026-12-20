@@ -514,9 +514,11 @@ export function createMockApi(
       throw new RequestError(409, "has_dependents", `${ids} depends on #${item.id}`);
     }
     item.revisions.push(snapshot(item, null));
-    if (isOpen(item)) close(item);
+    const wasOpen = isOpen(item);
+    if (wasOpen) close(item);
     item.isDeleted = true;
     item.events.push(newEvent("deleted", now()));
+    if (wasOpen && item.kind === "proposal") startTriggers(item, "closed");
     return saved(item);
   }
 

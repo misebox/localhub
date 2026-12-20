@@ -357,19 +357,21 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
         },
         .DELETE => {
             if (parts.match("items/#")) {
+                const item = try items.getLive(db, arena, id);
                 try items.delete(db, arena, id, try app.commitsOfItem(id), by);
+                if (item.kind == .proposal and item.state == .open) return .closed;
             } else if (parts.match("items/#/ask")) {
                 try items.cancelAsk(db, arena, id, by);
             } else if (parts.match("items/#/comments/#")) {
                 try comments.delete(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
-                try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
+                _ = try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
             } else if (parts.match("items/#/dependencies/#")) {
                 try issues.removeDependency(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/related/#")) {
-                try issues.unrelate(db, arena, id, parts.number(3), by);
+                _ = try issues.unrelate(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
-                try proposals.unlink(db, arena, id, parts.number(3), by);
+                _ = try proposals.unlink(db, arena, id, parts.number(3), by);
             } else return .unknown;
         },
         .PUT => {

@@ -5,6 +5,7 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const db_mod = @import("../db.zig");
 const glob = @import("../glob.zig");
+const jobs = @import("jobs.zig");
 
 const Allocator = std.mem.Allocator;
 const By = db_mod.By;
@@ -113,6 +114,7 @@ pub fn listEvents(db: *Db, arena: Allocator, id: u32) ![]const Event {
 pub fn delete(db: *Db, arena: Allocator, id: u32, at: []const u8) !void {
     _ = try getById(db, arena, id);
     try db.run("UPDATE jobs SET state = 'cancelled', finished_at = ? WHERE trigger_id = ? AND state = 'waiting'", .{ at, id });
+    try jobs.endLeftRuns(db);
     try db.run("DELETE FROM triggers WHERE id = ?", .{id});
 }
 

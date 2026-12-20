@@ -1,4 +1,5 @@
-//! `lh attach`: copies files into the database and adds them to an item.
+//! `lh attach`: copies files into the database and adds them to an item, or
+//! deletes attached ones.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
@@ -13,18 +14,23 @@ const webp_quality = "85";
 
 pub const usage =
     \\Usage: lh attach <id> <file>... [--original]
+    \\       lh attach --delete <number>...
     \\
     \\Attach files to an issue or a proposal and print the Markdown that shows them.
     \\A PNG or JPEG is stored as WebP if `cwebp` is installed and makes it smaller;
     \\--original keeps it as it is. A file can be 100 MB at most.
+    \\
+    \\--delete removes files you attached, for good. The number is the one in the
+    \\file's address: 5 for /files/5/screen.png. `lh show <id>` lists them.
     \\
 ;
 
 const File = struct { name: []const u8, content: []const u8 };
 
 pub fn run(app: *App, list: []const [:0]const u8) anyerror!void {
-    var args: args_mod.Args = .{ .io = app.io, .list = list, .usage = "lh attach <id> <file>... [--original]" };
+    var args: args_mod.Args = .{ .io = app.io, .list = list, .usage = "lh attach <id> <file>... [--original] | --delete <number>..." };
     const id_text = args.next() orelse args.fail();
+    if (args_mod.isFlag(id_text, "--delete")) return delete(app, &args);
     const target = args_mod.parseTarget(id_text) orelse args.unexpected(id_text);
     if (target.comment != null) args.unexpected(id_text);
     var keeps_original = false;
@@ -56,6 +62,20 @@ pub fn run(app: *App, list: []const [:0]const u8) anyerror!void {
         try app.print("{s}[{s}]({s})\n", .{ mark, file.name, try refs.fileUrl(app.arena, id, file.name) });
     }
     try app.commit();
+}
+
+fn delete(app: *App, args: *args_mod.Args) !void {
+    var numbers: std.ArrayList(u32) = .empty;
+    while (args.next()) |text| try numbers.append(app.arena, args_mod.parseNumber(text) orelse args.unexpected(text));
+    if (numbers.items.len == 0) args.fail();
+    try app.begin();
+    const deleted = try app.arena.alloc(attachments.Attachment, numbers.items.len);
+    for (numbers.items, deleted) |number, *attachment| {
+        attachment.* = try attachments.get(&app.db, app.arena, number);
+        try attachments.delete(&app.db, app.arena, number, app.by);
+    }
+    try app.commit();
+    for (deleted) |attachment| try app.print("Deleted {s} from #{d}\n", .{ attachment.name, attachment.item });
 }
 
 fn read(app: *App, path: []const u8) ![]const u8 {

@@ -153,6 +153,17 @@ test("a run of a trigger has its name, and a closed proposal runs the triggers o
   expect((await api.send("POST", "proposals/118/check")).status).toBe(409);
 });
 
+test("deleting an open proposal runs the triggers on closed", async () => {
+  const api = createApi();
+  await api.send("POST", "triggers", { name: "bye", events: ["closed"], commands: ["test"] });
+  const { branches } = (await api.send("GET", "branches")).body as { branches: Branch[] };
+  const free = branches.find(({ issue, proposal }) => issue !== null && proposal === null);
+  const made = (await api.send("POST", "proposals", { branch: free?.name })).body as Proposal;
+  const deleted = (await api.send("DELETE", `items/${made.id}`)).body as Proposal;
+  expect(deleted.isDeleted).toBe(true);
+  expect(deleted.jobs.some((job) => job.trigger === "bye")).toBe(true);
+});
+
 test("the merge settings choose the required triggers among those on proposal", async () => {
   const api = createApi();
   const set = (requiredTriggers: unknown) => api.send("PATCH", "settings", { requiredTriggers });

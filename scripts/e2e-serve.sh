@@ -529,7 +529,20 @@ http 200 PATCH /api/global-settings '{"strictPort":false,"timeZone":""}'
 # A project whose folder is gone shows why; the others still work.
 mv "$work/my.app" "$work/my.app.moved"
 http 200 GET /api/projects
-has '"problem":"its folder is not found"'
+has '"problem":"its folder is not found","isMissing":true'
+# Only then can the pages take it out; lh update registers it again.
+http 409 DELETE /api/projects/serve/registration
+has '"code":"invalid_state"'
+contains "$global" '"name":"serve"'
+http 404 DELETE /api/projects/nope/registration
+mv "$work/rooted" "$work/rooted.moved"
+http 200 DELETE /api/projects/rooted/registration
+lacks '"name":"rooted"'
+if grep -qF '"rooted"' "$global"; then fail "the project is still in $global"; fi
+mv "$work/rooted.moved" "$work/rooted"
+exists "$work/rooted/.localhub/config"
+ok "$lh" --root "$work/rooted" update
+contains "$global" '"name":"rooted"'
 http 409 GET /api/projects/my-app/items
 has '"code":"project_unavailable"'
 http 200 GET $api/items/1

@@ -417,6 +417,8 @@ export interface ProjectSummary {
   lastActivityAt: string | null;
   /** Why it cannot be opened. */
   problem: string | null;
+  /** Its folder is gone. Only then can it be taken out here. */
+  isMissing: boolean;
   /** The lh version that last brought its .localhub/ up to date; empty if none did, null if it cannot be read. */
   version: string | null;
 }

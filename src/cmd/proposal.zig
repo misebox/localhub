@@ -319,12 +319,16 @@ fn link(app: *App, args: *Args, is_linked: bool) !void {
     var ids: std.ArrayList(u32) = .empty;
     while (nextId(args)) |issue| try ids.append(app.arena, issue);
     if (ids.items.len == 0) args.fail();
+    const is_changed = try app.arena.alloc(bool, ids.items.len);
+    @memset(is_changed, true);
     try app.begin();
-    const change = if (is_linked) &proposals.link else &proposals.unlink;
-    for (ids.items) |issue| try change(&app.db, app.arena, id, issue, app.by);
+    for (ids.items, is_changed) |issue, *changed| {
+        if (is_linked) {
+            try proposals.link(&app.db, app.arena, id, issue, app.by);
+        } else changed.* = try proposals.unlink(&app.db, app.arena, id, issue, app.by);
+    }
     try app.commit();
-    const word = if (is_linked) "Linked" else "Unlinked";
-    for (ids.items) |issue| try app.print("{s} #{d} and #{d}\n", .{ word, id, issue });
+    for (ids.items, is_changed) |issue, changed| try item_cmd.printLink(app, is_linked, id, issue, changed);
 }
 
 // ---- Update and merge ----

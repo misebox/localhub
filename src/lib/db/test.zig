@@ -5,6 +5,7 @@ const items = @import("items.zig");
 const commands = @import("commands.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
+const jobs = @import("jobs.zig");
 const labels = @import("labels.zig");
 const proposals = @import("proposals.zig");
 const triggers = @import("triggers.zig");
@@ -179,7 +180,16 @@ test "related issues are linked both ways" {
     try testing.expectEqual(c, related[1].id);
     try testing.expectEqual(b, (try issues.listRelated(db, arena, a))[0].id);
 
-    try issues.unrelate(db, arena, a, b, user);
+    try testing.expect(try issues.unrelate(db, arena, a, b, user));
+    const later: db_mod.By = .{ .author = user.author, .at = "2030-01-01T00:00:00Z" };
+    try testing.expect(!try issues.unrelate(db, arena, a, b, later));
+    const proposal = try f.addProposal("login", &.{a});
+    try testing.expect(!try proposals.unlink(db, arena, proposal, b, later));
+    for ([_]u32{ a, proposal }) |id| {
+        try testing.expect(!std.mem.eql(u8, later.at, (try items.get(db, arena, id)).updated_at));
+    }
+    try testing.expect(try proposals.unlink(db, arena, proposal, a, later));
+    try testing.expectEqualStrings(later.at, (try items.get(db, arena, proposal)).updated_at);
     try testing.expectEqual(0, (try issues.listRelated(db, arena, a)).len);
     try testing.expectEqual(1, (try issues.listRelated(db, arena, b)).len);
 }
@@ -284,6 +294,14 @@ test "a branch belongs to one issue" {
     try testing.expectError(error.InvalidState, issues.addBranch(db, arena, b, .{ .name = "login", .base = "main" }, user));
     try testing.expectEqual(a, try issues.findByBranch(db, arena, "login"));
     try testing.expectEqualStrings("next", (try issues.listBranches(db, arena, a))[0].base);
+
+    try testing.expectError(error.InvalidState, issues.removeBranch(db, arena, b, "login", user));
+    try issues.removeBranch(db, arena, a, "login", user);
+    try testing.expectError(error.InvalidState, issues.removeBranch(db, arena, a, "login", user));
+    try issues.addBranch(db, arena, b, .{ .name = "login", .base = "main" }, user);
+    try items.delete(db, arena, b, null, user);
+    try issues.removeBranch(db, arena, b, "login", user);
+    try testing.expectEqual(null, try issues.findByBranch(db, arena, "login"));
 }
 
 test "comments keep their numbers and replies stay in one thread" {
@@ -337,7 +355,8 @@ test "a person has one reaction on a text" {
     try items.react(db, arena, id, null, .not_sure, user);
     try items.react(db, arena, id, 1, .done, user);
     try items.react(db, arena, id, 1, .done, agent);
-    try items.unreact(db, arena, id, 1, .done, user);
+    try testing.expect(!try items.unreact(db, arena, id, 1, .ok, user));
+    try testing.expect(try items.unreact(db, arena, id, 1, .done, user));
     const reactions = try items.listReactions(db, arena, id);
     try testing.expectEqual(2, reactions.len);
     try testing.expectEqual(.not_sure, reactions[0].kind);
@@ -527,4 +546,60 @@ test "a trigger has one or more events, in their order, and is required only wit
     try testing.expectEqualSlices(triggers.Event, &.{.merged}, try triggers.listEvents(db, arena, id));
     try testing.expectEqual(0, (try triggers.listRequiredNames(db, arena)).len);
     try testing.expectError(error.InvalidRequest, triggers.setRequired(db, arena, &.{id}));
+}
+
+test "the run of a trigger job that waits is cancelled, also with the trigger" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try commands.create(db, arena, .{ .name = "test", .line = "true" }, user);
+    const trigger_id = try triggers.create(db, arena, .{ .name = "deploy", .events = &.{.merged}, .command_ids = &.{id} }, user);
+    const new: jobs.New = .{ .origin = .trigger, .trigger = try triggers.getById(db, arena, trigger_id), .event = .merged, .command_ids = &.{id}, .proposal_id = try f.addProposal("login", &.{}), .worktree = "w" };
+    var runs: [2]u32 = undefined;
+    for (&runs) |*run| {
+        const job = try jobs.create(db, new, user);
+        run.* = try jobs.addRun(db, arena, job, 0, try commands.getById(db, arena, id), user.at);
+        try testing.expectEqual(.waiting, (try jobs.listRuns(db, arena, job))[0].state);
+    }
+
+    const first = try jobs.getRun(db, arena, runs[0]);
+    try testing.expectEqual(0, (try jobs.cancel(db, arena, first.job_id, user.at)).len);
+    try testing.expectEqual(.cancelled, (try jobs.getRun(db, arena, runs[0])).state);
+
+    const second = try jobs.getRun(db, arena, runs[1]);
+    const changed = try commands.edit(db, arena, id, .{ .line = "false" }, user);
+    try testing.expectEqualStrings("true", changed.line);
+    try testing.expectEqual(runs[1], try jobs.addRun(db, arena, second.job_id, 0, try commands.getById(db, arena, id), agent.at));
+    const restarted = try jobs.getRun(db, arena, runs[1]);
+    try testing.expectEqualStrings("false", restarted.line);
+    try testing.expectEqualStrings(agent.at, restarted.started_at);
+
+    try triggers.delete(db, arena, trigger_id, user.at);
+    try testing.expectEqual(.cancelled, (try jobs.getRun(db, arena, runs[1])).state);
+}
+
+test "the run of a job that ends before its command starts ends with it" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try commands.create(db, arena, .{ .name = "test", .line = "true" }, user);
+    const command = try commands.getById(db, arena, id);
+    const job = try jobs.create(db, .{ .origin = .shortcut, .command_id = id, .worktree = "w" }, user);
+    const run = try jobs.addRun(db, arena, job, 0, command, user.at);
+
+    try testing.expectError(error.CommandInUse, commands.delete(db, arena, id));
+    try jobs.finish(db, job, .failed, "git worktree add failed", agent.at);
+    const ended = try jobs.getRun(db, arena, run);
+    try testing.expectEqual(.failed, ended.state);
+    try testing.expectEqualStrings(agent.at, ended.finished_at.?);
+
+    // One that an older version left running.
+    try db.run("UPDATE runs SET state = 'running', finished_at = NULL WHERE id = ?", .{run});
+    try testing.expect(try jobs.hasLeftRuns(db, arena));
+    try jobs.endLeftRuns(db);
+    try testing.expect(!try jobs.hasLeftRuns(db, arena));
+    try testing.expectEqual(.failed, (try jobs.getRun(db, arena, run)).state);
+    try commands.delete(db, arena, id);
 }
