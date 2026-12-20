@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Proposal } from "../api/types.ts";
-import { canSquash, listApproveProblems, listMergeProblems } from "./proposal.ts";
+import type { Job, Proposal } from "../api/types.ts";
+import { canSquash, listApproveProblems, listMergeProblems, stalenessOf } from "./proposal.ts";
 import { testComment, testCommit } from "./testData.ts";
 
 const proposal: Proposal = {
@@ -22,6 +22,7 @@ const proposal: Proposal = {
   approveBlockers: [],
   mergeBlockers: [],
   mergeability: { status: "mergeable", paths: [] },
+  isBehindBase: false,
   jobs: [],
   reactions: [],
   comments: [testComment(1), testComment(2, { isResolved: true })],
@@ -57,6 +58,37 @@ test("every problem is named", () => {
     "the trigger check is required and is not run",
     "Conflicts with main",
   ]);
+});
+
+test("a success says less once the base branch moved on", () => {
+  const job: Job = {
+    id: 1,
+    trigger: "check",
+    event: "proposal",
+    isRequired: true,
+    state: "succeeded",
+    proposal: 13,
+    branch: "login",
+    commit: "a",
+    note: null,
+    runs: [],
+    createdAt: "2026-01-31T09:00:00Z",
+    finishedAt: "2026-01-31T09:01:00Z",
+  };
+  const behind: Proposal = { ...proposal, isBehindBase: true };
+  const conflicting: Proposal = {
+    ...behind,
+    mergeability: { status: "conflicting", paths: ["a.ts"] },
+  };
+  expect(stalenessOf(proposal, job)).toBeNull();
+  expect(stalenessOf(behind, job)).toEqual({ isOutdated: false, reason: "main has moved since" });
+  expect(stalenessOf(conflicting, job)).toEqual({
+    isOutdated: true,
+    reason: "conflicts with main",
+  });
+  expect(stalenessOf(conflicting, { ...job, state: "failed" })).toBeNull();
+  expect(stalenessOf(conflicting, { ...job, commit: "older" })).toBeNull();
+  expect(stalenessOf(conflicting, { ...job, event: "closed" })).toBeNull();
 });
 
 test("squashing is offered only with two or more commits on the branch", () => {

@@ -411,9 +411,13 @@ main > .so-alert {
   --g: var(--g-ring);
 }
 .s-cancelled,
-.s-interrupted {
+.s-interrupted,
+.s-outdated {
   --s: var(--muted);
   --g: var(--g-slash);
+}
+.job.is-stale .s-succeeded {
+  --s: var(--muted);
 }
 
 /* The output of a run */

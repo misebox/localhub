@@ -598,6 +598,7 @@ GitHub Actions の `paths` と同じ書き方。ブランチと paths で共通�
 
 - マージ前に成功が必要な trigger は、trigger ではなくマージの設定で選ぶ（Settings > General、`lh trigger require`）。選べるのは、events に `proposal` を含む trigger。
 - 選んだ trigger のうち、その proposal でブランチと paths に当たるものが、すべて最新の commit で `proposal` の job として成功していなければ、マージできない。未実行と実行中も同じ。マージ先が進んでも、結果はそのまま使う。
+- trigger が試すのはブランチだけなので、open の proposal でマージ先が進んだあとは、`proposal` と `approved` の成功にそう添える。`succeeded` を灰色にして「<マージ先> has moved since」と出す。コンフリクトしていれば、`succeeded` の代わりに `outdated` と「conflicts with <マージ先>」を出す。画面と `lh pr show` で同じ。確かめ直すには、`lh pr update` でマージ先を取り込む。
 - 当たらない trigger は、マージの条件に数えない。
 - 選んだかどうかは trigger の印として DB に持ち、名前を変えても外れない。events から `proposal` を外した trigger は外れる。
 
@@ -839,6 +840,7 @@ item（`GET /api/items/13`）:
 - ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
 - `verdict` は最新の commit に付いた最後のもの（「verdict」）。
 - `approveBlockers` は approve を止めている理由のエラーコード。
+- `isBehindBase` は、ブランチにないマージ先の commit があれば `true`。open の proposal 以外では `false`。
 - `mergeBlockers` はマージを止めている理由の `code` と `message`。マージと同じ処理で調べる。コンフリクトは含めず、`mergeability` で返す。draft でない open の proposal 以外と、ブランチが見つからないときは空。一覧には入れない。
 - `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。

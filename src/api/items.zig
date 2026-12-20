@@ -136,6 +136,8 @@ const ProposalPart = struct {
     approve_blockers: []const []const u8,
     merge_blockers: []const merging.Blocker,
     mergeability: MergeView,
+    /// Whether the base branch has commits that the branch does not; false once closed.
+    is_behind_base: bool,
     /// The newest job of each trigger.
     jobs: []const commands_api.JobView,
 };
@@ -149,6 +151,7 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
     const latest = try jobs.listLatestOf(db, app.arena, item.id);
     const job_views = try app.arena.alloc(commands_api.JobView, latest.len);
     for (latest, job_views) |job, *job_view| job_view.* = try commands_api.viewJob(app, job);
+    const base = if (item.state == .open) try branches.tip(app.arena, app.io, proposal.base_branch) else null;
     return .{
         .jobs = job_views,
         .is_draft = item.mark == .draft,
@@ -165,14 +168,8 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
             try merging.listBlockers(app, item.id, commits.?)
         else
             &.{},
-        .mergeability = if (item.state == .closed)
-            .{ .status = .unknown }
-        else
-            try checkMerge(
-                context,
-                try branches.tip(app.arena, app.io, proposal.base_branch),
-                if (commits) |found| found.head else null,
-            ),
+        .mergeability = try checkMerge(context, base, if (commits) |found| found.head else null),
+        .is_behind_base = if (commits) |found| found.isBehind(base) else false,
     };
 }
 

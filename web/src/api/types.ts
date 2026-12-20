@@ -266,6 +266,8 @@ export interface Proposal extends ItemBase {
     /** The files with conflicts. */
     paths: string[];
   };
+  /** Whether the base branch has commits that the branch does not; false once closed. */
+  isBehindBase: boolean;
   /** The newest job of each trigger for the proposal. */
   jobs: Job[];
 }

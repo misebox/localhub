@@ -240,6 +240,21 @@ has_line "LH_COMMIT=$head"
 has_line "LH_PROPOSAL=1"
 wait_for "Trigger check on proposal (required): succeeded" "$lh" pr show 1
 lacks "not the newest commit"
+lacks "moved since"
+
+# The job ran without what main got later, which its success says.
+main=$(git rev-parse main)
+git update-ref refs/heads/main "$(git commit-tree -p main -m Moved 'main^{tree}')"
+ok "$lh" pr show 1
+has "Trigger check on proposal (required): succeeded at ${head:0:7}, main has moved since"
+blob=$(echo other | git hash-object -w --stdin)
+tree=$({ git ls-tree main; printf '100644 blob %s\tb.txt\n' "$blob"; } | git mktree)
+git update-ref refs/heads/main "$(git commit-tree -p main -m "Add another b" "$tree")"
+ok "$lh" pr show 1
+has "Trigger check on proposal (required): outdated at ${head:0:7}, conflicts with main"
+ok "$lh" pr show 1 --json
+has '"isBehindBase":true'
+git update-ref refs/heads/main "$main"
 
 # A required trigger that does not match does not count.
 echo c >c.txt && git add c.txt && git commit -qm "Add c"

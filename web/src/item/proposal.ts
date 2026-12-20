@@ -1,4 +1,5 @@
-import type { Proposal } from "../api/types.ts";
+import type { Job, Proposal } from "../api/types.ts";
+import type { Staleness } from "../commands/JobSummary.tsx";
 import { formatCount } from "../format.ts";
 import { isUnresolved, listThreads } from "./timeline.ts";
 
@@ -25,6 +26,18 @@ export function listMergeProblems(proposal: Proposal): string[] {
 
 const describeUnresolved = (proposal: Proposal) =>
   `${formatCount(countUnresolved(proposal), "comment")} to resolve first`;
+
+/** Whether a job runs on the newest commit of its proposal, so a new commit makes it old. */
+export const isOnHead = (job: Job) => job.event === "proposal" || job.event === "approved";
+
+/** Why the success of a job on the newest commit says less: the base branch moved on. */
+export function stalenessOf(proposal: Proposal, job: Job): Staleness | null {
+  const isCurrent = isOnHead(job) && job.commit === proposal.headCommit;
+  if (!proposal.isBehindBase || !isCurrent || job.state !== "succeeded") return null;
+  return proposal.mergeability.status === "conflicting"
+    ? { isOutdated: true, reason: `conflicts with ${proposal.baseBranch}` }
+    : { isOutdated: false, reason: `${proposal.baseBranch} has moved since` };
+}
 
 /**
  * Whether squashing changes anything: the branch has two or more commits of its own,

@@ -116,7 +116,17 @@ pub const ReactionKind = enum { ok, not_sure, explain, what, done };
 pub const Reaction = struct { comment: ?u32, kind: ReactionKind, author: Author };
 
 /// First and last commit of a proposal, kept when it is finished.
-pub const Commits = struct { base: []const u8, head: []const u8 };
+pub const Commits = struct {
+    /// Where the branch left the base branch.
+    base: []const u8,
+    head: []const u8,
+
+    /// Whether the base branch, now at `base_tip`, has commits that the branch does
+    /// not. Null: the proposal is closed or the base branch is gone.
+    pub fn isBehind(commits: Commits, base_tip: ?[]const u8) bool {
+        return if (base_tip) |tip| !std.mem.eql(u8, commits.base, tip) else false;
+    }
+};
 
 pub fn find(db: *Db, arena: Allocator, id: u32) !?Item {
     return db.first(arena, Item,

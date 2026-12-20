@@ -401,6 +401,9 @@ Make them run on their own:
   `.localhub/worktrees/`. `lh pr show <id>` shows how they went; `lh run show
   <run>` shows the output. Commands of jobs also get `LH_EVENT`,
   `LH_TRIGGER`, `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
+- A job tests the branch alone. Once the base branch moved on, its success is
+  shown with "main has moved since", or as `outdated` on a conflict. `lh pr
+  update <id>` brings the base branch in, and the new commit is tested.
 - They run code an agent may have written: keep production keys out of them.
 
 Every worktree builds on its own, so build caches and installed packages pile

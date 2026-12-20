@@ -157,36 +157,53 @@ fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayLis
     }
     if (proposal.merge_commit) |commit| try w.print("Merged: {s}\n", .{commit[0..short_hash]});
     try running.refreshStale(app);
-    for (try jobs.listLatestOf(&app.db, app.arena, item.id)) |job| try writeJob(app, w, job, commits.head);
+    const base = if (item.state == .open) try branches.tip(app.arena, app.io, proposal.base_branch) else null;
+    const conflicts: []const []const u8 = if (base) |commit| switch (try branches.tryMerge(app.arena, app.io, commit, commits.head)) {
+        .clean => &.{},
+        .conflicts => |paths| paths,
+    } else &.{};
+    for (try jobs.listLatestOf(&app.db, app.arena, item.id)) |job| try writeJob(app, w, job, .{
+        .head = commits.head,
+        .base_branch = proposal.base_branch,
+        .is_behind = commits.isBehind(base),
+        .has_conflicts = conflicts.len > 0,
+    });
     if (item.state == .closed) return;
     if (try proposals.verdictAt(&app.db, app.arena, item.id, commits.head)) |verdict| {
         try w.print("Verdict: {s}\n", .{verdictText(verdict)});
     }
     const unresolved = try proposals.listUnresolved(&app.db, app.arena, item.id);
     if (unresolved.len > 0) try w.print("Unresolved comments: {d}\n", .{unresolved.len});
-    const base = try branches.tip(app.arena, app.io, proposal.base_branch) orelse return;
-    switch (try branches.tryMerge(app.arena, app.io, base, commits.head)) {
-        .clean => {},
-        .conflicts => |conflicts| for (conflicts) |path| try w.print("Conflict with {s}: {s}\n", .{ proposal.base_branch, path }),
-    }
+    for (conflicts) |path| try w.print("Conflict with {s}: {s}\n", .{ proposal.base_branch, path });
 }
 
-/// "Trigger check on proposal (required): failed at a1b2c3d4e5; test failed:
-/// `lh run show 12`". A job on `proposal` or `approved` of an older commit than
-/// `head` says so.
-fn writeJob(app: *App, w: *Writer, job: jobs.Job, head: []const u8) !void {
+/// What the result of a job is compared with: the newest commit of the proposal,
+/// and whether the base branch has moved past it.
+const Newest = struct { head: []const u8, base_branch: []const u8, is_behind: bool, has_conflicts: bool };
+
+/// "Trigger check on proposal (required): failed at a1b2c3d; test failed:
+/// `lh run show 12`". A job on `proposal` or `approved` says if its commit is not
+/// the newest, or if it succeeded without the newest commits of the base branch.
+fn writeJob(app: *App, w: *Writer, job: jobs.Job, newest: Newest) !void {
     const commit = job.commit orelse "";
     const trigger = if (job.trigger_id) |id| try db_mod.triggers.getById(&app.db, app.arena, id) else null;
     const is_required = job.event == .proposal and if (trigger) |found| found.is_required else false;
-    try w.print("Trigger {s} on {s}{s}: {t} at {s}", .{
+    const is_on_head = job.event == .proposal or job.event == .approved;
+    const is_newest = std.mem.eql(u8, newest.head, commit);
+    const is_stale = is_on_head and is_newest and job.state == .succeeded and newest.is_behind;
+    try w.print("Trigger {s} on {s}{s}: {s} at {s}", .{
         job.trigger_name orelse "",
         if (job.event) |event| @tagName(event) else "",
         if (is_required) " (required)" else "",
-        job.state,
+        if (is_stale and newest.has_conflicts) "outdated" else @tagName(job.state),
         commit[0..@min(commit.len, short_hash)],
     });
-    const is_on_head = job.event == .proposal or job.event == .approved;
-    if (is_on_head and !std.mem.eql(u8, head, commit)) try w.writeAll(", not the newest commit");
+    if (is_on_head and !is_newest) try w.writeAll(", not the newest commit");
+    if (is_stale) {
+        if (newest.has_conflicts) {
+            try w.print(", conflicts with {s}", .{newest.base_branch});
+        } else try w.print(", {s} has moved since", .{newest.base_branch});
+    }
     if (job.note) |note| try w.print(" ({s})", .{note});
     for (try jobs.listRuns(&app.db, app.arena, job.id)) |run| {
         if (run.state != .succeeded) try w.print("; {s} {t}: `lh run show {d}`", .{ run.name, run.state, run.id });
