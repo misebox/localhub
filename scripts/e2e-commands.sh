@@ -224,6 +224,8 @@ head=$(git rev-parse HEAD)
 ok "$lh" pr approve 1
 ng "$lh" pr merge 1
 has "the trigger check is required and is not run at the newest commit"
+ok "$lh" pr show 1 --json
+has '"mergeBlockers":[{"code":"check_not_passed","message":"#1: the trigger check is required and is not run at the newest commit"}]'
 ok "$lh" pr check 1
 has "Started check, docs on #1"
 wait_for "Trigger docs on proposal: succeeded" "$lh" pr show 1

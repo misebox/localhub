@@ -58,8 +58,9 @@ pub const usage =
     \\Shared with issues (`lh pr <verb> --help` for each):
     \\  show <id> [--json | --web]
     \\                       The proposal with its comments, commits and events
-    \\  edit <id> [--title <title>] [--body <text>]
-    \\                       Change its title or text
+    \\  edit <id> [--title <title>] [--body <text>] [--branch <name>]
+    \\                       Change its title or text. --branch: give it a branch
+    \\                       if it has none, or another, such as after a rename
     \\  close <id>, reopen <id>, delete <id>, history <id>
     \\
     \\Comments go with `lh comment`, such as

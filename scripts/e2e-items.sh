@@ -382,6 +382,39 @@ git branch -m feature/top feature/renamed
 ok "$lh" pr show 9
 has "the branch is gone"
 ok "$lh" pr close 9
+# Reopening would lose the recorded commits without the branch.
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
+ok "$lh" pr close 9
+git branch -qD feature/top
+ng "$lh" pr reopen 9
+has "the branch feature/top is gone: bring it back with \`git branch feature/top $(git rev-parse feature/renamed | cut -c1-10)\`"
+ok "$lh" pr show 9
+has "closed proposal"
+has "Add top"
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
+
+# An open proposal can get another branch, and a draft its first one.
+ng "$lh" pr edit 9 --branch nope
+has "branch nope does not exist"
+ng "$lh" pr edit 9 --branch feature/base
+has "#9 merges into feature/base"
+ok "$lh" pr edit 9 --branch feature/renamed
+ok "$lh" pr show 9
+has "Branch: feature/renamed into feature/base"
+has "Add top"
+ok "$lh" pr create --draft --title "Needs a branch"
+ng "$lh" pr edit 10 --branch feature/renamed
+has "feature/renamed already has #9"
+ng "$lh" pr edit 10 --branch main
+has "#10 merges into main"
+ok "$lh" pr edit 10 --branch feature/top
+ok "$lh" pr ready 10
+ok "$lh" pr close 10
+ng "$lh" pr edit 10 --branch feature/renamed
+has "only an open proposal can get another branch"
+ok "$lh" pr close 9
 
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main

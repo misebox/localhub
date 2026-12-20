@@ -11,6 +11,7 @@ import type {
   IssueType,
   ItemEvent,
   Policy,
+  Proposal,
   ProposalDiff,
   Repository as RepositoryView,
   Tree,
@@ -99,8 +100,35 @@ export function createMockApi(
   const view = (item: ItemRecord) => {
     const found = viewItem(item, items, repository, requireResolved);
     if (found.kind !== "proposal") return found;
-    return { ...found, jobs: commands.jobsOf(item.id) };
+    return { ...found, mergeBlockers: listMergeBlockers(item), jobs: commands.jobsOf(item.id) };
   };
+
+  /** What a merge needs besides a branch without conflicts. Each throws if it is not met. */
+  const mergeConditions: readonly ((item: ItemRecord) => void)[] = [
+    (item) => {
+      if (item.verdict === "approved") return;
+      const message = `#${item.id} is not approved at its newest commit`;
+      throw new RequestError(409, "not_approved", message);
+    },
+    checkResolved,
+    (item) => {
+      const check = occasionOf(item, "proposal");
+      if (check) commands.checkRequired(check);
+    },
+  ];
+
+  function listMergeBlockers(item: ItemRecord): Proposal["mergeBlockers"] {
+    if (item.isDeleted || !isReady(item) || headCommit(item) === null) return [];
+    return mergeConditions.flatMap((check) => {
+      try {
+        check(item);
+        return [];
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        return [{ code: error.code, message: error.message }];
+      }
+    });
+  }
 
   /** An event of a proposal on its newest commit, or on `commit`; null without commits. */
   function occasionOf(item: ItemRecord, event: TriggerEvent, commit?: string): Occasion | null {
@@ -512,6 +540,9 @@ export function createMockApi(
       const wasDraft = item.events.findLast((event) => event.kind === "closed")?.detail === "draft";
       if (!wasDraft) checkHasBranch(item);
       checkBranchIsFree(item);
+      if (item.branch !== null && !repository.branches.has(item.branch)) {
+        throw new RequestError(409, "invalid_state", `the branch ${item.branch} is gone`);
+      }
       item.isDraft = wasDraft;
     }
     item.state = "open";
@@ -547,12 +578,33 @@ export function createMockApi(
     return saved(item);
   }
 
-  function checkBranchIsFree(item: ItemRecord): void {
+  function setBranch(item: ItemRecord, body: Body): Response {
+    checkKind(item, "proposal");
+    const branch = requireText(body, "branch");
+    if (!isOpen(item)) throw invalidState(item, "only an open proposal can get another branch");
+    if (branch === item.branch) throw invalidState(item, "nothing to change");
+    if (branch === BASE_BRANCH || !repository.branches.has(branch)) {
+      throw new RequestError(400, "invalid_request", `${branch} cannot be merged`);
+    }
+    const commits = viewNewCommits(branch);
+    if (commits.length === 0 && !item.isDraft) {
+      const message = `${branch} has no commits that ${BASE_BRANCH} does not have`;
+      throw new RequestError(400, "invalid_request", message);
+    }
+    checkBranchIsFree(item, branch);
+    item.branch = branch;
+    item.commits = commits;
+    checkConflicts();
+    startTriggers(item, "proposal");
+    return saved(item);
+  }
+
+  function checkBranchIsFree(item: ItemRecord, branch = item.branch): void {
     const other = items.find(
-      (i) => i !== item && i.branch !== null && i.branch === item.branch && isOpen(i),
+      (i) => i !== item && i.branch !== null && i.branch === branch && isOpen(i),
     );
     if (other) {
-      throw new RequestError(409, "branch_has_proposal", `${item.branch} already has #${other.id}`);
+      throw new RequestError(409, "branch_has_proposal", `${branch} already has #${other.id}`);
     }
   }
 
@@ -589,16 +641,11 @@ export function createMockApi(
     if (!isReady(item)) {
       throw invalidState(item, "only an open proposal that is not a draft can be merged");
     }
-    if (item.verdict !== "approved") {
-      throw new RequestError(409, "not_approved", `#${item.id} is not approved`);
-    }
-    checkResolved(item);
+    for (const check of mergeConditions) check(item);
     if (item.mergeability !== "mergeable") {
       const message = `#${item.id} has conflicts in ${item.conflictPaths.join(", ")}`;
       throw new RequestError(409, "merge_conflict", message);
     }
-    const check = occasionOf(item, "proposal");
-    if (check) commands.checkRequired(check);
     const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
     const { files } = repository.merge(head, base);
     item.state = "closed";
@@ -673,7 +720,10 @@ export function createMockApi(
 
   function checkConflicts(): void {
     for (const item of items.filter((i) => i.kind === "proposal" && isOpen(i))) {
-      if (item.branch === null) continue;
+      if (item.branch === null || headCommit(item) === null) {
+        item.mergeability = "unknown";
+        continue;
+      }
       const head = repository.head(item.branch);
       const { conflicts } = repository.merge(head, repository.head(BASE_BRANCH));
       item.conflictPaths = conflicts.map((file) => file.path);
@@ -1013,6 +1063,8 @@ export function createMockApi(
         return setBlocked(item, await readBody());
       case "PUT draft":
         return setDraft(item, await readBody());
+      case "PUT branch":
+        return setBranch(item, await readBody());
       case "PUT type":
         return setType(item, await readBody());
       case "PUT labels":

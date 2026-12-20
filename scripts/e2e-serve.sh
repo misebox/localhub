@@ -337,11 +337,15 @@ head=$(git rev-parse work)
 http 200 GET "$api/items/$id"
 has '"isReplaced":false,"isMerge":false'
 has '"isReplaced":false,"isMerge":true'
+has '"mergeBlockers":[{"code":"not_approved",'
 merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"not_approved"'
 http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
+has '"mergeBlockers":[]'
 echo dirty >>list.txt
+http 200 GET "$api/items/$id"
+has '"mergeBlockers":[{"code":"uncommitted_changes","message":"main has uncommitted changes in '
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"uncommitted_changes"'
 printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
@@ -425,6 +429,17 @@ has '"title":"Add a form"'
 has "\"issues\":[{\"id\":$issue,"
 http 409 POST $api/proposals "{\"branch\":\"$branch\"}"
 has '"code":"branch_has_proposal"'
+http 409 PUT "$api/items/$draft/branch" "{\"branch\":\"$branch\"}"
+has '"code":"branch_has_proposal"'
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+has "\"headCommit\":\"$(git rev-parse idea)\""
+http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
+git branch -qD idea
+http 409 PUT "$api/items/$draft/state" '{"state":"open"}'
+has "the branch idea is gone"
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
 git checkout -q main
 
 # ── project ───────────────────────────────────────────────────────────

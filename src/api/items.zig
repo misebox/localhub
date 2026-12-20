@@ -12,6 +12,7 @@ const diffs = @import("diffs.zig");
 const highlight = @import("../lib/highlight.zig");
 const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
+const merging = @import("../lib/merging.zig");
 const refs = @import("../lib/refs.zig");
 const running = @import("../lib/running.zig");
 
@@ -133,6 +134,7 @@ const ProposalPart = struct {
     commits: []const Commit,
     verdict: ?proposals.Verdict,
     approve_blockers: []const []const u8,
+    merge_blockers: []const merging.Blocker,
     mergeability: MergeView,
     /// The newest job of each trigger.
     jobs: []const commands_api.JobView,
@@ -159,6 +161,10 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
         .commits = if (commits) |found| try viewCommits(context, item.id, found) else &.{},
         .verdict = if (commits) |found| try proposals.verdictAt(db, app.arena, item.id, found.head) else null,
         .approve_blockers = if (is_unresolved) &.{"unresolved_comments"} else &.{},
+        .merge_blockers = if (commits != null and !item.is_deleted and proposals.isReady(item))
+            try merging.listBlockers(app, item.id, commits.?)
+        else
+            &.{},
         .mergeability = if (item.state == .closed)
             .{ .status = .unknown }
         else

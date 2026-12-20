@@ -167,6 +167,7 @@ lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no
                                    Propose to merge the current branch
 lh pr list [--state open|closed|all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
 lh pr ready <id> / draft <id>      Take the draft mark off an open proposal / put it on
+lh pr edit <id> --branch <name>    Give an open proposal a branch, or another one after a rename
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts

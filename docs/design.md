@@ -48,7 +48,7 @@ stateDiagram-v2
 
 - `lh issue block` と `unblock`、`lh pr draft` と `ready` は、open の item の mark だけを変える。
 - 閉じると `blocked` と `draft` の mark は外れる。`reopen` は、閉じる前に `draft` の mark があれば戻す。`blocked` の mark は戻さない。
-- merged の proposal は reopen できない。
+- merged の proposal は reopen できない。ブランチが消えた proposal も、ブランチを作り直すまで reopen できない。
 - 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
 - mark は、item の見出しで状態の横に出す。一覧の State 列は、mark があれば mark だけを、なければ状態を出す。
 - issue の一覧は、コメントの数と未解決の数を Comments 列にまとめて出す。
@@ -97,6 +97,7 @@ issue には label をいくつでも付けられる。proposal には付けな�
 ### ブランチとの関係
 
 - 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。
+- open の proposal のブランチは、誰でもあとから決めたり変えたりできる（`lh pr edit <id> --branch <name>`、画面の選択欄）。ブランチなしの draft と、`git branch -m` で名前を変えたブランチのため。新しく作るときと同じ条件を確かめ、`proposal` の trigger を始める。画面は、ブランチがないか見つからないときに選択欄を出す。
 - 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
 - proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、verdict の際に警告する。
 
@@ -275,7 +276,7 @@ AI が `lh pr show 13`（issue なら `lh issue show 13`）を実行すると、
 issue、proposal、コメントは、書いた人が編集と削除をできる。`agent` が書いたものは、`human` も編集できる。`agent` は、ほかの人が書いたものを編集できない。削除は書いた人だけができる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
 
 - **編集:** タイトルと本文を変えられる。前の文章と編集した人を履歴に残し、画面では `edited` を付ける。
-- **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。
+- **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。resolve と unresolve はできない。
 - **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open なら同時に閉じる。git のブランチは残す。
 - ほかの issue が依存している issue は削除できない。
 - 削除したものは編集できず、コメントも付けられない。
@@ -780,6 +781,7 @@ erDiagram
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴を古い順に。`comment` を省くと item の履歴。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `closed` で閉じ、`open` で reopen する |
+| `PUT /api/items/13/branch` | open の proposal のブランチを決める |
 | `PUT /api/items/3/blocked` | blocked の mark を理由と付ける。`null` で外す。open の issue だけ |
 | `PUT /api/items/13/draft` | draft の mark を付ける、外す。open の proposal だけ |
 | `PUT /api/items/3/type` | `null` で未分類に戻す。issue だけ |
@@ -836,6 +838,7 @@ item（`GET /api/items/13`）:
 - ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
 - `verdict` は最新の commit に付いた最後のもの（「verdict」）。
 - `approveBlockers` は approve を止めている理由のエラーコード。
+- `mergeBlockers` はマージを止めている理由の `code` と `message`。マージと同じ処理で調べる。コンフリクトは含めず、`mergeability` で返す。draft でない open の proposal 以外と、ブランチが見つからないときは空。一覧には入れない。
 - `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 - commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
@@ -926,7 +929,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | それ以外 | Review |
 
 - `/issues` は、一覧と依存関係のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その依存先を全件並べる。複数の issue から依存されていれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。一番上の段には、どの issue からも依存されていない issue を出す。絞り込みで依存元が隠れている issue も、一番上の段に出す。
-- proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
+- proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。ブランチが見つからないときは、Approve と Request changes も押せなくする。worktree の変更は `/api/revision` に出ないので、未 commit の変更で止まっているときは、ウィンドウに戻ったときに読み直す。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
 - Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
 - 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。

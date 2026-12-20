@@ -344,10 +344,10 @@ cd "$here" || exit 1
 ok "$lh" status
 has "Base branch: main"
 has "Issues: 3 open (0 blocked), 1 closed"
-has "Proposals: 0 open (0 draft), 4 closed (3 merged)"
+has "Proposals: 0 open (0 draft), 5 closed (3 merged)"
 has "Second"
 ok "$lh" status --json
-has_json '"issues":{"open":3,"blocked":0,"closed":1},"proposals":{"open":0,"draft":0,"closed":4,"merged":3}'
+has_json '"issues":{"open":3,"blocked":0,"closed":1},"proposals":{"open":0,"draft":0,"closed":5,"merged":3}'
 
 # ── uninstall ─────────────────────────────────────────────────────────
 ok "$lh" uninstall --dry-run
