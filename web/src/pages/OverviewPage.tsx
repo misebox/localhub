@@ -57,10 +57,7 @@ function BaseJobs() {
         <h2>Base branch</h2>
         <For each={triggers().baseJobs}>
           {(job) => (
-            <JobSummary
-              title={job.proposal === null ? job.trigger : `${job.trigger} of #${job.proposal}`}
-              job={job}
-            />
+            <JobSummary job={job} occasion={job.proposal === null ? "" : `of #${job.proposal}`} />
           )}
         </For>
       </section>
