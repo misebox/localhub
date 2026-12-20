@@ -7,6 +7,7 @@ import { StateLabel } from "../components/StateLabel.tsx";
 import { formatCount } from "../format.ts";
 import { itemHref } from "../paths.ts";
 import { Alert, Button } from "../ui";
+import { BranchPicker } from "./BranchPicker.tsx";
 import { FIRST_UNRESOLVED } from "./createCommentTarget.ts";
 import { createTask } from "./createTask.ts";
 import { useItem } from "./ItemContext.ts";
@@ -58,6 +59,9 @@ function DraftPanel(props: { proposal: Proposal }) {
           ? "A draft without a branch. It needs one before it is ready for review."
           : "A draft cannot be approved or merged."}
       </p>
+      <Show when={props.proposal.headCommit === null}>
+        <BranchPicker proposal={props.proposal} />
+      </Show>
       <ErrorText message={change.error()} />
       <Show when={props.proposal.branch !== null}>
         <div class="panel-buttons">
@@ -120,6 +124,9 @@ function OpenPanel(props: OpenPanelProps) {
           <p>
             <a href={itemHref(props.proposal.id, "/conflicts")}>Resolve conflicts</a>
           </p>
+        </Show>
+        <Show when={props.proposal.headCommit === null}>
+          <BranchPicker proposal={props.proposal} />
         </Show>
       </Show>
       <ErrorText message={judgement.error()} />

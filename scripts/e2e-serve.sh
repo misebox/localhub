@@ -425,6 +425,17 @@ has '"title":"Add a form"'
 has "\"issues\":[{\"id\":$issue,"
 http 409 POST $api/proposals "{\"branch\":\"$branch\"}"
 has '"code":"branch_has_proposal"'
+http 409 PUT "$api/items/$draft/branch" "{\"branch\":\"$branch\"}"
+has '"code":"branch_has_proposal"'
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+has "\"headCommit\":\"$(git rev-parse idea)\""
+http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
+git branch -qD idea
+http 409 PUT "$api/items/$draft/state" '{"state":"open"}'
+has "the branch idea is gone"
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
 git checkout -q main
 
 # ── project ───────────────────────────────────────────────────────────

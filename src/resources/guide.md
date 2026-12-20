@@ -236,6 +236,8 @@ On the issue branch, with the work committed:
 - A proposal is open or closed. `--draft` marks an open proposal as a draft,
   also before there is a branch. A draft cannot be approved or merged.
   `lh pr ready 2` takes the mark off, and `lh pr draft 2` puts it back.
+- `lh pr edit 2 --branch <name>` gives a draft its branch. Use it also after
+  `git branch -m`, because the proposal keeps the old name.
 - A merged proposal is closed and shown as `closed (merged)`.
 - A branch has one open proposal at a time.
 

@@ -88,7 +88,12 @@ fn verbOf(command: Command) []const u8 {
 fn syntax(command: Command, group: Group) []const u8 {
     return switch (command) {
         .show => "<id> [--json | --web [--no-open]]",
-        .edit => if (group == .comment) "<id>.<n> --body <text>" else "<id> [--title <title>] [--body <text>] [--type <type>]",
+        .edit => switch (group) {
+            .comment => "<id>.<n> --body <text>",
+            .issue => "<id> [--title <title>] [--body <text>] [--type <type>]",
+            .proposal => "<id> [--title <title>] [--body <text>] [--branch <name>]",
+            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] [--branch <name>]",
+        },
         .comment => "<id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "<id>.<n> <text>",
         .delete => if (group == .comment) "<id>.<n>" else "<id>",
@@ -115,7 +120,9 @@ fn about(command: Command) []const u8 {
         \\Change a title or a text you wrote. A human may also change what an agent
         \\wrote. The text before is kept in the history, with who changed it.
         \\--type: the type of an issue ("" for none; `lh issue --help` lists them).
-        \\Anyone may change the type.
+        \\--branch: the branch of an open proposal, for a draft made without one or
+        \\after a rename.
+        \\Anyone may change the type and the branch.
         ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -265,6 +272,7 @@ fn edit(app: *App, args: *Args) !void {
     var title: ?[]const u8 = null;
     var body: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
+    var branch: ?[]const u8 = null;
     while (args.next()) |arg| {
         if (args.option(arg, "--title")) |value| {
             title = value;
@@ -272,21 +280,29 @@ fn edit(app: *App, args: *Args) !void {
             body = value;
         } else if (args.option(arg, "--type")) |value| {
             issue_type = value;
+        } else if (args.option(arg, "--branch")) |value| {
+            branch = value;
         } else args.unexpected(arg);
     }
-    if (title == null and body == null and issue_type == null) args.fail();
+    if (title == null and body == null and issue_type == null and branch == null) args.fail();
 
     try app.begin();
     if (target.comment) |number| {
         if (title != null) app.fail("a comment has no title", .{});
         if (issue_type != null) app.fail("a comment has no type", .{});
+        if (branch != null) app.fail("a comment has no branch", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
         if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);
+        if (branch) |name| try creating.setBranch(app, target.item, name);
         if (title != null or body != null) try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
     }
     try app.commit();
     try printDone(app, "Updated", target);
+    if (branch) |name| {
+        try app.warnUncommitted(name);
+        proposal_mod.startTriggers(app, target.item, .proposal, null);
+    }
 }
 
 fn printDone(app: *App, done: []const u8, target: Target) !void {

@@ -382,6 +382,15 @@ test "a draft is open, is reopened as a draft and needs a branch to be ready" {
     try proposals.setDraft(db, arena, ready, true, user);
     try proposals.setDraft(db, arena, ready, false, user);
     try testing.expectEqualStrings("open", try f.stateOf(ready));
+
+    try testing.expectError(error.BranchHasProposal, proposals.setBranch(db, arena, id, "login", user));
+    try proposals.setBranch(db, arena, id, "form", user);
+    try testing.expectError(error.InvalidState, proposals.setBranch(db, arena, id, "form", user));
+    try proposals.setDraft(db, arena, id, false, user);
+    try proposals.setBranch(db, arena, id, "renamed", user);
+    try testing.expectEqual(id, try proposals.findOpen(db, arena, "renamed"));
+    try items.close(db, arena, id, commits, user);
+    try testing.expectError(error.InvalidState, proposals.setBranch(db, arena, id, "form", user));
 }
 
 test "an approval counts for its commit, and a merge closes the issues that are done" {

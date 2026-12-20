@@ -127,6 +127,15 @@ pub fn setDraft(db: *Db, arena: Allocator, id: u32, is_draft: bool, by: By) !voi
     try items.touch(db, id, by);
 }
 
+pub fn setBranch(db: *Db, arena: Allocator, id: u32, branch: []const u8, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .proposal);
+    if (item.state != .open) return items.refuseState(db, item, "only an open proposal can get another branch");
+    if (std.mem.eql(u8, (try get(db, arena, id)).branch orelse "", branch)) return items.refuseState(db, item, "nothing to change");
+    try checkBranchIsFree(db, arena, branch, id);
+    try db.run("UPDATE proposals SET branch = ? WHERE item_id = ?", .{ branch, id });
+    try items.touch(db, id, by);
+}
+
 /// Opens a closed proposal that was not merged; a draft again if it was one.
 pub fn reopen(db: *Db, arena: Allocator, id: u32, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);

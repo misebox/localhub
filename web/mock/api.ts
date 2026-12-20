@@ -548,12 +548,33 @@ export function createMockApi(
     return saved(item);
   }
 
-  function checkBranchIsFree(item: ItemRecord): void {
+  function setBranch(item: ItemRecord, body: Body): Response {
+    checkKind(item, "proposal");
+    const branch = requireText(body, "branch");
+    if (!isOpen(item)) throw invalidState(item, "only an open proposal can get another branch");
+    if (branch === item.branch) throw invalidState(item, "nothing to change");
+    if (branch === BASE_BRANCH || !repository.branches.has(branch)) {
+      throw new RequestError(400, "invalid_request", `${branch} cannot be merged`);
+    }
+    const commits = viewNewCommits(branch);
+    if (commits.length === 0 && !item.isDraft) {
+      const message = `${branch} has no commits that ${BASE_BRANCH} does not have`;
+      throw new RequestError(400, "invalid_request", message);
+    }
+    checkBranchIsFree(item, branch);
+    item.branch = branch;
+    item.commits = commits;
+    checkConflicts();
+    startTriggers(item, "proposal");
+    return saved(item);
+  }
+
+  function checkBranchIsFree(item: ItemRecord, branch = item.branch): void {
     const other = items.find(
-      (i) => i !== item && i.branch !== null && i.branch === item.branch && isOpen(i),
+      (i) => i !== item && i.branch !== null && i.branch === branch && isOpen(i),
     );
     if (other) {
-      throw new RequestError(409, "branch_has_proposal", `${item.branch} already has #${other.id}`);
+      throw new RequestError(409, "branch_has_proposal", `${branch} already has #${other.id}`);
     }
   }
 
@@ -1014,6 +1035,8 @@ export function createMockApi(
         return setBlocked(item, await readBody());
       case "PUT draft":
         return setDraft(item, await readBody());
+      case "PUT branch":
+        return setBranch(item, await readBody());
       case "PUT type":
         return setType(item, await readBody());
       case "PUT labels":

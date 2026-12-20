@@ -272,6 +272,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (event == .unknown) return null;
     try app.commit();
     switch (event) {
+        .branch => startTriggers(app, id, .proposal, null),
         .approved => startTriggers(app, id, .approved, null),
         .closed => startTriggers(app, id, .closed, null),
         else => {},
@@ -280,7 +281,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
 }
 
 /// What a change of an item was, for the triggers that follow it.
-const Change = enum { unknown, other, approved, closed };
+const Change = enum { unknown, other, branch, approved, closed };
 
 /// Starts the triggers on `event` that match a proposal. A failure is only logged,
 /// as the change they follow is done.
@@ -381,6 +382,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
             } else if (parts.match("items/#/draft")) {
                 const body = try parse(context, struct { isDraft: bool }, request);
                 try proposals.setDraft(db, arena, id, body.isDraft, by);
+            } else if (parts.match("items/#/branch")) {
+                const body = try parse(context, struct { branch: []const u8 }, request);
+                try creating.setBranch(app, id, body.branch);
+                return .branch;
             } else if (parts.match("items/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);

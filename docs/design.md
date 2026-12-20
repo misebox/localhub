@@ -97,6 +97,7 @@ issue には label をいくつでも付けられる。proposal には付けな�
 ### ブランチとの関係
 
 - 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。
+- open の proposal のブランチは、誰でもあとから決めたり変えたりできる（`lh pr edit <id> --branch <name>`、画面の選択欄）。ブランチなしの draft と、`git branch -m` で名前を変えたブランチのため。新しく作るときと同じ条件を確かめ、`proposal` の trigger を始める。画面は、ブランチがないか見つからないときに選択欄を出す。
 - 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
 - proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、verdict の際に警告する。
 
@@ -777,6 +778,7 @@ erDiagram
 | `DELETE /api/items/13` | 削除 |
 | `GET /api/items/13/revisions?comment=2` | 履歴を古い順に。`comment` を省くと item の履歴。`title` はコメントでは `null` |
 | `PUT /api/items/13/state` | `closed` で閉じ、`open` で reopen する |
+| `PUT /api/items/13/branch` | open の proposal のブランチを決める |
 | `PUT /api/items/3/blocked` | blocked の mark を理由と付ける。`null` で外す。open の issue だけ |
 | `PUT /api/items/13/draft` | draft の mark を付ける、外す。open の proposal だけ |
 | `PUT /api/items/3/type` | `null` で未分類に戻す。issue だけ |
