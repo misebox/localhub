@@ -7,14 +7,19 @@
 | 用語 | 意味 |
 |---|---|
 | issue | やること。0 個以上のブランチと proposal がつながる |
-| proposal | ブランチの変更をマージする提案。タイトル、本文、コメント、verdict、添付を持つ。`pr` とも書ける |
+| proposal | ブランチの変更をマージする提案。`pr` とも書ける |
 | item | issue と proposal の総称 |
-| 状態 | item の `open` か `closed` |
-| mark | 状態に添える `blocked`、`draft`、`merged` |
+| state | item が開いているか閉じているか。`open` か `closed` |
+| mark | state に添える `blocked`、`draft`、`merged` |
 | type | issue の `issue_type`。下の 8 つのどれか、または未分類 |
 | label | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
-| コメント | item に付ける文章。proposal ではファイルと行に付けられる。返信と resolve ができる |
+| comment | item に書き込む文章。proposal では、変更したファイルの行にも付けられる |
+| reply | comment への返事 |
+| resolve | comment の話が済んだと印を付けること。付けていないものが unresolved |
+| reaction | 本文や comment に付ける、OK などの短い反応 |
+| attachment | item に付けたファイル |
 | verdict | proposal への `approve` または `request-changes` |
+| event | item に起きたことの記録（`closed`、`labeled` など）。trigger の event は、trigger を動かすきっかけ（`proposal`、`merged` など） |
 | command | 名前を付けて登録した 1 行のシェルコマンド |
 | run | command の 1 回の実行 |
 | trigger | event とブランチと paths に当たったときに実行する、順番付きの command の並び |
@@ -23,15 +28,15 @@
 ## 番号
 
 - issue と proposal は通し番号を共有する。`#13` は常に 1 つの item を指す。0 で埋めない。
-- コメントは item ごとに番号を持ち、`#13.2` と書く。返信も同じ並びの番号を使う。
+- comment は item ごとに番号を持ち、`#13.2` と書く。reply も同じ並びの番号を使う。
 - 削除した番号は再利用しない。
-- 本文とコメントの中の `#13`、`#13.2`、`#13@src/a.zig:10` は画面でリンクになる。`issue#13` と `proposal#13` も同じ意味で使える。
+- 本文と comment の中の `#13`、`#13.2`、`#13@src/a.zig:10` は画面でリンクになる。`issue#13` と `proposal#13` も同じ意味で使える。
 
-## 状態
+## state
 
-item の状態は、閉じていない `open` と、閉じた `closed` の 2 つ。状態には次の mark が添わる。mark は状態を変えない。
+item の state は、閉じていない `open` と、閉じた `closed` の 2 つ。state には次の mark が添わる。mark は state を変えない。
 
-| mark | item | 状態 | 意味 |
+| mark | item | state | 意味 |
 |---|---|---|---|
 | `blocked` | issue | open | 先に進めない。理由を持つ |
 | `draft` | proposal | open | まだ途中のもの、マージするつもりのないもの |
@@ -51,13 +56,13 @@ stateDiagram-v2
 - 閉じると `blocked` と `draft` の mark は外れる。`reopen` は、閉じる前に `draft` の mark があれば戻す。`blocked` の mark は戻さない。
 - merged の proposal は reopen できない。ブランチが消えた proposal も、ブランチを作り直すまで reopen できない。
 - 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
-- mark は、item の見出しで状態の横に出す。一覧の State 列は、mark があれば mark だけを、なければ状態を出す。
-- issue の一覧は、コメントの数と未解決の数を Comments 列にまとめて出す。
-- 幅が狭いと、一覧は余白を詰め、Created、issue の Branches、proposal の Issues の順に列を隠す。スマホの幅では 1 件を、タイトルとその下の残りの 2 行で出し、Comments は未解決の数だけを出す。
+- mark は、item の見出しで state の横に出す。一覧の State 列は、mark があれば mark だけを、なければ state を出す。
+- issue の一覧は、comment の数と unresolved の数を Comments 列にまとめて出す。
+- 幅が狭いと、一覧は余白を詰め、Created、issue の Branches、proposal の Issues の順に列を隠す。スマホの幅では 1 件を、タイトルとその下の残りの 2 行で出し、Comments は unresolved の数だけを出す。
 
 ## issue の type
 
-issue は作るときに type を 1 つ選べる。選ばなければ未分類。あとから誰でも変えられ、変えるたびに `typed` のイベントを残す。
+issue は作るときに type を 1 つ選べる。選ばなければ未分類。あとから誰でも変えられ、変えるたびに `typed` の event を残す。
 
 | type | 意味 |
 |---|---|
@@ -82,17 +87,17 @@ issue には label をいくつでも付けられる。proposal には付けな�
   `red`、`orange`、`amber`、`yellow`、`lime`、`green`、`emerald`、`teal`、`cyan`、`sky`、`blue`、`indigo`、`violet`、`purple`、`magenta`、`rose`
 
 - 1 つのプロジェクトの label は 100 個まで。
-- 付けるたびに `labeled`、外すたびに `unlabeled` のイベントを残す。`detail` は label の名前。
-- label を削除すると、付いていた issue から外れる。イベントは残る。
+- 付けるたびに `labeled`、外すたびに `unlabeled` の event を残す。`detail` は label の名前。
+- label を削除すると、付いていた issue から外れる。event は残る。
 - 一覧の絞り込みは、選んだ label をすべて持つ issue を出す（AND）。
 - AI は、頼まれない限り新しい label を作らず、あるものを使う。
 
 ## proposal
 
-### 状態
+### state
 
 - **open:** verdict とマージができる。ブランチが必要。
-- **open (draft):** コメントはできる。verdict とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
+- **open (draft):** comment はできる。verdict とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
 - **closed (merged):** マージした。閉じる操作ではこの mark は付かない。
 
 ### ブランチとの関係
@@ -100,11 +105,11 @@ issue には label をいくつでも付けられる。proposal には付けな�
 - 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。
 - open の proposal のブランチは、誰でもあとから決めたり変えたりできる（`lh pr edit <id> --branch <name>`、画面の選択欄）。ブランチなしの draft と、`git branch -m` で名前を変えたブランチのため。新しく作るときと同じ条件を確かめ、`proposal` の trigger を始める。画面は、ブランチがないか見つからないときに選択欄を出す。
 - 1 つの issue に複数のブランチと proposal をつなげられる。1 つの proposal を複数の issue につなげることもできる。
-- proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、コメント、verdict の際に警告する。
+- proposal は、ベースブランチとの merge-base からブランチの先頭までの commit を対象にする。commit していない変更は含まない。未 commit の変更があるときは、作成、comment、verdict の際に警告する。
 
-### commit とコメント
+### commit と comment
 
-コメント、resolve、verdict は、その時点のブランチの先頭 commit を記録する。画面は commit を時系列に並べ、それぞれの下に、その commit に対するコメント、resolve、verdict を時刻順に置く。
+comment、resolve、verdict は、その時点のブランチの先頭 commit を記録する。画面は commit を時系列に並べ、それぞれの下に、その commit に対する comment、resolve、verdict を時刻順に置く。
 
 ```
 ● a1b2c3  Add login form
@@ -116,16 +121,16 @@ issue には label をいくつでも付けられる。proposal には付けな�
   └ request-changes
 ```
 
-行コメントは、最新の diff に次のように表示する。
+行 comment は、最新の diff に次のように表示する。
 
 | その後の変更 | 表示 |
 |---|---|
 | その行は変わっていない | 今の行番号に合わせて、その行の下 |
 | その行が変わった、または消えた | `outdated` を付け、時系列にだけ表示 |
 
-時系列では、どの行コメントにも当時のコードを付ける。
+時系列では、どの行 comment にも当時のコードを付ける。
 
-位置は、コメントの commit と先頭 commit の `git diff` から求める。ファイル名の変更も追う。`outdated` になっても resolve はしない。
+位置は、comment の commit と先頭 commit の `git diff` から求める。ファイル名の変更も追う。`outdated` になっても resolve はしない。
 
 rebase や amend で履歴から外れた commit は、`replaced` を付けて commit 時刻の位置に残す。
 
@@ -135,15 +140,15 @@ proposal の先頭 commit を、`refs/lh/<proposal の番号>/<commit>` とい�
 
 - proposal を作成したとき
 - `lh` のコマンドか画面が、その proposal の新しい先頭 commit を見つけたとき
-- コメント、verdict、マージ、close をしたとき
+- comment、verdict、マージ、close をしたとき
 
 ref からたどれる commit は git が消さない。ブランチの削除や rebase の後も、commit の履歴、diff、当時のファイルを表示できる。commit のメッセージ、作者、日時は git から読み、DB には入れない。`lh` が見る前に書き換えられた commit は残らない。通常の `git push` はこの ref を送らない。
 
 ### verdict
 
 - 最後の verdict が `approve` で、その commit がブランチの先頭と同じときだけ、approve 済みとする。新しい commit が増えると、もう一度 verdict が必要になる。
-- 最新の commit に付いた verdict は、誰でも取り消せる（`lh pr withdraw`、画面の Withdraw verdict）。verdict がない状態に戻り、`verdict_withdrawn` のイベントを残す。元の verdict のイベントは消さない。approve で始まった job は止めない。
-- `require_resolved` が `true` のプロジェクトでは、未解決のコメントがあると approve とマージができない。`false` なら警告だけを出す。
+- 最新の commit に付いた verdict は、誰でも取り消せる（`lh pr withdraw`、画面の Withdraw verdict）。verdict を付ける前に戻り、`verdict_withdrawn` の event を残す。元の verdict の event は消さない。approve で始まった job は止めない。
+- `require_resolved` が `true` のプロジェクトでは、unresolved の comment があると approve とマージができない。`false` なら警告だけを出す。
 
 ### コンフリクト
 
@@ -201,16 +206,16 @@ proposal の画面と `lh pr show` は、`mergeable`、`conflicting`（ファイ
 
 ブランチの削除に失敗しても、マージは成功とする。削除したブランチのファイル一覧は画面から見られなくなる。proposal の diff と当時のファイルは見られる。
 
-## コメント
+## comment
 
-- スレッドは、基本的には最初のコメントについて話す場所である。
-- 返信は 1 段だけ。返信への返信は、同じスレッドの末尾に付く。
-- resolve はスレッドの先頭のコメントに付く。issue のコメントも CLI と API で resolve できる。画面の Resolve ボタンは proposal のコメントにだけ出す。
+- スレッドは、基本的には最初の comment について話す場所である。
+- reply は 1 段だけ。reply への reply は、同じスレッドの末尾に付く。
+- resolve はスレッドの先頭の comment に付く。issue の comment も CLI と API で resolve できる。画面の Resolve ボタンは proposal の comment にだけ出す。
 - AI のレビューは `security`、`performance`、`style` などの分類を付けられる。
 
-### リアクション
+### reaction
 
-issue と proposal の本文、コメント、返信に付けられる。短い返信の代わりに使う。
+issue と proposal の本文、comment、reply に付けられる。短い reply の代わりに使う。
 
 | 表示 | CLI の名前 | 伝わること |
 |---|---|---|
@@ -222,8 +227,8 @@ issue と proposal の本文、コメント、返信に付けられる。短い�
 
 - 左下のアイコンを押すと、5 つの絵文字が出る。選ぶと付き、同じものをもう一度選ぶと外れる。ほかの場所を押すか Esc で閉じる。
 - 付いたものは、絵文字と付けた人の名前を並べて表示する。
-- 1 つの本文やコメントに付けられるのは、1 人 1 つ。別のものを選ぶと入れ替わる。付けた人だけが外せる。
-- verdict、resolve、未解決の数、Updated は変えない。
+- 1 つの本文や comment に付けられるのは、1 人 1 つ。別のものを選ぶと入れ替わる。付けた人だけが外せる。
+- verdict、resolve、unresolved の数、Updated は変えない。
 - 削除したものには付けられない。
 
 ## AI への確認の依頼
@@ -232,8 +237,8 @@ issue と proposal を AI に見てもらう。`Ask agent` を押すと依頼に
 
 - 編集しただけでは依頼にならない。
 - 1 つの item で待てる依頼は 1 つ。AI が見るまでは取り消せる。
-- 依頼、取り消し、AI が見たことは、イベントに残す。どれも Updated を変えない。
-- 画面の見出しに、`waiting for agent`、AI が見たら `Seen by claude-code` と時刻を出す。AI がその後にコメントすると消す。
+- 依頼、取り消し、AI が見たことは、event に残す。どれも Updated を変えない。
+- 画面の見出しに、`waiting for agent`、AI が見たら `Seen by claude-code` と時刻を出す。AI がその後に comment すると消す。
 
 ### AI が見る
 
@@ -242,11 +247,11 @@ AI が `lh pr show 13`（issue なら `lh issue show 13`）を実行すると、
 `lh pr show 13` は、先頭に次の 2 つを出し、その後に今の内容をすべて出す。`--json` では `request` と `changes` に入れる。どちらも、なければ `null`。人が実行したときは、`changes` は `null`。
 
 - 依頼した人と、添えた一言
-- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しいコメントと編集されたコメント、resolve、verdict、状態の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
+- その AI が最後にこの item を見るか書くかした時点からの、ほかの人による変更。タイトルと本文の差分、新しい comment と編集された comment、resolve、verdict、state の変更、新しい commit。commit は誰が作ったか分からないので、時刻だけで選ぶ
 
 ### AI への届け方
 
-| AI の状態 | 届け方 |
+| AI がしていること | 届け方 |
 |---|---|
 | その item を扱っていて作業中 | `PostToolUse` の hook。次のツールの実行後に知らせる |
 | 待機中で、`lh agent wait` を動かしている | `lh agent wait` が終了し、AI が動き出す |
@@ -275,23 +280,23 @@ AI が `lh pr show 13`（issue なら `lh issue show 13`）を実行すると、
 
 ## 編集と削除
 
-issue、proposal、コメントは、書いた人が編集と削除をできる。`agent` が書いたものは、`human` も編集できる。`agent` は、ほかの人が書いたものを編集できない。削除は書いた人だけができる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
+issue、proposal、comment は、書いた人が編集と削除をできる。`agent` が書いたものは、`human` も編集できる。`agent` は、ほかの人が書いたものを編集できない。削除は書いた人だけができる。種類と名前の両方が同じなら、同じ人とみなす。close、resolve、verdict、リンクなど、文章を変えない操作は誰でもできる。
 
 - **編集:** タイトルと本文を変えられる。前の文章と編集した人を履歴に残し、画面では `edited` を付ける。
-- **コメントの削除:** 本文の代わりに `deleted` と表示する。返信は残る。削除したコメントは未解決に数えない。resolve と unresolve はできない。
+- **comment の削除:** 本文の代わりに `deleted` と表示する。reply は残る。削除した comment は unresolved に数えない。resolve と unresolve はできない。
 - **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open なら同時に閉じる。git のブランチは残す。
 - ほかの issue が依存している issue は削除できない。
-- 削除したものは編集できず、コメントも付けられない。
+- 削除したものは編集できず、comment も付けられない。
 
 履歴は `edited` / `deleted` のクリックと `lh issue history` / `lh pr history` で見られる。編集前と削除前の文章を、編集か削除をした人と一緒にすべて表示する。
 
-## 添付
+## attachment
 
 - 本体は DB に入れる。1 MB ずつの blob に分けて `file_parts` に置き、動画のシークでは必要な部分だけを読む。
 - 同じ内容は 1 つだけ保存する。`attachments` は名前と種類を持ち、`files` を参照する。
 - 1 ファイル 100 MB まで。
 - 本文には `![画面](/files/5/login.webp)` の形で入る。
-- 添付を付けた人だけが、画面か `lh attach --delete <番号>` で削除できる。番号は `/files/5/…` の `5`。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
+- attachment を付けた人だけが、画面か `lh attach --delete <番号>` で削除できる。番号は `/files/5/…` の `5`。削除すると、ほかに使っている attachment がない本体も消える。attachment の履歴は残さない。
 
 ### 画像の変換
 
@@ -323,7 +328,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 |---|---|---|
 | `repository_name` | ディレクトリ名 | 画面に出す名前。`lh init <name>` で初期値を変えられる |
 | `base_branch` | `main` か `master` | ブランチの作成元とマージ先。空なら `main` か `master` のうちあるもの。`lh init` は空で書き、今のブランチを使わない |
-| `require_resolved` | `false` | 未解決のコメントがあれば approve とマージを止める |
+| `require_resolved` | `false` | unresolved の comment があれば approve とマージを止める |
 | `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
 | `version` | | ファイルを書いた lh のバージョン（読み取り専用） |
 
@@ -343,7 +348,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 | `strict_port` | `false` | `true` なら、ポートが使われているときにエラーで止める |
 | `time_zone` | 空 | 画面の時刻を表示するタイムゾーン（IANA の名前。例: `Asia/Tokyo`）。空ならブラウザのタイムゾーン。ブラウザが知らない名前も、ブラウザのタイムゾーンで表示する |
 | `max_runs` | `0` | すべてのプロジェクトを合わせて、同時に実行する command の数。1 から 256。`0` なら CPU のコア数の半分（1 以上） |
-| `projects` | なし | 登録したプロジェクト。`name` は管理名、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
+| `projects` | なし | 登録したプロジェクト。`name` は URL に使う名前、`path` はプロジェクトのルートの絶対パス、`visible` はダッシュボードに出すか |
 
 - 知らないキーは読むときに無視し、書き直すと消える。
 - 書き換えは、同じフォルダの空のファイル `config.lock` を `flock` でノンブロッキングでロックしてから行う。ロックが取れなければエラーで終わる。ロック、読み込み、変更、一時ファイルに書いてリネーム、ロックの解除の順。
@@ -354,18 +359,18 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - `lh init` と `lh update` が、プロジェクトのルートを登録する。登録と解除だけのコマンドはない。`lh uninstall` は登録を外し、古い版のファイルを `lh update` と同じように片付ける。Claude Code のファイルは `lh claude uninstall` で外す。`lh uninstall --purge` は、`.localhub/worktrees/` に worktree があれば断る。
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
-- 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
-- 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
+- 登録したプロジェクトは `name` を持ち、URL に使う。初期値は `repository_name`（初期値はディレクトリ名）。`--name <name>` で変えられる。
+- `name` は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
 - 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。Global Settings の画面の「Remove」で登録を外せる。ファイルは消さない。
 
 ### lh serve
 
 - どのフォルダで起動しても、登録したすべてのプロジェクトを扱う。
-- 最初に開くページ（`--no-open` なら表示する URL）は、対象プロジェクトの Overview（`/projects/<管理名>/`）。対象プロジェクトは、`--root` があればそのフォルダ、なければ今のフォルダから上にたどって見つけた `.localhub/` のプロジェクト。プロジェクトの外か、対象プロジェクトが未登録ならダッシュボード（`/`）を開く。未登録のときは `lh update` で登録するよう表示する。
+- 最初に開くページ（`--no-open` なら表示する URL）は、対象プロジェクトの Overview（`/projects/<name>/`）。対象プロジェクトは、`--root` があればそのフォルダ、なければ今のフォルダから上にたどって見つけた `.localhub/` のプロジェクト。プロジェクトの外か、対象プロジェクトが未登録ならダッシュボード（`/`）を開く。未登録のときは `lh update` で登録するよう表示する。
 - すでに動いていれば、動いている serve で同じページを開いて終わる。
 - ポートは `port`。使われていれば、空いているポートで開いて表示する。`strict_port` が `true` ならエラーで止まる。`--port` はこの回だけ `port` の代わりになる。
-- リクエストごとに、管理名から登録フォルダを引き、そのプロジェクトの `.localhub/` と git を使う。そのプロジェクトで lh のほかのプロセスが動いていなくてもよい。
-- command の実行と worktree も、管理名から引いた登録フォルダと、その `.localhub/` の下で行う。
+- リクエストごとに、`name` から登録フォルダを引き、そのプロジェクトの `.localhub/` と git を使う。そのプロジェクトで lh のほかのプロセスが動いていなくてもよい。
+- command の実行と worktree も、`name` から引いた登録フォルダと、その `.localhub/` の下で行う。
 - プロジェクトの DB のスキーマが新しすぎるなど、開けないプロジェクトは、ダッシュボードに理由を出し、ほかのプロジェクトは使える。
 
 #### 変更の見張り
@@ -387,19 +392,19 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 ### URL
 
 - どの起動方法でも、同じ形の URL を使う。
-- プロジェクトのページは `/projects/<管理名>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
+- プロジェクトのページは `/projects/<name>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
 - `/` はダッシュボード、`/settings` は Global Settings。どちらもプロジェクトの外。
-- `lh issue show 13 --web` などが開く URL も、`/projects/<管理名>/13` の形。
+- `lh issue show 13 --web` などが開く URL も、`/projects/<name>/13` の形。
 - プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
 
 ### ダッシュボード
 
-- プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、コメント、run のどれかが最後に変わった時刻。
-- カードには、管理名、`repository_name`、開いている issue と proposal の件数、最後に動きがあった時刻、パスを出す。押すとそのプロジェクトの Overview を開く。
+- プロジェクトごとのカードを、最後に動きがあった順に並べる。動きは、item、comment、run のどれかが最後に変わった時刻。
+- カードには、`name`、`repository_name`、開いている issue と proposal の件数、最後に動きがあった時刻、パスを出す。押すとそのプロジェクトの Overview を開く。
 - `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
 - カードの `.localhub/` の行には、`.localhub/` を最後に最新にした lh の版（`.localhub/config` の `version`）と、`.localhub/` のファイルの大きさを出す（`.localhub/ · lh 0.9.1 · 24 MB`）。インストールされた lh より古ければ「needs update」と付ける。
 - 大きさは、`.localhub/worktrees/` と `.localhub/cache/` を除いたもの、`.localhub/worktrees/` のもの、`.localhub/cache/` のものを分けて数える。worktree かキャッシュがあれば、その大きさを「worktrees 1.2 GB · cache 310 MB」の行に出す。
-- worktree があれば、カードに「Clean」ボタンを置く。押すと `POST /api/projects/<管理名>/clean`（`cache` は `false`）で片付け（「片付け」）、大きさを読み直す。
+- worktree があれば、カードに「Clean」ボタンを置く。押すと `POST /api/projects/<name>/clean`（`cache` は `false`）で片付け（「片付け」）、大きさを読み直す。
   - フォルダをたどってファイルの大きさを足す。シンボリックリンクはたどらず、読めないものは飛ばす。
   - 大きなプロジェクトではたどるのに時間がかかる（2 GB、25,000 ファイルで約 65 ms）ので、カードの一覧とは別の API で、カードごとにあとから読む。serve はリクエストに答える間のロックを外してからたどるので、ほかのリクエストを待たせない。
 
@@ -417,7 +422,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
 - `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
-- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。フォルダがないプロジェクトにだけ「Remove」を出し、確認してから登録を外す。
+- 登録したプロジェクトの、`name`、パス、`visible` を見られる。`name` と `visible` を変えられる。フォルダがないプロジェクトにだけ「Remove」を出し、確認してから登録を外す。
 
 ## policy と memory
 
@@ -471,7 +476,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 
 ### hook
 
-| イベント | コマンド |
+| event | コマンド |
 |---|---|
 | `SessionStart`（`startup`、`resume`、`clear`、`compact`） | `lh hook session-start` |
 | `PostToolUse`（`Write`、`Edit`） | `lh hook track` |
@@ -533,8 +538,8 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 
 ### run
 
-- 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
-- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。worktree を用意できないなど、command を始める前に job が終わったときは、その run も同じ状態で終える。
+- 起動、対象の commit、開始と終了の時刻、終了コード、state を DB に記録する。state は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。worktree を用意できないなど、command を始める前に job が終わったときは、その run も同じ state で終える。
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。
@@ -632,13 +637,13 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
-- ない関連、リンク、リアクション、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
+- ない関連、リンク、reaction、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
 - `list`、`show`、`cancel`、`clean` は command の名前に使えない。
 - `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
-- `lh issue unlink` は、issue からブランチを外す。git のブランチは残す。削除した issue からも外せるので、そのブランチを別の issue につなげられる。イベントは残さない。
+- `lh issue unlink` は、issue からブランチを外す。git のブランチは残す。削除した issue からも外せるので、そのブランチを別の issue につなげられる。event は残さない。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。
 - 読むだけのコマンドは `--json` を受け取り、文字の代わりに JSON を 1 行で出す。API に同じものがあれば、その応答と同じ形。API にないもの（`lh status` など）は、API と同じ camelCase のキーを使う。
 
@@ -649,10 +654,10 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 - 外部キーを検査する（sqbyte の初期値）。
 - 書き込みは lh のロックを取り、`BEGIN IMMEDIATE` で 1 つのトランザクションにまとめる。git の操作を伴うときも、同じロックの中で行う。
 - 時刻は UTC の `2026-01-31T09:15:00Z` 形式。
-- `PRAGMA auto_vacuum = full` で作る。添付を削除すると、DB のファイルも小さくなる。
+- `PRAGMA auto_vacuum = full` で作る。attachment を削除すると、DB のファイルも小さくなる。
 - スキーマのバージョンは `PRAGMA user_version` に入れる。古いバージョンの DB は、開いたときに 1 つのトランザクションで最新にする。`lh` が知らない新しいバージョンの DB は開かず、`lh` の更新を求める。
 - trigger を持たないバージョンの DB を最新にするとき、Proposal Check の設定は trigger `proposal-check`（event `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定は trigger `after-merge`（event `merged`）にする。command がない設定は移さない。過去の job と run は、これらの trigger のものにする。
-- mark を状態と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
+- mark を state と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
 - 最新にする間は外部キーの検査を止め、テーブルを作り直す。コミットの前に `PRAGMA foreign_key_check` で確かめる。
 - `config`、`policy.md`、`memory/` はファイルのまま。run のログは `logs/` にファイルで置く。
 
@@ -693,35 +698,35 @@ erDiagram
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue か label が消えると一緒に消える。
 
-- `items.updated_at` は、item、コメント、イベント、添付のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、リアクション、AI への依頼では変わらない。
+- `items.updated_at` は、item、comment、event、attachment のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、reaction、AI への依頼では変わらない。
 - `visits` は、AI がその item を `lh issue show` か `lh pr show` で最後に見た時刻を持つ。
-- `reactions.comment_id` が NULL なら item へのリアクション。
+- `reactions.comment_id` が NULL なら item への reaction。
 - `revisions` は編集前の文章を 1 回の編集につき 1 行持つ。`comment_id` が NULL なら item の文章。`replaced_by_kind` と `replaced_by` は編集か削除をした人。
-- 削除は `is_deleted` を 1 にし、`deleted` のイベントを残す。行と文章は消さない。
-- `closed` のイベントの `detail` に、閉じる前の mark（`draft`、`blocked`）か、mark がなければ `open` を入れる。`reopen` はこれを使う。
+- 削除は `is_deleted` を 1 にし、`deleted` の event を残す。行と文章は消さない。
+- `closed` の event の `detail` に、閉じる前の mark（`draft`、`blocked`）か、mark がなければ `open` を入れる。`reopen` はこれを使う。
 - `proposals.base_commit` と `head_commit` は、マージまたは close の時点で書く。open の間は git から求める。
 
 ## API
 
 `lh serve` が `/api/` で返す。画面は `lh` と同じバイナリに入っているので、API にバージョンは付けない。応答の形は [`web/src/api/types.ts`](../web/src/api/types.ts) に、API のコードは [`src/api/`](../src/api/) にある。
 
-- プロジェクトの API は `/api/projects/<管理名>/` の下。下の表のパスは、この下からのもの（`/api/projects/sqbyte/items`）。
+- プロジェクトの API は `/api/projects/<name>/` の下。下の表のパスは、この下からのもの（`/api/projects/sqbyte/items`）。
 - プロジェクトの外の API:
 
 | メソッドとパス | 内容 |
 |---|---|
 | `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`isMissing` はフォルダがないか。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
-| `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
+| `GET /api/projects/<name>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
 | `GET /api/update` | 動いている版、インストールされた lh の版（実行できなければ `null`）、ファイルがそれより古いプロジェクト、`POST` のあとに `lh serve` を起動し直すか |
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
-| `PATCH /api/projects/<管理名>/registration` | 管理名と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
-| `DELETE /api/projects/<管理名>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
+| `PATCH /api/projects/<name>/registration` | `name` と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
+| `DELETE /api/projects/<name>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
 - global settings のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
-- 開けないプロジェクトの API は 409 `project_unavailable`、登録にない管理名は 404 `not_found`。
+- 開けないプロジェクトの API は 409 `project_unavailable`、登録にない `name` は 404 `not_found`。
 
 ### 共通
 
@@ -729,7 +734,7 @@ erDiagram
 - JSON のキーは camelCase。
 - GET 以外の JSON の応答は、変更後の item 全体を返す。
 - 編集は、読み込んだときの `revision`（編集した回数）を送る。保存されている値と違えば 409 `edit_conflict` を返す。
-- 削除したコメントと item は `isDeleted` が `true` で、`body` と `bodyHtml` が `null` になる。item の `title` は残る。
+- 削除した comment と item は `isDeleted` が `true` で、`body` と `bodyHtml` が `null` になる。item の `title` は残る。
 
 エラーの形:
 
@@ -779,10 +784,10 @@ erDiagram
 | `POST /api/issues` | `title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | 省いたものは `lh pr create` と同じ初期値になる。`branch` を省けるのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
-| `GET /api/items/13` | item とコメント、時系列 |
+| `GET /api/items/13` | item と comment、時系列 |
 | `PATCH /api/items/13` | タイトルと本文 |
 | `DELETE /api/items/13` | 削除 |
-| `GET /api/items/13/revisions?comment=2` | 履歴を古い順に。`comment` を省くと item の履歴。`title` はコメントでは `null` |
+| `GET /api/items/13/revisions?comment=2` | 履歴を古い順に。`comment` を省くと item の履歴。`title` は comment では `null` |
 | `PUT /api/items/13/state` | `closed` で閉じ、`open` で reopen する |
 | `PUT /api/items/13/branch` | open の proposal のブランチを決める |
 | `PUT /api/items/3/blocked` | blocked の mark を理由と付ける。`null` で外す。open の issue だけ |
@@ -793,12 +798,12 @@ erDiagram
 | `POST /api/labels` | `color` を省くと、使っている label が一番少ない色にする。同じ名前があれば断る。応答は `GET /api/labels` と同じ |
 | `PATCH /api/labels?name=UI` | 名前と色。どちらも省ける。応答は `GET /api/labels` と同じ |
 | `DELETE /api/labels?name=UI` | label を削除し、issue から外す。応答は `GET /api/labels` と同じ |
-| `POST /api/items/13/comments` | `parent` は返信のときだけ。行コメントは、見ていた先頭 commit と位置を足す |
+| `POST /api/items/13/comments` | `parent` は reply のときだけ。行 comment は、見ていた先頭 commit と位置を足す |
 | `PATCH /api/items/13/comments/2` | 本文 |
 | `DELETE /api/items/13/comments/2` | 削除 |
 | `PUT /api/items/13/comments/2/resolved` | resolve、unresolve |
-| `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | リアクションを付ける。自分の前のリアクションと入れ替わる |
-| `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分のリアクションを外す |
+| `PUT /api/items/13/reactions/ok`、`PUT /api/items/13/comments/2/reactions/ok` | reaction を付ける。自分の前の reaction と入れ替わる |
+| `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分の reaction を外す |
 | `PUT /api/items/3/dependencies/2`、`DELETE /api/items/3/dependencies/2` | issue の依存先に #2 を足す、外す。循環する依存は 400 |
 | `PUT /api/items/3/related/4`、`DELETE /api/items/3/related/4` | issue どうしを関連付ける、外す。どちらの issue から見ても同じ |
 | `PUT /api/items/13/issues/3`、`DELETE /api/items/13/issues/3` | proposal に issue をリンクする、外す |
@@ -807,7 +812,7 @@ erDiagram
 | `POST /api/items/13/attachments?name=login.webp` | 本体をそのまま送る |
 | `GET /api/attachments/5/preview` | コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
-| `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
+| `GET /files/5/login.webp` | attachment の本体。`?download` でダウンロード |
 | `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff。省くと、`from` はベースブランチとの merge-base、`to` は先頭 commit |
 | `POST /api/proposals/13/verdicts` | verdict と、見ていた commit。verdict が `null` なら取り消す。取り消す verdict がなければ 409 `invalid_state` |
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
@@ -821,7 +826,7 @@ erDiagram
 
 `at` は、実在するブランチ名か commit で始まる部分と、残りのパスに分ける。git では `a` と `a/b` の 2 つのブランチを同時に作れないので、分け方は 1 つに決まる。応答の `ref` と `path` に、分けた結果を入れる。
 
-verdict、行コメント、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
+verdict、行 comment、コンフリクトの解決、マージは、見ていた commit を送り、ブランチの先頭と違えば 409 `stale_commit` を返す。
 
 一覧（`GET /api/items`）:
 
@@ -843,10 +848,10 @@ item（`GET /api/items/13`）:
 - `approveBlockers` は approve を止めている理由のエラーコード。
 - `isBehindBase` は、ブランチにないマージ先の commit があれば `true`。open の proposal 以外では `false`。
 - `mergeBlockers` はマージを止めている理由の `code` と `message`。マージと同じ処理で調べる。コンフリクトは含めず、`mergeability` で返す。draft でない open の proposal 以外と、ブランチが見つからないときは空。一覧には入れない。
-- `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
-- `excerpt` は、コメントを付けた commit での、その行までの 3 行。
+- `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の state に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
+- `excerpt` は、comment を付けた commit での、その行までの 3 行。
 - commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
-- イベントの `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）。
+- event の `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）。
 - issue の `dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
 
 解析済みの diff のファイル:
@@ -869,7 +874,7 @@ Markdown とリンク、シンタックスハイライト、diff の解析は Zi
 生の HTML のうち、画像の大きさを決める `<img>` だけは通す。
 
 - 形は `<img src="/files/5/a.webp" alt="…" width="100" height="80">`。末尾は `/>` でもよい。属性は `src`、`alt`、`width`、`height` だけ。`src` は必須で、ほかは省略できる。同じものは 1 回まで。値は `"` か `'` で囲む。
-- `src` は Markdown の画像と同じく、添付したファイル（`/files/…`）だけ。ほかのサイトの画像、`javascript:`、`data:` は通さない。
+- `src` は Markdown の画像と同じく、attachment（`/files/…`）だけ。ほかのサイトの画像、`javascript:`、`data:` は通さない。
 - `width` と `height` は数字、数字と `px`、数字と `%` のどれか。`100px` は `100` にし、`50%` はそのまま属性に入れる。
 - 元の文字列は使わず、lh が値をエスケープして `<img>` を組み立てる。ほかの属性、引用符のない値、ほかのタグがあれば、全体をエスケープしたままにする。コードの中ではコードのまま。
 - 画面では、`width` も `height` もない画像を小さく（幅 360px、高さ 240px まで、縦横比はそのまま）出す。クリックで大きく出し、もう一度のクリックで閉じる。`width` か `height` があればその大きさで出す（幅は本文の幅まで）。
@@ -885,12 +890,12 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 
 `web/` に置く。Bun、TypeScript、Solid 2、soluid、Vite を使う。
 
-下の表は、1 つのプロジェクトのページ。パスは `/projects/<管理名>` の下からのもの。`/` のダッシュボードと `/settings` の Global Settings は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
+下の表は、1 つのプロジェクトのページ。パスは `/projects/<name>` の下からのもの。`/` のダッシュボードと `/settings` の Global Settings は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
 
 | パス | 画面 |
 |---|---|
 | `/` | open の issue と proposal。proposal には次にすることを出す。見出しのクリックでソート |
-| `/issues`、`/proposals` | 一覧。状態、タイトル、type と label（issue だけ）、verdict（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
+| `/issues`、`/proposals` | 一覧。state、タイトル、type と label（issue だけ）、verdict（proposal だけ）で絞り込み、見出しのクリックでソート。条件は URL に入る |
 | `/issues/new`、`/proposals/new` | 作成 |
 | `/branches` | ブランチの一覧と作成、削除 |
 | `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイル。`file` がなければ最初のもの（README があれば README） |
@@ -906,7 +911,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/settings/triggers/<name>/edit` | trigger の編集と削除 |
 | `/settings/labels` | Labels タブ。label の一覧、追加、名前と色の変更、削除。issue の数から、その label の issue の一覧を開く |
 | `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定（マージの条件に入れる trigger を含む） |
-| `/13` | item。`/13#2` はコメント 2、`/13#unresolved` は最初の未解決のコメント |
+| `/13` | item。`/13#2` は comment 2、`/13#unresolved` は最初の unresolved の comment |
 | `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
 | `/13/conflicts` | コンフリクトの解決 |
 | `/13/commits` | proposal の commit 履歴 |
@@ -917,9 +922,9 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
 - 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
-- Edit と Delete は、「編集と削除」で許される人にだけ出す。本文とコメントは Markdown のまま、表示している場所で編集する。
-- `/proposals/new` は、最後に commit した、proposal のないブランチを選んだ状態で開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、`lh pr create` と同じ規則で決める。
-- コメントは Prev / Next で移動する。resolve すると次の未解決のコメントに移る。resolve 済みのスレッドは折りたたむ。
+- Edit と Delete は、「編集と削除」で許される人にだけ出す。本文と comment は Markdown のまま、表示している場所で編集する。
+- `/proposals/new` は、最後に commit した、proposal のないブランチを選んで開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、`lh pr create` と同じ規則で決める。
+- comment は Prev / Next で移動する。resolve すると次の unresolved の comment に移る。resolve 済みのスレッドは折りたたむ。
 - proposal のページは Conversation、Commits、Files のタブを持つ。コンフリクトがあれば Conflicts も出す。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
 - `/` の Next は、上から順に最初に当てはまるものを出す。押すとその作業の画面を開く。
 
@@ -927,7 +932,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 |---|---|
 | open で、変更を依頼した | Waiting for changes（リンクなし） |
 | open で、コンフリクトがある | Resolve conflicts |
-| 未解決のコメントがある | Resolve 2 comments |
+| unresolved の comment がある | Resolve 2 comments |
 | draft | Finish the draft |
 | approve 済み | Merge |
 | それ以外 | Review |
@@ -935,9 +940,9 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - `/issues` は、一覧と依存関係のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その依存先を全件並べる。複数の issue から依存されていれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。一番上の段には、どの issue からも依存されていない issue を出す。絞り込みで依存元が隠れている issue も、一番上の段に出す。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。ブランチが見つからないときは、Approve と Request changes も押せなくする。worktree の変更は `/api/revision` に出ないので、未 commit の変更で止まっているときは、ウィンドウに戻ったときに読み直す。
 - issue と proposal の右側（label、リンクなど）は、本文をスクロールしても画面に残る。画面より長ければ、右側だけでスクロールできる。幅が 900px 以下なら本文の下に全体を出す。
-- Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
-- Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
-- 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。
+- Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行に comment できる。
+- Files での comment の位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルの comment と item 全体への comment は出さず、unresolved の件数を Conversation へのリンクで出す。
+- 行 comment のファイル名は、comment を付けた commit のファイルのその行にリンクする。
 - ブランチのページは Commits と Files のタブを持ち、Commits を先に開く。
 
 ### ビルド
@@ -955,8 +960,8 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 |---|---|
 | DB、Markdown、diff、行の位置合わせ | Zig のユニットテスト |
 | CLI と git の操作、API | `scripts/e2e.sh` |
-| 時系列、次の未解決コメント、ソート、コンフリクトの選択から内容を作る処理 | `bun test` |
-| 一覧を開く、コメント、resolve、approve | Lightpanda |
+| 時系列、次の unresolved comment、ソート、コンフリクトの選択から内容を作る処理 | `bun test` |
+| 一覧を開く、comment、resolve、approve | Lightpanda |
 
 Lightpanda は描画しないので、スクロール位置と見た目は自動テストの対象にしない。
 
@@ -974,13 +979,13 @@ Lightpanda は描画しないので、スクロール位置と見た目は自動
 | issue | 同じ番号の issue |
 | 同じブランチの review | 1 つの proposal。`next_issue_id` から順に番号を付ける。merged の review で区切り、その後の review は次の proposal にする |
 | ブランチの記録がない review | 1 件ずつ、closed の proposal |
-| 指摘と返信 | その review の commit へのコメントと返信。分類は視点の名前 |
-| verdict | `approved` / `changes_requested` のイベント |
-| `diff.patch` | 添付ファイル `review-<番号>.patch` |
+| 指摘と reply | その review の commit への comment と reply。分類は視点の名前 |
+| verdict | `approved` / `changes_requested` の event |
+| `diff.patch` | attachment `review-<番号>.patch` |
 | `review#2` という表記 | 本文は変えず、`legacy_reviews` で対応する proposal にリンクする |
 
-書いた人の記録がないものは、視点が `human` の指摘と issue を `human`（`user_name`）、ほかの指摘と proposal を `agent`（`claude-code`）にする。返信と issue のコメントは `human` にする。
+書いた人の記録がないものは、視点が `human` の指摘と issue を `human`（`user_name`）、ほかの指摘と proposal を `agent`（`claude-code`）にする。reply と issue の comment は `human` にする。
 
-proposal の状態は最後の review で決める。マージ済みなら merged の mark を付けて closed、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
+proposal の state は最後の review で決める。マージ済みなら merged の mark を付けて closed、cancel 済みか、ブランチがないか、ブランチに base にない commit がなければ closed、それ以外は open。タイトルは issue のタイトル、なければブランチ名。
 
-commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体へのコメントにする。
+commit の記録がない指摘は、ファイル名と行を本文の先頭に書き、item 全体への comment にする。
