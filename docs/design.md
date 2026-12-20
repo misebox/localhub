@@ -835,6 +835,7 @@ item（`GET /api/items/13`）:
 - ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
 - `verdict` は最新の commit に付いた最後のもの（「verdict」）。
 - `approveBlockers` は approve を止めている理由のエラーコード。
+- `mergeBlockers` はマージを止めている理由の `code` と `message`。マージと同じ処理で調べる。コンフリクトは含めず、`mergeability` で返す。draft でない open の proposal 以外と、ブランチが見つからないときは空。一覧には入れない。
 - `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の状態に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、コメントを付けた commit での、その行までの 3 行。
 - commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
@@ -925,7 +926,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | それ以外 | Review |
 
 - `/issues` は、一覧と依存関係のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その依存先を全件並べる。複数の issue から依存されていれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。一番上の段には、どの issue からも依存されていない issue を出す。絞り込みで依存元が隠れている issue も、一番上の段に出す。
-- proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。
+- proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。ブランチが見つからないときは、Approve と Request changes も押せなくする。worktree の変更は `/api/revision` に出ないので、未 commit の変更で止まっているときは、ウィンドウに戻ったときに読み直す。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行にコメントできる。
 - Files でのコメントの位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルのコメントと item 全体へのコメントは出さず、未解決の件数を Conversation へのリンクで出す。
 - 行コメントのファイル名は、コメントを付けた commit のファイルのその行にリンクする。

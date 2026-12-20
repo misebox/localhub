@@ -229,7 +229,7 @@ pub fn listUnresolved(db: *Db, arena: Allocator, id: u32) ![]u32 {
     return numbers;
 }
 
-fn checkResolved(db: *Db, arena: Allocator, id: u32) !void {
+pub fn checkResolved(db: *Db, arena: Allocator, id: u32) !void {
     const unresolved = try listUnresolved(db, arena, id);
     if (unresolved.len == 0) return;
     var list_text: std.ArrayList(u8) = .empty;
@@ -242,16 +242,10 @@ pub fn isReady(item: items.Item) bool {
     return item.state == .open and item.mark != .draft;
 }
 
-pub const MergeCheck = struct { head: []const u8, requires_resolved: bool };
-
-/// Refuses a merge that the state, the verdict or the comments do not allow.
-pub fn checkMergeable(db: *Db, arena: Allocator, id: u32, check: MergeCheck) !void {
-    const item = try items.getLiveOf(db, arena, id, .proposal);
-    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft can be merged");
-    if (try verdictAt(db, arena, id, check.head) != .approved) {
+pub fn checkApproved(db: *Db, arena: Allocator, id: u32, head: []const u8) !void {
+    if (try verdictAt(db, arena, id, head) != .approved) {
         return db.refuse(error.NotApproved, "#{d} is not approved at its newest commit", .{id});
     }
-    if (check.requires_resolved) try checkResolved(db, arena, id);
 }
 
 /// Records a merge that git has done.

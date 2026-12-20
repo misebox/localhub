@@ -121,6 +121,8 @@ test("a required trigger that matches stops a merge until the newest commit pass
   const failedCheck = failed.jobs.find((job) => job.trigger === "check");
   expect(failedCheck?.state).toBe("failed");
   expect(failedCheck?.runs.map((run) => run.name)).toEqual(["broken"]);
+  const blockers = failed.mergeBlockers.map((blocker) => blocker.code);
+  expect(blockers).toEqual(["not_approved", "check_not_passed"]);
 
   await api.send("POST", "proposals/118/verdicts", {
     verdict: "approved",

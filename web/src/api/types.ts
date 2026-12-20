@@ -258,6 +258,8 @@ export interface Proposal extends ItemBase {
   verdict: Verdict | null;
   /** Error codes of what stops an approval, such as `unresolved_comments`. */
   approveBlockers: string[];
+  /** What stops a merge besides conflicts; empty unless it is open and no draft. */
+  mergeBlockers: { code: string; message: string }[];
   mergeability: {
     status: Mergeability;
     /** The files with conflicts. */

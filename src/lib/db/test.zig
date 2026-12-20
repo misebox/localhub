@@ -407,12 +407,12 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     const approval: proposals.Judgement = .{ .verdict = .approved, .head = commits.head, .requires_resolved = true };
     try testing.expectError(error.UnresolvedComments, proposals.judge(db, arena, id, approval, user));
     try comments.setResolved(db, arena, id, 1, true, commits.head, user);
-    try testing.expectError(error.NotApproved, proposals.checkMergeable(db, arena, id, .{ .head = commits.head, .requires_resolved = true }));
+    try testing.expectError(error.NotApproved, proposals.checkApproved(db, arena, id, commits.head));
     try proposals.judge(db, arena, id, approval, user);
     try testing.expectEqual(.approved, try proposals.verdictAt(db, arena, id, commits.head));
     try testing.expectEqual(null, try proposals.verdictAt(db, arena, id, "newer"));
 
-    try proposals.checkMergeable(db, arena, id, .{ .head = commits.head, .requires_resolved = true });
+    try proposals.checkApproved(db, arena, id, commits.head);
     try proposals.recordMerge(db, id, commits, "abcdef", user);
     try testing.expectEqualSlices(u32, &.{done}, try proposals.closeFinishedIssues(db, arena, id, user));
     try testing.expectEqualStrings("closed (merged)", try f.stateOf(id));
