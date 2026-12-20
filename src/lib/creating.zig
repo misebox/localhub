@@ -1,4 +1,5 @@
-//! Creates issues and proposals, for the commands and the pages.
+//! Creates issues and proposals, sets the branch of a proposal and reopens it, for
+//! the commands and the pages.
 
 const std = @import("std");
 const App = @import("app.zig").App;
@@ -65,6 +66,32 @@ pub fn createProposal(app: *App, new: NewProposal) !u32 {
     // Keeps its newest commit from being deleted by git.
     _ = try app.commitsOf(id);
     return id;
+}
+
+/// Gives an open proposal its branch, or another one, such as after a rename. The
+/// branch has to fit as it does for a new proposal. Belongs in a transaction.
+pub fn setBranch(app: *App, id: u32, branch: []const u8) !void {
+    const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
+    const proposal = try proposals.get(&app.db, app.arena, id);
+    if (std.mem.eql(u8, branch, proposal.base_branch)) {
+        return app.db.refuse(error.InvalidRequest, "#{d} merges into {s}", .{ id, branch });
+    }
+    _ = try firstSubject(app, branch, proposal.base_branch, item.mark == .draft);
+    try proposals.setBranch(&app.db, app.arena, id, branch, app.by);
+    // Keeps its newest commit from being deleted by git.
+    _ = try app.commitsOf(id);
+}
+
+/// Refuses if the branch is gone: reopening clears the recorded commits, and
+/// without the branch there are no others. Belongs in a transaction.
+pub fn reopenProposal(app: *App, id: u32) !void {
+    const closed = try proposals.get(&app.db, app.arena, id);
+    try proposals.reopen(&app.db, app.arena, id, app.by);
+    const branch = closed.branch orelse return;
+    if (try branches.tip(app.arena, app.io, branch) != null) return;
+    const head = closed.head_commit orelse
+        return app.db.refuse(error.InvalidState, "the branch {s} is gone", .{branch});
+    return app.db.refuse(error.InvalidState, "the branch {s} is gone: bring it back with `git branch {s} {s}`", .{ branch, branch, head[0..10] });
 }
 
 /// The base of a branch as its issue has it, or else the base branch of the project.

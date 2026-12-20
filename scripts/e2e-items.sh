@@ -130,7 +130,9 @@ has "Linked #3 and #2"
 ok "$lh" issue show 1
 has "Related: #3 "
 ok "$lh" issue unrelate 1 3
-ok "$lh" issue unrelate 3 2
+ok "$lh" issue unrelate 3 1 2
+has "No change: #3 and #1 are not linked"
+has "Unlinked #3 and #2"
 ok "$lh" issue show 3
 lacks "Related"
 
@@ -180,7 +182,10 @@ ok "$lh" issue show 1
 has "#1.1 helper"
 has "(e2e: Not sure)"
 has "#1.2 e2e"
+ok "$lh" comment react 1.1 ok --remove
+has "No change: you have no such reaction on #1.1"
 ok "$lh" comment react 1.1 not-sure --remove
+has "Removed your reaction from #1.1"
 # A person edits what an agent wrote, but only the author deletes it.
 ok "$lh" comment edit 1.1 --body "progress, fixed"
 ok "$lh" issue history 1.1
@@ -373,6 +378,8 @@ ok "$lh" pr merge 8
 has "kept feature/base: #9 merges into it"
 lacks "Closed #3"
 ok "$lh" pr unlink 9 3
+ok "$lh" pr unlink 9 3
+has "No change: #9 and #3 are not linked"
 ok "$lh" pr link 9 3 4
 ok "$lh" issue show 4
 has "Proposals: #9"
@@ -384,18 +391,71 @@ git branch -m feature/top feature/renamed
 ok "$lh" pr show 9
 has "the branch is gone"
 ok "$lh" pr close 9
+# Reopening would lose the recorded commits without the branch.
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
+ok "$lh" pr close 9
+git branch -qD feature/top
+ng "$lh" pr reopen 9
+has "the branch feature/top is gone: bring it back with \`git branch feature/top $(git rev-parse feature/renamed | cut -c1-10)\`"
+ok "$lh" pr show 9
+has "closed proposal"
+has "Add top"
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
+
+# An open proposal can get another branch, and a draft its first one.
+ng "$lh" pr edit 9 --branch nope
+has "branch nope does not exist"
+ng "$lh" pr edit 9 --branch feature/base
+has "#9 merges into feature/base"
+ok "$lh" pr edit 9 --branch feature/renamed
+ok "$lh" pr show 9
+has "Branch: feature/renamed into feature/base"
+has "Add top"
+ok "$lh" pr create --draft --title "Needs a branch"
+ng "$lh" pr edit 10 --branch feature/renamed
+has "feature/renamed already has #9"
+ng "$lh" pr edit 10 --branch main
+has "#10 merges into main"
+ok "$lh" pr edit 10 --branch feature/top
+ok "$lh" pr ready 10
+ok "$lh" pr close 10
+ng "$lh" pr edit 10 --branch feature/renamed
+has "only an open proposal can get another branch"
+ok "$lh" pr close 9
 
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main
 ok "$lh" issue link 2 feature/changelog
 ng "$lh" issue link 4 feature/changelog
 has "already a branch of #2"
+ng "$lh" issue unlink 4 feature/changelog
+has "feature/changelog is not a branch of #4"
+ok "$lh" issue unlink 2 feature/changelog
+ng "$lh" issue unlink 2 feature/changelog
+git show-ref --verify --quiet refs/heads/feature/changelog || fail "unlink deleted the branch"
+ok "$lh" issue link 4 feature/changelog
 printf '# Notes\n' >"$work/notes.md"
 ok "$lh" attach 2 "$work/notes.md"
 has "[notes.md](/files/1/notes.md)"
 ok "$lh" attach 2 "$work/notes.md"
 ok "$lh" issue show 2
-has "Attachment: notes.md (8 bytes)"
+has "Attachment: notes.md (8 bytes) /files/1/notes.md"
 ng "$lh" attach 2 "$work/nope.md"
+# Only the one who attached a file deletes it, and a refusal deletes none.
+ok as_agent "$lh" attach 2 "$work/notes.md"
+ng "$lh" attach --delete 1 3
+has "only helper can change it"
+ok "$lh" issue show 2
+has "/files/1/notes.md"
+ok as_agent "$lh" attach --delete 3
+has "Deleted notes.md from #2"
+ok "$lh" attach --delete 1 2
+ng "$lh" attach --delete 1
+has "there is no attachment 1"
+ng "$lh" attach --delete
+ok "$lh" issue show 2
+lacks "Attachment:"
 clean
 

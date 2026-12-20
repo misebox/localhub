@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Job, Proposal } from "../api/types.ts";
+import type { Proposal } from "../api/types.ts";
 import { canSquash, listApproveProblems, listMergeProblems } from "./proposal.ts";
 import { testComment, testCommit } from "./testData.ts";
 
@@ -20,6 +20,7 @@ const proposal: Proposal = {
   commits: [],
   verdict: "approved",
   approveBlockers: [],
+  mergeBlockers: [],
   mergeability: { status: "mergeable", paths: [] },
   jobs: [],
   reactions: [],
@@ -42,38 +43,20 @@ test("every problem is named", () => {
     ...proposal,
     verdict: null,
     approveBlockers: ["unresolved_comments"],
+    mergeBlockers: [
+      { code: "not_approved", message: "#13 is not approved at its newest commit" },
+      { code: "unresolved_comments", message: "unresolved comments: #13.1" },
+      { code: "check_not_passed", message: "#13: the trigger check is required and is not run" },
+    ],
     mergeability: { status: "conflicting", paths: ["a.ts"] },
   };
   expect(listApproveProblems(blocked)).toEqual(["1 comment to resolve first"]);
   expect(listMergeProblems(blocked)).toEqual([
     "Not approved",
     "1 comment to resolve first",
+    "the trigger check is required and is not run",
     "Conflicts with main",
   ]);
-});
-
-test("a required trigger stops a merge until the newest commit passes", () => {
-  const check: Job = {
-    id: 1,
-    trigger: "check",
-    event: "proposal",
-    isRequired: true,
-    state: "failed",
-    proposal: 13,
-    branch: "login",
-    commit: "a",
-    note: null,
-    runs: [],
-    createdAt: "2026-01-31T09:00:00Z",
-    finishedAt: "2026-01-31T09:01:00Z",
-  };
-  const problems = (job: Partial<Job>) =>
-    listMergeProblems({ ...proposal, jobs: [{ ...check, ...job }] });
-  expect(problems({})).toEqual(["check failed"]);
-  expect(problems({ isRequired: false })).toEqual([]);
-  expect(problems({ commit: "b" })).toEqual(["check has not run on the newest commit"]);
-  expect(problems({ state: "running" })).toEqual(["check is running"]);
-  expect(problems({ state: "succeeded" })).toEqual([]);
 });
 
 test("squashing is offered only with two or more commits on the branch", () => {

@@ -166,6 +166,9 @@ image smaller, write it as `<img src="/files/5/a.webp" width="300">` (also
 `alt`, `height`, and `px` or `%`). A PNG or JPEG is stored as WebP if
 `cwebp` is installed and makes it smaller. `--original` keeps it as it is.
 
+`lh attach --delete 5` deletes `/files/5/a.webp` if you attached it. The file
+cannot be restored.
+
 To read and write in a browser, run `lh serve` in a terminal of its own. Only
 this machine can connect, and nothing is sent anywhere. One `lh serve` shows
 every registered project: it opens this project's overview, and `/` lists all
@@ -204,6 +207,7 @@ instead of making a new one:
 
     lh issue link 16 feature/changelog              # base: base_branch
     lh issue link 16 feature/changelog --base develop
+    lh issue unlink 16 feature/changelog            # takes that back; the branch is kept
 
 While working:
 
@@ -236,6 +240,8 @@ On the issue branch, with the work committed:
 - A proposal is open or closed. `--draft` marks an open proposal as a draft,
   also before there is a branch. A draft cannot be approved or merged.
   `lh pr ready 2` takes the mark off, and `lh pr draft 2` puts it back.
+- `lh pr edit 2 --branch <name>` gives a draft its branch. Use it also after
+  `git branch -m`, because the proposal keeps the old name.
 - A merged proposal is closed and shown as `closed (merged)`.
 - A branch has one open proposal at a time.
 
@@ -298,7 +304,7 @@ To look at proposals:
 
 `lh pr close 2` closes a proposal without merging it, and `lh pr reopen 2`
 opens it again, as a draft if it was one. A merged proposal cannot be
-reopened. `lh pr link 2 4` connects it to another issue, and
+reopened, nor one whose branch is gone. `lh pr link 2 4` connects it to another issue, and
 `lh pr unlink 2 4` takes that back.
 
 `/lh-review` in Claude Code reviews a proposal from several perspectives and

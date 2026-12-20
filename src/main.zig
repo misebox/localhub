@@ -132,8 +132,8 @@ const usage =
     \\
     \\Issues and proposals share their numbers:
     \\  issue      create list show edit close reopen delete history
-    \\             start link depends relate unrelate label unlabel block unblock
-    \\             import
+    \\             start link unlink depends relate unrelate label unlabel
+    \\             block unblock import
     \\  pr         create list show edit close reopen delete history
     \\             diff ready draft approve request-changes withdraw check
     \\             update merge link unlink (also: proposal)

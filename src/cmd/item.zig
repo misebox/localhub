@@ -6,6 +6,7 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
@@ -87,7 +88,12 @@ fn verbOf(command: Command) []const u8 {
 fn syntax(command: Command, group: Group) []const u8 {
     return switch (command) {
         .show => "<id> [--json | --web [--no-open]]",
-        .edit => if (group == .comment) "<id>.<n> --body <text>" else "<id> [--title <title>] [--body <text>] [--type <type>]",
+        .edit => switch (group) {
+            .comment => "<id>.<n> --body <text>",
+            .issue => "<id> [--title <title>] [--body <text>] [--type <type>]",
+            .proposal => "<id> [--title <title>] [--body <text>] [--branch <name>]",
+            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] [--branch <name>]",
+        },
         .comment => "<id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "<id>.<n> <text>",
         .delete => if (group == .comment) "<id>.<n>" else "<id>",
@@ -114,7 +120,9 @@ fn about(command: Command) []const u8 {
         \\Change a title or a text you wrote. A human may also change what an agent
         \\wrote. The text before is kept in the history, with who changed it.
         \\--type: the type of an issue ("" for none; `lh issue --help` lists them).
-        \\Anyone may change the type.
+        \\--branch: the branch of an open proposal, for a draft made without one or
+        \\after a rename.
+        \\Anyone may change the type and the branch.
         ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -264,6 +272,7 @@ fn edit(app: *App, args: *Args) !void {
     var title: ?[]const u8 = null;
     var body: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
+    var branch: ?[]const u8 = null;
     while (args.next()) |arg| {
         if (args.option(arg, "--title")) |value| {
             title = value;
@@ -271,21 +280,29 @@ fn edit(app: *App, args: *Args) !void {
             body = value;
         } else if (args.option(arg, "--type")) |value| {
             issue_type = value;
+        } else if (args.option(arg, "--branch")) |value| {
+            branch = value;
         } else args.unexpected(arg);
     }
-    if (title == null and body == null and issue_type == null) args.fail();
+    if (title == null and body == null and issue_type == null and branch == null) args.fail();
 
     try app.begin();
     if (target.comment) |number| {
         if (title != null) app.fail("a comment has no title", .{});
         if (issue_type != null) app.fail("a comment has no type", .{});
+        if (branch != null) app.fail("a comment has no branch", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
         if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);
+        if (branch) |name| try creating.setBranch(app, target.item, name);
         if (title != null or body != null) try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
     }
     try app.commit();
     try printDone(app, "Updated", target);
+    if (branch) |name| {
+        try app.warnUncommitted(name);
+        proposal_mod.startTriggers(app, target.item, .proposal, null);
+    }
 }
 
 fn printDone(app: *App, done: []const u8, target: Target) !void {
@@ -366,6 +383,7 @@ fn delete(app: *App, args: *Args) !void {
     if (args.next()) |extra| args.unexpected(extra);
 
     try app.begin();
+    const item = try items.get(&app.db, app.arena, target.item);
     if (target.comment) |number| {
         try comments.delete(&app.db, app.arena, target.item, number, app.by);
     } else {
@@ -373,6 +391,9 @@ fn delete(app: *App, args: *Args) !void {
     }
     try app.commit();
     try printDone(app, "Deleted", target);
+    if (target.comment == null and item.kind == .proposal and item.state == .open) {
+        proposal_mod.startTriggers(app, target.item, .closed, null);
+    }
 }
 
 fn showHistory(app: *App, args: *Args) !void {
@@ -438,11 +459,20 @@ fn react(app: *App, args: *Args) !void {
     }
     const chosen = kind orelse args.fail();
 
+    var is_changed = true;
     try app.begin();
-    const change = if (is_removed) &items.unreact else &items.react;
-    try change(&app.db, app.arena, target.item, target.comment, chosen, app.by);
+    if (is_removed) {
+        is_changed = try items.unreact(&app.db, app.arena, target.item, target.comment, chosen, app.by);
+    } else try items.react(&app.db, app.arena, target.item, target.comment, chosen, app.by);
     try app.commit();
-    try printDone(app, if (is_removed) "Removed your reaction from" else "Reacted to", target);
+    const done = if (!is_changed) "No change: you have no such reaction on" else if (is_removed) "Removed your reaction from" else "Reacted to";
+    try printDone(app, done, target);
+}
+
+/// What linking two items, or removing their link, did.
+pub fn printLink(app: *App, is_linked: bool, id: u32, other: u32, is_changed: bool) !void {
+    if (!is_changed) return app.print("No change: #{d} and #{d} are not linked\n", .{ id, other });
+    try app.print("{s} #{d} and #{d}\n", .{ if (is_linked) "Linked" else "Unlinked", id, other });
 }
 
 fn parseReaction(text: []const u8) ?items.ReactionKind {
@@ -467,7 +497,7 @@ fn reopen(app: *App, id: u32) !void {
             if (item.mark == .blocked) app.fail("#{d} is blocked, not closed: use `lh issue unblock {d}`", .{ id, id });
             try db_mod.issues.reopen(&app.db, app.arena, id, app.by);
         },
-        .proposal => try db_mod.proposals.reopen(&app.db, app.arena, id, app.by),
+        .proposal => try creating.reopenProposal(app, id),
     }
     try app.commit();
     try app.print("Reopened #{d}\n", .{id});

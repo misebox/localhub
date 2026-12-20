@@ -26,8 +26,10 @@ test("every project is listed, and its API is under its name", async () => {
   const handle = createMockServer();
   const { body } = await send(handle, "GET", "/api/projects");
   const projects = (body as { projects: ProjectSummary[] }).projects;
-  expect(projects.map((p) => p.urlName).toSorted()).toEqual(["example", "my-app"]);
-  expect(projects.every((p) => p.openIssues > 0 && p.problem === null)).toBe(true);
+  expect(projects.map((p) => p.urlName).toSorted()).toEqual(["example", "my-app", "old-app"]);
+  const found = projects.filter((p) => !p.isMissing);
+  expect(found).toHaveLength(2);
+  expect(found.every((p) => p.openIssues > 0 && p.problem === null)).toBe(true);
 
   const repository = await send(handle, "GET", "/api/projects/my-app/repository");
   expect(repository.body.name).toBe("my.app");
@@ -66,6 +68,16 @@ test("a project is hidden, renamed, and no two have one name in URLs", async () 
   });
   expect(renamed.body.urlName).toBe("demo-x");
   expect((await send(handle, "GET", "/api/projects/demo-x/repository")).status).toBe(200);
+});
+
+test("only a project whose folder is gone is taken out", async () => {
+  const handle = createMockServer();
+  const refused = await send(handle, "DELETE", "/api/projects/example/registration");
+  expect([refused.status, refused.body.error.code]).toEqual([409, "invalid_state"]);
+  const { body } = await send(handle, "DELETE", "/api/projects/old-app/registration");
+  const left = (body as { projects: ProjectSummary[] }).projects.map((p) => p.name);
+  expect(left.toSorted()).toEqual(["example", "my.app"]);
+  expect((await send(handle, "DELETE", "/api/projects/old-app/registration")).status).toBe(404);
 });
 
 test("the global settings change, within the ports", async () => {

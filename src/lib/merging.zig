@@ -36,10 +36,8 @@ pub fn merge(app: *App, id: u32, options: Options) !Result {
     const branch = proposal.branch orelse return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     const commits = try app.commitsOf(id) orelse return db.refuse(error.InvalidState, "the branch {s} is gone", .{branch});
     try checkSeen(app, branch, options.seen, commits.head);
-    try proposals.checkMergeable(db, app.arena, id, .{ .head = commits.head, .requires_resolved = app.config.require_resolved });
     try running.refreshStale(app);
-    try triggering.checkRequired(app, id, commits);
-    for ([_][]const u8{ branch, proposal.base_branch }) |name| try checkClean(app, name);
+    for (std.enums.values(Condition)) |condition| try check(app, id, condition, commits);
 
     const base = try baseTip(app, proposal.base_branch);
     const tree = switch (try branches.tryMerge(app.arena, app.io, base, commits.head)) {
@@ -61,6 +59,42 @@ pub fn merge(app: *App, id: u32, options: Options) !Result {
         .closed_issues = if (options.keeps_issues) &.{} else try proposals.closeFinishedIssues(db, app.arena, id, app.by),
         .kept_branch_reason = if (options.deletes_branch) try deleteBranch(app, id, branch, proposal.base_branch, commits.head) else null,
     };
+}
+
+/// What an open proposal that is not a draft needs for a merge, besides a branch
+/// without conflicts.
+const Condition = enum { approval, resolved_comments, passed_triggers, clean_branch, clean_base };
+
+fn check(app: *App, id: u32, condition: Condition, commits: items.Commits) !void {
+    const proposal = try proposals.get(&app.db, app.arena, id);
+    switch (condition) {
+        .approval => try proposals.checkApproved(&app.db, app.arena, id, commits.head),
+        .resolved_comments => if (app.config.require_resolved) try proposals.checkResolved(&app.db, app.arena, id),
+        .passed_triggers => try triggering.checkRequired(app, id, commits),
+        .clean_branch => if (proposal.branch) |branch| try checkClean(app, branch),
+        .clean_base => try checkClean(app, proposal.base_branch),
+    }
+}
+
+pub const Blocker = struct {
+    code: enum { not_approved, unresolved_comments, check_not_passed, uncommitted_changes },
+    message: []const u8,
+};
+
+/// Each condition that `merge` would refuse now.
+pub fn listBlockers(app: *App, id: u32, commits: items.Commits) ![]const Blocker {
+    var blockers: std.ArrayList(Blocker) = .empty;
+    for (std.enums.values(Condition)) |condition| check(app, id, condition, commits) catch |err| try blockers.append(app.arena, .{
+        .code = switch (err) {
+            error.NotApproved => .not_approved,
+            error.UnresolvedComments => .unresolved_comments,
+            error.CheckNotPassed => .check_not_passed,
+            error.UncommittedChanges => .uncommitted_changes,
+            else => return err,
+        },
+        .message = try app.arena.dupe(u8, app.db.refusal),
+    });
+    return blockers.items;
 }
 
 /// Refuses if the branch moved after the user saw the commit `seen`.

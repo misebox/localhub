@@ -215,6 +215,30 @@ test("a draft without a branch cannot be ready, and is reopened as a draft", asy
   expect(reopened.body).toMatchObject({ state: "open", isDraft: true });
 });
 
+test("a draft gets a branch that no open proposal has, and is ready after that", async () => {
+  const handle = createMockApi();
+  const { branch, headCommit } = (await send(handle, "GET", "items/118")).body;
+  const taken = await send(handle, "PUT", "items/116/branch", { branch });
+  expect(taken.body.error.code).toBe("branch_has_proposal");
+  await send(handle, "PUT", "items/118/state", { state: "closed" });
+  const { body } = await send(handle, "PUT", "items/116/branch", { branch });
+  expect(body).toMatchObject({ branch, headCommit });
+  const ready = await send(handle, "PUT", "items/116/draft", { isDraft: false });
+  expect(ready.body.isDraft).toBe(false);
+});
+
+test("a proposal whose branch is gone is not reopened", async () => {
+  const handle = createMockApi();
+  await send(handle, "POST", "branches", { name: "idea" });
+  const idea = { title: "An idea", branch: "idea", isDraft: true };
+  const { id } = (await send(handle, "POST", "proposals", idea)).body;
+  await send(handle, "PUT", `items/${id}/state`, { state: "closed" });
+  await send(handle, "DELETE", "branches?name=idea");
+  const refused = await send(handle, "PUT", `items/${id}/state`, { state: "open" });
+  expect(refused.body.error.message).toBe("the branch idea is gone");
+  expect((await send(handle, "GET", `items/${id}`)).body.state).toBe("closed");
+});
+
 test("a blocked issue stays open, and closing takes the mark off", async () => {
   const handle = createMockApi();
   const blocked = await send(handle, "PUT", "items/111/blocked", { blockedReason: "A key" });

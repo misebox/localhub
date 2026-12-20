@@ -342,11 +342,15 @@ head=$(git rev-parse work)
 http 200 GET "$api/items/$id"
 has '"isReplaced":false,"isMerge":false'
 has '"isReplaced":false,"isMerge":true'
+has '"mergeBlockers":[{"code":"not_approved",'
 merge="{\"commit\":\"$head\",\"squash\":false,\"keepOpen\":false,\"deleteBranch\":true}"
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"not_approved"'
 http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
+has '"mergeBlockers":[]'
 echo dirty >>list.txt
+http 200 GET "$api/items/$id"
+has '"mergeBlockers":[{"code":"uncommitted_changes","message":"main has uncommitted changes in '
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"uncommitted_changes"'
 printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
@@ -430,6 +434,17 @@ has '"title":"Add a form"'
 has "\"issues\":[{\"id\":$issue,"
 http 409 POST $api/proposals "{\"branch\":\"$branch\"}"
 has '"code":"branch_has_proposal"'
+http 409 PUT "$api/items/$draft/branch" "{\"branch\":\"$branch\"}"
+has '"code":"branch_has_proposal"'
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+has "\"headCommit\":\"$(git rev-parse idea)\""
+http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
+git branch -qD idea
+http 409 PUT "$api/items/$draft/state" '{"state":"open"}'
+has "the branch idea is gone"
+git branch idea "$branch"
+http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
 git checkout -q main
 
 # ── project ───────────────────────────────────────────────────────────
@@ -519,7 +534,20 @@ http 200 PATCH /api/global-settings '{"strictPort":false,"timeZone":""}'
 # A project whose folder is gone shows why; the others still work.
 mv "$work/my.app" "$work/my.app.moved"
 http 200 GET /api/projects
-has '"problem":"its folder is not found"'
+has '"problem":"its folder is not found","isMissing":true'
+# Only then can the pages take it out; lh update registers it again.
+http 409 DELETE /api/projects/serve/registration
+has '"code":"invalid_state"'
+contains "$global" '"name":"serve"'
+http 404 DELETE /api/projects/nope/registration
+mv "$work/rooted" "$work/rooted.moved"
+http 200 DELETE /api/projects/rooted/registration
+lacks '"name":"rooted"'
+if grep -qF '"rooted"' "$global"; then fail "the project is still in $global"; fi
+mv "$work/rooted.moved" "$work/rooted"
+exists "$work/rooted/.localhub/config"
+ok "$lh" --root "$work/rooted" update
+contains "$global" '"name":"rooted"'
 http 409 GET /api/projects/my-app/items
 has '"code":"project_unavailable"'
 http 200 GET $api/items/1

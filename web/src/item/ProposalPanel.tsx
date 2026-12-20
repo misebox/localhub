@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import type { Proposal, Verdict } from "../api/types.ts";
 import { CommitLink } from "../components/CommitLink.tsx";
@@ -7,6 +7,7 @@ import { StateLabel } from "../components/StateLabel.tsx";
 import { formatCount } from "../format.ts";
 import { itemHref } from "../paths.ts";
 import { Alert, Button } from "../ui";
+import { BranchPicker } from "./BranchPicker.tsx";
 import { FIRST_UNRESOLVED } from "./createCommentTarget.ts";
 import { createTask } from "./createTask.ts";
 import { useItem } from "./ItemContext.ts";
@@ -58,6 +59,9 @@ function DraftPanel(props: { proposal: Proposal }) {
           ? "A draft without a branch. It needs one before it is ready for review."
           : "A draft cannot be approved or merged."}
       </p>
+      <Show when={props.proposal.headCommit === null}>
+        <BranchPicker proposal={props.proposal} />
+      </Show>
       <ErrorText message={change.error()} />
       <Show when={props.proposal.branch !== null}>
         <div class="panel-buttons">
@@ -88,6 +92,18 @@ function OpenPanel(props: OpenPanelProps) {
   const mergeProblems = () => listMergeProblems(props.proposal);
   const unresolved = () => countUnresolved(props.proposal);
   const buttonSize = () => (props.isCompact ? "sm" : "md");
+  /** False while the branch is not found: there is no commit to judge. */
+  const hasCommits = () => props.proposal.headCommit !== null;
+
+  // A change in a worktree does not change the revision that the pages poll.
+  const reloadIfDirty = () => {
+    const isDirty = props.proposal.mergeBlockers.some((b) => b.code === "uncommitted_changes");
+    if (isDirty) session.reload();
+  };
+  onSettled(() => {
+    window.addEventListener("focus", reloadIfDirty);
+    return () => window.removeEventListener("focus", reloadIfDirty);
+  });
 
   /** Null takes back the verdict. */
   const judge = (verdict: Verdict | null) =>
@@ -122,12 +138,17 @@ function OpenPanel(props: OpenPanelProps) {
             <a href={itemHref(props.proposal.id, "/conflicts")}>Resolve conflicts</a>
           </p>
         </Show>
+        <Show when={props.proposal.headCommit === null}>
+          <BranchPicker proposal={props.proposal} />
+        </Show>
       </Show>
       <ErrorText message={judgement.error()} />
       <div class="panel-buttons">
         <Button
           size={buttonSize()}
-          disabled={approveProblems().length > 0 || props.proposal.verdict === "approved"}
+          disabled={
+            !hasCommits() || approveProblems().length > 0 || props.proposal.verdict === "approved"
+          }
           loading={judgement.isBusy()}
           onClick={() => judge("approved")}
         >
@@ -135,7 +156,7 @@ function OpenPanel(props: OpenPanelProps) {
         </Button>
         <Button
           size={buttonSize()}
-          disabled={props.proposal.verdict === "changes_requested"}
+          disabled={!hasCommits() || props.proposal.verdict === "changes_requested"}
           loading={judgement.isBusy()}
           onClick={() => judge("changes_requested")}
         >

@@ -155,7 +155,7 @@ lh issue depends <id> <ids>        Replace its dependencies ("" for none)
 lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the links
 lh issue label|unlabel <id> <name>...   Add labels (a new name makes one), or take them off
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
-lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
+lh issue link <id> <branch> [--base <branch>] / unlink <id> <branch>   Use an existing branch for the issue, or take it off
 lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
 lh issue show <id> [--json|--web]  Show an issue with its comments, branches and events
@@ -167,6 +167,7 @@ lh pr create [--title <t>] [--body <text> | --file <path>] [--issue <ids> | --no
                                    Propose to merge the current branch
 lh pr list [--state open|closed|all] [--json|--web]  List proposals with their verdict, unresolved comments and conflicts
 lh pr ready <id> / draft <id>      Take the draft mark off an open proposal / put it on
+lh pr edit <id> --branch <name>    Give an open proposal a branch, or another one after a rename
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr withdraw <id>                Take back the verdict on the newest commit
@@ -183,6 +184,7 @@ lh comment react <id>[.<n>] <name> [--remove]   React: ok, not-sure, explain, wh
 lh agent ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a proposal, or take it back
 lh agent wait [<id>...]            Wait until an agent is asked to look
 lh attach <id> <file>... [--original]   Attach files
+lh attach --delete <number>...     Delete files you attached (5 for /files/5/...)
 lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>

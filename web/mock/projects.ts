@@ -22,15 +22,17 @@ interface ProjectRecord {
   name: string;
   path: string;
   isVisible: boolean;
-  /** The version of lh that wrote its files. */
-  version: string;
+  /** The version of lh that wrote its files; null if its folder is gone. */
+  version: string | null;
   size: ProjectSize;
   handle: Handle;
 }
 
 const CONFIG_PATH = "/home/user/.config/localhub/config.json";
 
-/** The whole API of `lh serve` with two projects: the API of all projects, and each project's under "/api/projects/<name>/". */
+const MISSING_PROBLEM = "its folder is not found";
+
+/** The whole API of `lh serve` with two projects and one whose folder is gone: the API of all projects, and each project's under "/api/projects/<name>/". */
 export function createMockServer(): Handle {
   const projects: ProjectRecord[] = [
     {
@@ -49,6 +51,17 @@ export function createMockServer(): Handle {
       size: { localhubBytes: 3_100_000, worktreeBytes: 0, cacheBytes: 0 },
       handle: createMockApi({ name: "my.app" }),
     },
+    {
+      name: "old-app",
+      path: "/home/user/work/old-app",
+      isVisible: true,
+      version: null,
+      size: { localhubBytes: 0, worktreeBytes: 0, cacheBytes: 0 },
+      handle: async () => {
+        const error = { code: "project_unavailable", message: MISSING_PROBLEM };
+        return Response.json({ error }, { status: 409 });
+      },
+    },
   ];
   let serveVersion = "0.6.5";
   const settings = { port: 10641, strictPort: false, timeZone: "", maxRuns: 0, defaultMaxRuns: 4 };
@@ -61,6 +74,21 @@ export function createMockServer(): Handle {
   };
 
   async function viewProject(project: ProjectRecord): Promise<ProjectSummary> {
+    if (project.version === null) {
+      return {
+        name: project.name,
+        urlName: urlNameOf(project.name),
+        path: project.path,
+        repositoryName: null,
+        isVisible: project.isVisible,
+        openIssues: 0,
+        openProposals: 0,
+        lastActivityAt: null,
+        problem: MISSING_PROBLEM,
+        isMissing: true,
+        version: null,
+      };
+    }
     const read = async <T>(path: string): Promise<T> =>
       (await (await project.handle(new Request(`http://localhost/api/${path}`))).json()) as T;
     const repository = await read<{ name: string }>("repository");
@@ -79,12 +107,15 @@ export function createMockServer(): Handle {
       openProposals: proposals.total,
       lastActivityAt: latest.items[0]?.updatedAt ?? null,
       problem: null,
+      isMissing: false,
       version: project.version,
     };
   }
 
   function viewUpdate(): Response {
-    const outdated = projects.filter((p) => p.version !== INSTALLED_VERSION).map((p) => p.name);
+    const outdated = projects
+      .filter((p) => p.version !== null && p.version !== INSTALLED_VERSION)
+      .map((p) => p.name);
     return Response.json({
       version: serveVersion,
       installedVersion: INSTALLED_VERSION,
@@ -97,7 +128,9 @@ export function createMockServer(): Handle {
   /** `lh update` in all projects, or in the one; lh serve starts again if it is older. */
   function update(body: { project?: string }): Response {
     const updated = body.project === undefined ? projects : [find(body.project)];
-    for (const project of updated) project.version = INSTALLED_VERSION;
+    for (const project of updated) {
+      if (project.version !== null) project.version = INSTALLED_VERSION;
+    }
     const restarts = serveVersion !== INSTALLED_VERSION;
     serveVersion = INSTALLED_VERSION;
     revision += 1;
@@ -157,6 +190,17 @@ export function createMockServer(): Handle {
       urlName: urlNameOf(project.name),
       isVisible: project.isVisible,
     } satisfies Registration);
+  }
+
+  function removeRegistration(urlName: string): Promise<Response> {
+    const project = find(urlName);
+    if (project.version !== null) {
+      const message = "its folder exists: run `lh uninstall` in it";
+      throw new RequestError(409, "invalid_state", message);
+    }
+    projects.splice(projects.indexOf(project), 1);
+    revision++;
+    return listProjects();
   }
 
   function viewSettings(): Response {
@@ -242,6 +286,7 @@ export function createMockServer(): Handle {
       if (api[2] === "/registration" && method === "PATCH") {
         return changeRegistration(api[1], (await request.json()) as Partial<Registration>);
       }
+      if (api[2] === "/registration" && method === "DELETE") return removeRegistration(api[1]);
       if (api[2] === "/size" && method === "GET") return Response.json(find(api[1]).size);
       if (api[2] === "/clean" && method === "POST") {
         return clean(api[1], (await request.json()) as { cache?: boolean });

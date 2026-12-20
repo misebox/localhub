@@ -152,6 +152,12 @@ pub const Registration = struct {
     }
 };
 
+/// Whether the folder of a registered project is gone.
+pub fn isMissing(io: Io, root: []const u8) bool {
+    Io.Dir.cwd().access(io, root, .{}) catch |err| return err == error.FileNotFound;
+    return false;
+}
+
 /// Takes the project at `root` out. A change for `update`.
 pub const Removal = struct {
     root: []const u8,
@@ -397,6 +403,8 @@ test update {
     const config = try read(arena, testing.io, dirs);
     try testing.expectEqual(2, config.projects.len);
     try testing.expectEqualStrings("b", config.projects[1].name);
+    try testing.expect(!isMissing(testing.io, dir));
+    try testing.expect(isMissing(testing.io, try std.fs.path.join(arena, &.{ dir, "gone" })));
 
     const held = try Io.Dir.cwd().openFile(testing.io, try dirs.lockPath(arena), .{ .lock = .exclusive });
     defer held.close(testing.io);

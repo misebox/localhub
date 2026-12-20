@@ -170,7 +170,11 @@ pub fn dirtyWorktree(arena: Allocator, io: Io, branch: []const u8) !?[]const u8 
 }
 
 fn isDirty(arena: Allocator, io: Io, worktree: []const u8) !bool {
-    const result = try git.runIn(arena, io, worktree, &.{ "status", "--porcelain", "--untracked-files=no" });
+    const result = git.runIn(arena, io, worktree, &.{ "status", "--porcelain", "--untracked-files=no" }) catch |err| switch (err) {
+        // git lists a worktree until `git worktree prune`, also when its folder is gone.
+        error.FileNotFound => return false,
+        else => return err,
+    };
     if (!result.success()) return error.GitCommandFailed;
     return result.stdout.len > 0;
 }

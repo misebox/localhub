@@ -26,6 +26,8 @@ pub const Project = struct {
     last_activity_at: ?[]const u8 = null,
     /// Why it cannot be opened.
     problem: ?[]const u8 = null,
+    /// Its folder is gone.
+    is_missing: bool = false,
     /// The version of lh that wrote its files; empty if none did, null if they cannot be read.
     version: ?[]const u8 = null,
 
@@ -102,6 +104,29 @@ pub fn changeRegistration(arena: Allocator, io: Io, dirs: Dirs, url_name: []cons
         .url_name = try global_config.urlName(arena, changed.name),
         .is_visible = changed.visible,
     }) };
+}
+
+/// DELETE /api/projects/<name>/registration: takes a project whose folder is gone
+/// out of the global config. Returns why it did not, or null.
+pub fn removeRegistration(arena: Allocator, io: Io, dirs: Dirs, url_name: []const u8) !?Answer {
+    const Change = struct {
+        io: Io,
+        url_name: []const u8,
+
+        pub fn apply(c: @This(), change_arena: Allocator, config: *Config) !void {
+            const i = config.findByUrlName(c.url_name) orelse return error.NotFound;
+            const root = config.projects[i].path;
+            if (!global_config.isMissing(c.io, root)) return error.FolderExists;
+            try (global_config.Removal{ .root = root }).apply(change_arena, config);
+        }
+    };
+    global_config.update(arena, io, dirs, Change{ .io = io, .url_name = url_name }) catch |err| {
+        if (err == error.FolderExists) {
+            return try router.refusal(arena, .conflict, "invalid_state", "its folder exists: run `lh uninstall` in it");
+        }
+        return try refuse(arena, err, try std.fmt.allocPrint(arena, "there is no project {s}", .{url_name}));
+    };
+    return null;
 }
 
 /// GET /api/global-settings

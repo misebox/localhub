@@ -151,14 +151,29 @@ pub fn isWaiting(db: *Db, arena: Allocator, id: u32) !bool {
     return (try get(db, arena, id)).state == .waiting;
 }
 
-/// Ends a running job, unless it was cancelled meanwhile.
+/// Ends a waiting or running job, unless it was cancelled meanwhile.
 pub fn finish(db: *Db, id: u32, state: JobState, note: ?[]const u8, at: []const u8) !void {
     try db.run("UPDATE jobs SET state = ?, note = coalesce(?, note), finished_at = ? WHERE id = ? AND state IN ('waiting', 'running')", .{ state, note, at, id });
+    try endLeftRuns(db);
+}
+
+const left_runs = "state = 'running' AND job_id IN (SELECT id FROM jobs WHERE state NOT IN ('waiting', 'running'))";
+
+/// Whether a run is marked as running although its job ended.
+pub fn hasLeftRuns(db: *Db, arena: Allocator) !bool {
+    const Row = struct { one: u32 };
+    return try db.first(arena, Row, "SELECT 1 FROM runs WHERE " ++ left_runs ++ " LIMIT 1", .{}) != null;
+}
+
+/// Ends those runs as their jobs ended.
+pub fn endLeftRuns(db: *Db) !void {
+    try db.run("UPDATE runs SET state = (SELECT j.state FROM jobs j WHERE j.id = runs.job_id), " ++
+        "finished_at = (SELECT j.finished_at FROM jobs j WHERE j.id = runs.job_id) WHERE " ++ left_runs, .{});
 }
 
 /// The runs of a job, in order.
 pub fn listRuns(db: *Db, arena: Allocator, job_id: u32) ![]Run {
-    return db.all(arena, Run, "SELECT " ++ run_columns ++ " FROM runs WHERE job_id = ? ORDER BY position", .{job_id});
+    return db.all(arena, Run, "SELECT " ++ entry_run_columns ++ " FROM runs r JOIN jobs j ON j.id = r.job_id WHERE r.job_id = ? ORDER BY r.position", .{job_id});
 }
 
 pub fn getRun(db: *Db, arena: Allocator, id: u32) !Run {
@@ -166,10 +181,14 @@ pub fn getRun(db: *Db, arena: Allocator, id: u32) !Run {
     return found orelse db.refuse(error.NotFound, "there is no run {d}", .{id});
 }
 
-/// The run at `position` of a job, made now if there is none.
+/// The run at `position` of a job, made now if there is none. One made while the
+/// job waited gets the command as it is now, and starts at `at`.
 pub fn addRun(db: *Db, arena: Allocator, job_id: u32, position: u32, command: commands.Command, at: []const u8) !u32 {
     const Row = struct { id: u32 };
-    if (try db.first(arena, Row, "SELECT id FROM runs WHERE job_id = ? AND position = ?", .{ job_id, position })) |row| return row.id;
+    if (try db.first(arena, Row, "SELECT id FROM runs WHERE job_id = ? AND position = ?", .{ job_id, position })) |row| {
+        try db.run("UPDATE runs SET name = ?, line = ?, started_at = ? WHERE id = ?", .{ command.name, command.line, at, row.id });
+        return row.id;
+    }
     try db.run(
         "INSERT INTO runs (job_id, position, command_id, name, line, state, started_at) VALUES (?, ?, ?, ?, ?, 'running', ?)",
         .{ job_id, position, command.id, command.name, command.line, at },
@@ -275,6 +294,8 @@ pub fn getRunEntry(db: *Db, arena: Allocator, id: u32) !RunEntry {
     return found orelse db.refuse(error.NotFound, "there is no run {d}", .{id});
 }
 
-const select_entries = "SELECT r.id, r.job_id, r.position, r.command_id, r.name, r.line, " ++
-    "CASE WHEN j.state = 'waiting' AND r.state = 'running' THEN 'waiting' ELSE r.state END, r.exit_code, r.pid, r.started_at, r.finished_at, " ++
+/// The columns of a `Run`, `waiting` while its job waits.
+const entry_run_columns = "r.id, r.job_id, r.position, r.command_id, r.name, r.line, " ++
+    "CASE WHEN j.state = 'waiting' AND r.state = 'running' THEN 'waiting' ELSE r.state END, r.exit_code, r.pid, r.started_at, r.finished_at";
+const select_entries = "SELECT " ++ entry_run_columns ++ ", " ++
     "j.origin, j.trigger_name, j.branch, j.commit_hash, j.proposal_id, j.author_kind, j.author FROM runs r JOIN jobs j ON j.id = r.job_id ";

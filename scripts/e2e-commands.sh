@@ -224,6 +224,8 @@ head=$(git rev-parse HEAD)
 ok "$lh" pr approve 1
 ng "$lh" pr merge 1
 has "the trigger check is required and is not run at the newest commit"
+ok "$lh" pr show 1 --json
+has '"mergeBlockers":[{"code":"check_not_passed","message":"#1: the trigger check is required and is not run at the newest commit"}]'
 ok "$lh" pr check 1
 has "Started check, docs on #1"
 wait_for "Trigger docs on proposal: succeeded" "$lh" pr show 1
@@ -410,7 +412,34 @@ for _ in $(seq 100); do
     sleep 0.05
 done
 has '"state":"succeeded"'
+# A job of a trigger that waits for the slot can be cancelled.
+http 200 PATCH $api/commands/web '{"line":"sleep 30"}'
+http 200 POST $api/commands/web/runs '{}'
+first=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+wait_for "running" "$lh" run list web
+ok "$lh" pr reopen 2
+ok "$lh" pr close 2
+has "Started nod"
+ok "$lh" pr show 2
+has "Trigger nod on closed: waiting"
+waiting=$(newest_run envs)
+ok "$lh" run show "$waiting"
+has "Run $waiting: envs (waiting)"
+ok "$lh" run cancel "$waiting"
+ok "$lh" run show "$waiting"
+has "Run $waiting: envs (cancelled)"
+ok "$lh" pr show 2
+has "Trigger nod on closed: cancelled"
+ok "$lh" run cancel "$first"
 http 200 PATCH /api/global-settings '{"maxRuns":0}'
+# A run whose worktree cannot be prepared ends, and its command can be deleted.
+settle
+touch .git/worktrees/run-1/index.lock
+http 200 POST $api/commands '{"name":"blocked","line":"true"}'
+http 200 POST $api/commands/blocked/runs '{}'
+wait_for "failed" "$lh" run list blocked
+mv .git/worktrees/run-1/index.lock "$work/index.lock"
+http 200 DELETE $api/commands/blocked
 http 200 GET $api/commands
 has '"triggers":["check","after"]'
 http 200 GET $api/triggers
@@ -504,6 +533,28 @@ has "is not a valid branch name"
 http 404 POST $api/branches '{"name":"other","from":"none"}'
 ok git branch --show-current
 has "main"
+
+# Deleting an open proposal closes it, which runs the triggers on closed; one
+# that is closed already runs nothing.
+git switch -q open-work
+ok "$lh" pr create --title Unwanted --no-issue
+id=$(sed -n 's/^Created proposal #\([0-9]*\):.*/\1/p' "$out")
+ok "$lh" pr delete "$id"
+has "Started nod"
+wait_for "Trigger nod on closed: succeeded" "$lh" pr show "$id"
+ok "$lh" run show "$(newest_run envs)"
+has_line "LH_EVENT=closed"
+has_line "LH_PROPOSAL=$id"
+ok "$lh" pr delete 2
+lacks "Started"
+ng "$lh" pr delete 2
+has "#2 is deleted"
+# The same through the API, by the one who wrote it.
+http 200 POST $api/proposals '{"branch":"open-work","title":"Unwanted again","issues":[]}'
+id=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+http 200 DELETE "$api/items/$id"
+wait_for "Trigger nod on closed: succeeded" "$lh" pr show "$id"
+git switch -q main
 stop_serve
 settle
 cd "$p1" || exit 1

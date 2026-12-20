@@ -272,6 +272,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (event == .unknown) return null;
     try app.commit();
     switch (event) {
+        .branch => startTriggers(app, id, .proposal, null),
         .approved => startTriggers(app, id, .approved, null),
         .closed => startTriggers(app, id, .closed, null),
         else => {},
@@ -280,7 +281,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
 }
 
 /// What a change of an item was, for the triggers that follow it.
-const Change = enum { unknown, other, approved, closed };
+const Change = enum { unknown, other, branch, approved, closed };
 
 /// Starts the triggers on `event` that match a proposal. A failure is only logged,
 /// as the change they follow is done.
@@ -356,19 +357,21 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
         },
         .DELETE => {
             if (parts.match("items/#")) {
+                const item = try items.getLive(db, arena, id);
                 try items.delete(db, arena, id, try app.commitsOfItem(id), by);
+                if (item.kind == .proposal and item.state == .open) return .closed;
             } else if (parts.match("items/#/ask")) {
                 try items.cancelAsk(db, arena, id, by);
             } else if (parts.match("items/#/comments/#")) {
                 try comments.delete(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
-                try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
+                _ = try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
             } else if (parts.match("items/#/dependencies/#")) {
                 try issues.removeDependency(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/related/#")) {
-                try issues.unrelate(db, arena, id, parts.number(3), by);
+                _ = try issues.unrelate(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
-                try proposals.unlink(db, arena, id, parts.number(3), by);
+                _ = try proposals.unlink(db, arena, id, parts.number(3), by);
             } else return .unknown;
         },
         .PUT => {
@@ -381,6 +384,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
             } else if (parts.match("items/#/draft")) {
                 const body = try parse(context, struct { isDraft: bool }, request);
                 try proposals.setDraft(db, arena, id, body.isDraft, by);
+            } else if (parts.match("items/#/branch")) {
+                const body = try parse(context, struct { branch: []const u8 }, request);
+                try creating.setBranch(app, id, body.branch);
+                return .branch;
             } else if (parts.match("items/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);
@@ -434,7 +441,7 @@ fn setState(context: Context, id: u32, request: Request) !Change {
         },
         .open => try switch (item.kind) {
             .issue => issues.reopen(db, app.arena, id, app.by),
-            .proposal => proposals.reopen(db, app.arena, id, app.by),
+            .proposal => creating.reopenProposal(app, id),
         },
     }
     return .other;

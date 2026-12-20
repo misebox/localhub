@@ -259,6 +259,8 @@ export interface Proposal extends ItemBase {
   verdict: Verdict | null;
   /** Error codes of what stops an approval, such as `unresolved_comments`. */
   approveBlockers: string[];
+  /** What stops a merge besides conflicts; empty unless it is open and no draft. */
+  mergeBlockers: { code: string; message: string }[];
   mergeability: {
     status: Mergeability;
     /** The files with conflicts. */
@@ -416,6 +418,8 @@ export interface ProjectSummary {
   lastActivityAt: string | null;
   /** Why it cannot be opened. */
   problem: string | null;
+  /** Its folder is gone. Only then can it be taken out here. */
+  isMissing: boolean;
   /** The lh version that last brought its .localhub/ up to date; empty if none did, null if it cannot be read. */
   version: string | null;
 }

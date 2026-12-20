@@ -6,6 +6,7 @@ const branches = @import("../lib/branches.zig");
 const cli = @import("../lib/cli.zig");
 const date = @import("../lib/date.zig");
 const db_mod = @import("../lib/db.zig");
+const fileUrl = @import("../lib/refs.zig").fileUrl;
 const visit_mod = @import("../lib/visit.zig");
 
 const Changes = visit_mod.Changes;
@@ -52,7 +53,8 @@ pub fn show(app: *App, id: u32, visit: Visit) !void {
         .proposal => try writeProposal(app, w, item, &entries),
     }
     for (try attachments.list(&app.db, app.arena, id)) |attachment| {
-        try w.print("Attachment: {s} ({d} bytes)\n", .{ attachment.name, attachment.size });
+        const url = try fileUrl(app.arena, attachment.id, attachment.name);
+        try w.print("Attachment: {s} ({d} bytes) {s}\n", .{ attachment.name, attachment.size, url });
     }
     if (!item.is_deleted and item.body.len > 0) try w.print("\n{s}\n", .{item.body});
 
