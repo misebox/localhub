@@ -110,7 +110,7 @@ export function ThreadView(props: ThreadViewProps) {
                   Resolve
                 </Button>
               </Show>
-              <Show when={props.thread.root.isResolved}>
+              <Show when={props.thread.root.isResolved && !props.thread.root.isDeleted}>
                 <Button
                   size="sm"
                   loading={resolution.isBusy()}
