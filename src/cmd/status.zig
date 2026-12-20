@@ -29,7 +29,11 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
 
     const branch = git.currentBranch(app.arena, app.io) catch null;
     var issue_counts: Counts = .{};
-    for (try db_mod.issues.list(&app.db, app.arena)) |issue| issue_counts.add(issue.state, if (issue.blocked_reason != null) .blocked else null);
+    const waits = try db_mod.issues.listWaits(&app.db, app.arena);
+    for (try db_mod.issues.list(&app.db, app.arena)) |issue| {
+        const is_blocked = issue.blocked_reason != null or (try db_mod.issues.blockersOf(app.arena, waits, issue.id)).len > 0;
+        issue_counts.add(issue.state, if (is_blocked) .blocked else null);
+    }
     var proposal_counts: Counts = .{};
     for (try db_mod.proposals.list(&app.db, app.arena)) |proposal| proposal_counts.add(proposal.state, proposal.mark);
     const pattern_count = try countPatterns(app);

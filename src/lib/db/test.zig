@@ -282,6 +282,38 @@ test "a blocked issue is open, and closing takes the mark off" {
     try testing.expectEqualStrings("blocked", events[3].detail orelse "");
 }
 
+test "an issue that waits for a blocked one is blocked too" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const a = try f.addIssue("A", &.{});
+    const b = try f.addIssue("B", &.{a});
+    const c = try f.addIssue("C", &.{ a, b });
+    try testing.expectEqual(0, (try issues.listWaits(db, arena)).len);
+
+    try issues.block(db, arena, a, "waits for a key", user);
+    try testing.expectEqualDeep(&[_]issues.Wait{ .{ .id = b, .blocked_by = a }, .{ .id = c, .blocked_by = a } }, try issues.listWaits(db, arena));
+    try testing.expectEqual(items.Mark.blocked, (try issues.listDependents(db, arena, a))[0].mark);
+    // It has no mark of its own to take off.
+    try testing.expectError(error.InvalidState, issues.unblock(db, arena, b, user));
+    try testing.expectEqual(null, (try issues.get(db, arena, b)).blocked_reason);
+
+    try issues.block(db, arena, b, "its own reason", user);
+    try testing.expectEqualSlices(u32, &.{ a, b }, try issues.blockersOf(arena, try issues.listWaits(db, arena), c));
+    try issues.unblock(db, arena, b, user);
+
+    // A closed issue holds nothing back.
+    try issues.removeDependency(db, arena, c, a, user);
+    try testing.expectEqual(2, (try issues.listWaits(db, arena)).len);
+    try items.close(db, arena, b, null, user);
+    try testing.expectEqual(0, (try issues.listWaits(db, arena)).len);
+    try issues.reopen(db, arena, b, user);
+    try issues.unblock(db, arena, a, user);
+    try testing.expectEqual(0, (try issues.listWaits(db, arena)).len);
+    try testing.expectEqual(null, (try issues.listDependents(db, arena, a))[0].mark);
+}
+
 test "a branch belongs to one issue" {
     var f: Fixture = try .init();
     defer f.deinit();

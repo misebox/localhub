@@ -560,6 +560,7 @@ pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter, filter: Filter
     const all = try issues.list(&app.db, app.arena);
     std.mem.reverse(issues.Summary, all);
     const all_labels = try labels.ofIssues(&app.db, app.arena);
+    const waits = try issues.listWaits(&app.db, app.arena);
     for (all) |issue| {
         if (!shown.matches(issue.state)) continue;
         const type_name = if (issue.issue_type) |kind| @tagName(kind) else "none";
@@ -567,8 +568,11 @@ pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter, filter: Filter
         var names: std.ArrayList([]const u8) = .empty;
         for (all_labels) |label| if (label.issue_id == issue.id) try names.append(app.arena, label.name);
         if (!hasAll(names.items, filter.labels)) continue;
+        const blocked_by = try issues.blockersOf(app.arena, waits, issue.id);
         const state = if (issue.blocked_reason) |reason|
             try std.fmt.allocPrint(app.arena, "open (blocked: {s})", .{reason})
+        else if (blocked_by.len > 0)
+            try std.fmt.allocPrint(app.arena, "open (blocked: #{d} is blocked)", .{blocked_by[0]})
         else
             @tagName(issue.state);
         try w.print("#{d: <4} {s: <8} {s}", .{ issue.id, state, issue.title });

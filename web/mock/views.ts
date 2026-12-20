@@ -36,6 +36,7 @@ export function viewSummary(
       kind: "issue",
       state: item.state,
       blockedReason: item.blockedReason,
+      blockedBy: blockersOf(item, all),
       issueType: item.issueType,
       labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       branches: item.branches,
@@ -63,7 +64,9 @@ export function viewItem(
   requireResolved: boolean,
 ): Item {
   const refs = (isIncluded: (other: ItemRecord) => boolean): ItemRef[] =>
-    all.filter((other) => !other.isDeleted && isIncluded(other)).map(viewRef);
+    all
+      .filter((other) => !other.isDeleted && isIncluded(other))
+      .map((other) => viewRef(other, all));
   const base = {
     id: item.id,
     title: item.title,
@@ -94,6 +97,7 @@ export function viewItem(
       issueType: item.issueType,
       labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       blockedReason: item.blockedReason,
+      blockedBy: blockersOf(item, all),
       branches: item.branches.map((name) => ({ name, baseBranch: "main" })),
       proposals: refs((other) => other.issues.includes(item.id)),
       dependsOn: refs((other) => item.dependsOn.includes(other.id)),
@@ -128,14 +132,30 @@ export function isMerged(item: ItemRecord): boolean {
   return item.mergeCommit !== null;
 }
 
+/** The mark of the item itself, without what it waits for. */
 export function markOf(item: ItemRecord): ItemMark | null {
   if (item.blockedReason !== null) return "blocked";
   if (item.isDraft) return "draft";
   return isMerged(item) ? "merged" : null;
 }
 
-export function viewRef(item: ItemRecord): ItemRef {
-  return { id: item.id, title: item.title, state: item.state, mark: markOf(item) };
+/** The blocked issues that an open issue waits for, directly or through other open ones. */
+function blockersOf(item: ItemRecord, all: readonly ItemRecord[]): number[] {
+  const found = new Set<number>();
+  const visit = ({ state, dependsOn }: ItemRecord): void => {
+    if (state === "closed") return;
+    for (const other of all.filter(({ id }) => dependsOn.includes(id))) {
+      if (other.blockedReason !== null) found.add(other.id);
+      visit(other);
+    }
+  };
+  visit(item);
+  return [...found].toSorted((a, b) => a - b);
+}
+
+export function viewRef(item: ItemRecord, all: readonly ItemRecord[]): ItemRef {
+  const mark = blockersOf(item, all).length > 0 ? "blocked" : markOf(item);
+  return { id: item.id, title: item.title, state: item.state, mark };
 }
 
 export function headCommit(item: ItemRecord): string | null {

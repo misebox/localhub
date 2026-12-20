@@ -121,7 +121,9 @@ pub fn listBranches(app: *App) ![]const u8 {
 
 fn refOf(app: *App, id: u32) !items.Ref {
     const item = try items.get(&app.db, app.arena, id);
-    return .{ .id = id, .title = item.title, .state = item.state, .mark = item.mark };
+    var refs = [_]items.Ref{.{ .id = id, .title = item.title, .state = item.state, .mark = item.mark }};
+    try db_mod.issues.markWaiting(&app.db, app.arena, &refs);
+    return refs[0];
 }
 
 /// Why a branch at `head` cannot be deleted, or null. One whose proposal was merged

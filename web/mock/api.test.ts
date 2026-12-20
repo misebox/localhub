@@ -246,8 +246,13 @@ test("a blocked issue stays open, and closing takes the mark off", async () => {
   const list = (await send(handle, "GET", "items?kind=issue&state=open&perPage=all"))
     .body as ItemList<IssueSummary>;
   expect(list.items.find((item) => item.id === 111)?.blockedReason).toBe("A key");
+  // #112 waits for it.
+  const waiting = list.items.find((item) => item.id === 112);
+  expect(waiting).toMatchObject({ blockedReason: null, blockedBy: [111] });
+  expect((blocked.body as Issue).dependents[0]).toMatchObject({ id: 112, mark: "blocked" });
   const closed = await send(handle, "PUT", "items/111/state", { state: "closed" });
   expect(closed.body).toMatchObject({ state: "closed", blockedReason: null });
+  expect((await send(handle, "GET", "items/112")).body.blockedBy).toEqual([]);
   const late = await send(handle, "PUT", "items/111/blocked", { blockedReason: "Late" });
   expect(late.body.error.code).toBe("invalid_state");
 });

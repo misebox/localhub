@@ -161,7 +161,7 @@ pub fn reopen(db: *Db, arena: Allocator, id: u32, by: By) !void {
 // ---- Issues ----
 
 pub fn listIssues(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref, issues.select_refs ++
+    return issues.listRefs(db, arena,
         \\FROM proposal_issues l
         \\JOIN items i ON i.id = l.issue_id JOIN issues s ON s.item_id = i.id
         \\WHERE l.proposal_id = ? AND i.is_deleted = 0 ORDER BY i.id

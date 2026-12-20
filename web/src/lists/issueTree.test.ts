@@ -9,6 +9,7 @@ function issue(id: number, dependsOn: number[] = []): IssueSummary {
     title: `Issue ${id}`,
     state: "open",
     blockedReason: null,
+    blockedBy: [],
     issueType: null,
     labels: [],
     branches: [],
