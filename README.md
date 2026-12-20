@@ -2,7 +2,9 @@
 
 `lh` is a CLI tool that replicates GitHub's Issue/PR/Review workflow locally using a `.localhub/` directory. It acts as middleware between Claude Code and local data — all data access goes through `lh`, not direct file manipulation (same pattern as `gh` wrapping the GitHub API).
 
-Built with Zig 0.17. Zero runtime dependencies.
+Built with Zig 0.17. Runs on macOS and Linux, and needs only `git`.
+
+Before 1.0, commands, options and the data format may change in any version. A new version may upgrade a project's data, and older versions cannot read it after that.
 
 ![A project's overview in lh serve](docs/images/overview.jpg)
 
@@ -227,4 +229,8 @@ Commands that only read take `--json`: status, settings, policy, config get, mem
 
 Project commands work from any subdirectory of the project.
 
-See [INTERNALS.md](INTERNALS.md) for data layout, source structure, and design notes.
+See [INTERNALS.md](INTERNALS.md) for data layout, source structure, and design notes, and [docs/design.md](docs/design.md) (in Japanese) for the full design.
+
+## License
+
+[MIT](LICENSE)
