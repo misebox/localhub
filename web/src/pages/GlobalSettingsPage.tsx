@@ -6,6 +6,7 @@ import { ErrorText } from "../components/ErrorText.tsx";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { isTimeZone } from "../format.ts";
+import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { projectPath } from "../project.ts";
 import { Button, Checkbox, Skeleton, TextField, TextFieldInput } from "../ui";
@@ -127,6 +128,12 @@ function ProjectRow(props: { project: ProjectSummary }) {
       sendJson<Registration>("PATCH", `/api/projects/${props.project.urlName}/registration`, body),
     );
   const isRenamed = () => name().trim() !== "" && name() !== props.project.name;
+  const [isRemoving, setIsRemoving] = createSignal(false);
+
+  async function remove(): Promise<void> {
+    await sendJson("DELETE", `/api/projects/${props.project.urlName}/registration`);
+  }
+
   return (
     <li>
       <form
@@ -149,8 +156,27 @@ function ProjectRow(props: { project: ProjectSummary }) {
         <a href={projectPath(props.project.urlName)} class="muted path">
           {props.project.path}
         </a>
+        <Show when={props.project.isMissing}>
+          <span class="problem">Folder not found</span>
+          <Button size="sm" variant="danger" onClick={() => setIsRemoving(true)}>
+            Remove
+          </Button>
+        </Show>
       </form>
       <ErrorText message={task.error()} />
+      <ConfirmDialog
+        open={isRemoving()}
+        title={`Remove ${props.project.name}?`}
+        confirmLabel="Remove"
+        variant="danger"
+        onConfirm={remove}
+        onClose={() => setIsRemoving(false)}
+      >
+        <p>
+          lh forgets the project. No files are deleted. If the folder comes back, lh update in it
+          registers the project again.
+        </p>
+      </ConfirmDialog>
     </li>
   );
 }

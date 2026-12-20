@@ -553,8 +553,11 @@ const Server = struct {
         const at = ProjectPath.of(path, "/api/projects/") orelse
             return apiRefusal(arena, .not_found, "not_found", "there is no such API");
         if (std.mem.eql(u8, at.rest, "/registration")) {
-            if (request.method != .PATCH) return apiRefusal(arena, .method_not_allowed, "invalid_request", "use PATCH");
-            const result = try global_api.changeRegistration(arena, server.io, server.dirs, at.url_name, request.body);
+            const result = switch (request.method) {
+                .PATCH => try global_api.changeRegistration(arena, server.io, server.dirs, at.url_name, request.body),
+                .DELETE => try global_api.removeRegistration(arena, server.io, server.dirs, at.url_name) orelse return server.listProjects(arena),
+                else => return apiRefusal(arena, .method_not_allowed, "invalid_request", "use PATCH or DELETE"),
+            };
             return .{ .status = result.status, .body = result.body };
         }
         if (std.mem.eql(u8, at.rest, "/size")) {
@@ -597,6 +600,7 @@ const Server = struct {
             entry.* = try .of(arena, project);
             var app = server.openProject(arena, &time, project) catch |err| {
                 entry.problem = problemOf(err);
+                entry.is_missing = global_config.isMissing(server.io, project.path);
                 continue;
             };
             defer app.close();

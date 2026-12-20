@@ -353,7 +353,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
 - 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
 - 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
-- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。
+- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。Global Settings の画面の「Remove」で登録を外せる。ファイルは消さない。
 
 ### lh serve
 
@@ -414,7 +414,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
 - `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
-- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
+- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。フォルダがないプロジェクトにだけ「Remove」を出し、確認してから登録を外す。
 
 ## policy と memory
 
@@ -706,11 +706,12 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
+| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`isMissing` はフォルダがないか。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
 | `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
 | `GET /api/update` | 動いている版、インストールされた lh の版（実行できなければ `null`）、ファイルがそれより古いプロジェクト、`POST` のあとに `lh serve` を起動し直すか |
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | 管理名と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
+| `DELETE /api/projects/<管理名>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
