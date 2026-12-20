@@ -143,6 +143,15 @@ pub fn addBranch(db: *Db, arena: Allocator, id: u32, branch: Branch, by: By) !vo
     try items.touch(db, id, by);
 }
 
+/// Takes a branch off an issue; git keeps the branch. The issue may be deleted,
+/// so that another one can have the branch.
+pub fn removeBranch(db: *Db, arena: Allocator, id: u32, branch: []const u8, by: By) !void {
+    const item = try items.get(db, arena, id);
+    if (try findByBranch(db, arena, branch) != id) return db.refuse(error.InvalidState, "{s} is not a branch of #{d}", .{ branch, id });
+    try db.run("DELETE FROM issue_branches WHERE branch = ?", .{branch});
+    if (!item.is_deleted) try items.touch(db, id, by);
+}
+
 pub fn findByBranch(db: *Db, arena: Allocator, branch: []const u8) !?u32 {
     const Row = struct { id: u32 };
     const row = try db.first(arena, Row, "SELECT issue_id FROM issue_branches WHERE branch = ?", .{branch});

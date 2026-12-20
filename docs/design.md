@@ -614,7 +614,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 コマンドの一覧は `lh help`、オプションは `lh <command> --help` で見る。
 
 - コマンドは対象ごとにまとめる。
-  - `lh issue`: create list show edit close reopen delete history start link depends relate unrelate label unlabel block unblock import
+  - `lh issue`: create list show edit close reopen delete history start link unlink depends relate unrelate label unlabel block unblock import
   - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes check update merge link unlink
   - `lh comment`: add reply edit delete resolve unresolve react
   - `lh agent`: ask wait
@@ -633,6 +633,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
+- `lh issue unlink` は、issue からブランチを外す。git のブランチは残す。削除した issue からも外せるので、そのブランチを別の issue につなげられる。イベントは残さない。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。
 - 読むだけのコマンドは `--json` を受け取り、文字の代わりに JSON を 1 行で出す。API に同じものがあれば、その応答と同じ形。API にないもの（`lh status` など）は、API と同じ camelCase のキーを使う。
 

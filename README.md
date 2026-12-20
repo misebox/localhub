@@ -155,7 +155,7 @@ lh issue depends <id> <ids>        Replace its dependencies ("" for none)
 lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the links
 lh issue label|unlabel <id> <name>...   Add labels (a new name makes one), or take them off
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
-lh issue link <id> <branch> [--base <branch>]   Use an existing branch for the issue
+lh issue link <id> <branch> [--base <branch>] / unlink <id> <branch>   Use an existing branch for the issue, or take it off
 lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
 lh issue show <id> [--json|--web]  Show an issue with its comments, branches and events

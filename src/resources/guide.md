@@ -207,6 +207,7 @@ instead of making a new one:
 
     lh issue link 16 feature/changelog              # base: base_branch
     lh issue link 16 feature/changelog --base develop
+    lh issue unlink 16 feature/changelog            # takes that back; the branch is kept
 
 While working:
 

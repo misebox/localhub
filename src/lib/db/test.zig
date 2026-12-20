@@ -284,6 +284,14 @@ test "a branch belongs to one issue" {
     try testing.expectError(error.InvalidState, issues.addBranch(db, arena, b, .{ .name = "login", .base = "main" }, user));
     try testing.expectEqual(a, try issues.findByBranch(db, arena, "login"));
     try testing.expectEqualStrings("next", (try issues.listBranches(db, arena, a))[0].base);
+
+    try testing.expectError(error.InvalidState, issues.removeBranch(db, arena, b, "login", user));
+    try issues.removeBranch(db, arena, a, "login", user);
+    try testing.expectError(error.InvalidState, issues.removeBranch(db, arena, a, "login", user));
+    try issues.addBranch(db, arena, b, .{ .name = "login", .base = "main" }, user);
+    try items.delete(db, arena, b, null, user);
+    try issues.removeBranch(db, arena, b, "login", user);
+    try testing.expectEqual(null, try issues.findByBranch(db, arena, "login"));
 }
 
 test "comments keep their numbers and replies stay in one thread" {

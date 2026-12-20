@@ -54,6 +54,7 @@ pub const usage =
     \\                       worktree under .localhub/worktrees/ and print its path
     \\  link <id> <branch> [--base <branch>]
     \\                       Make an existing branch a branch of the issue
+    \\  unlink <id> <branch> Take a branch off the issue. The branch is kept
     \\  block <id> <reason>  Mark an open issue as blocked: it cannot go on
     \\  unblock <id>         Take the blocked mark off
     \\
@@ -97,7 +98,7 @@ pub const usage =
     \\
 ;
 
-const Subcommand = enum { create, import, depends, relate, unrelate, label, unlabel, start, link, block, unblock, list };
+const Subcommand = enum { create, import, depends, relate, unrelate, label, unlabel, start, link, unlink, block, unblock, list };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
@@ -114,6 +115,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .unlabel => "lh issue unlabel <id> <name>...",
         .start => "lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]",
         .link => "lh issue link <id> <branch> [--base <branch>]",
+        .unlink => "lh issue unlink <id> <branch>",
         .block => "lh issue block <id> <reason>",
         .unblock => "lh issue unblock <id>",
         .list => "lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json | --web]",
@@ -128,6 +130,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .unlabel => try changeLabels(app, &args, false),
         .start => try start(app, &args),
         .link => try link(app, &args),
+        .unlink => try unlink(app, &args),
         .block => try block(app, &args),
         .unblock => try unblock(app, &args),
         .list => try list(app, &args),
@@ -482,6 +485,16 @@ fn link(app: *App, args: *Args) !void {
     try issues.addBranch(&app.db, app.arena, id, .{ .name = branch, .base = base_branch }, app.by);
     try app.commit();
     try app.print("{s} is a branch of #{d} (base {s})\n", .{ branch, id, base_branch });
+}
+
+fn unlink(app: *App, args: *Args) !void {
+    const id = nextId(args);
+    const branch = args.next() orelse args.fail();
+    if (args.next()) |extra| args.unexpected(extra);
+    try app.begin();
+    try issues.removeBranch(&app.db, app.arena, id, branch, app.by);
+    try app.commit();
+    try app.print("{s} is no longer a branch of #{d}\n", .{ branch, id });
 }
 
 // ---- List ----

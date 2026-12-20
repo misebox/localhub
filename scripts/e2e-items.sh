@@ -381,6 +381,12 @@ git branch feature/changelog main
 ok "$lh" issue link 2 feature/changelog
 ng "$lh" issue link 4 feature/changelog
 has "already a branch of #2"
+ng "$lh" issue unlink 4 feature/changelog
+has "feature/changelog is not a branch of #4"
+ok "$lh" issue unlink 2 feature/changelog
+ng "$lh" issue unlink 2 feature/changelog
+git show-ref --verify --quiet refs/heads/feature/changelog || fail "unlink deleted the branch"
+ok "$lh" issue link 4 feature/changelog
 printf '# Notes\n' >"$work/notes.md"
 ok "$lh" attach 2 "$work/notes.md"
 has "[notes.md](/files/1/notes.md)"
