@@ -1,12 +1,13 @@
 import { For, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
-import type { Job, Proposal } from "../api/types.ts";
+import type { Proposal } from "../api/types.ts";
 import { JobSummary } from "../commands/JobSummary.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { Button } from "../ui";
 import { createTask } from "./createTask.ts";
 import { LinkedIssues } from "./LinkedIssues.tsx";
+import { isOnHead, stalenessOf } from "./proposal.ts";
 import { Section } from "./SideParts.tsx";
 
 export function ProposalSide(props: { proposal: Proposal }) {
@@ -23,9 +24,6 @@ export function ProposalSide(props: { proposal: Proposal }) {
     </aside>
   );
 }
-
-/** Whether a job runs on the newest commit of its proposal, so a new commit makes it old. */
-const isOnHead = (job: Job) => job.event === "proposal" || job.event === "approved";
 
 /** The newest job of each trigger, and a button that runs the triggers on proposal again. */
 function TriggerSection(props: { proposal: Proposal }) {
@@ -57,6 +55,7 @@ function TriggerSection(props: { proposal: Proposal }) {
               title={`${job.trigger} on ${job.event}${job.isRequired ? " (required)" : ""}`}
               job={job}
               head={isOnHead(job) ? props.proposal.headCommit : null}
+              staleness={stalenessOf(props.proposal, job)}
             />
           )}
         </For>

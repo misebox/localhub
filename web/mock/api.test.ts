@@ -347,8 +347,10 @@ test("settled conflicts make a merge commit that needs a new verdict", async () 
     files: files.slice(1),
   });
   expect(part.body.error.message).toBe("assets/logo.png is not resolved");
+  expect((await send(handle, "GET", "items/114")).body.isBehindBase).toBe(true);
   const { body } = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
   expect(body).toMatchObject({ verdict: null, mergeability: { status: "mergeable", paths: [] } });
+  expect(body.isBehindBase).toBe(false);
   const again = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
   expect(again.body.error.code).toBe("stale_commit");
 });

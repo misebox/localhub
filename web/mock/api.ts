@@ -100,8 +100,21 @@ export function createMockApi(
   const view = (item: ItemRecord) => {
     const found = viewItem(item, items, repository, requireResolved);
     if (found.kind !== "proposal") return found;
-    return { ...found, mergeBlockers: listMergeBlockers(item), jobs: commands.jobsOf(item.id) };
+    return {
+      ...found,
+      isBehindBase: isBehindBase(item),
+      mergeBlockers: listMergeBlockers(item),
+      jobs: commands.jobsOf(item.id),
+    };
   };
+
+  function isBehindBase(item: ItemRecord): boolean {
+    const hash = headCommit(item);
+    const head = hash === null ? null : repository.find(hash);
+    if (!isOpen(item) || !head) return false;
+    const base = repository.head(BASE_BRANCH);
+    return repository.mergeBase(head, base).hash !== base.hash;
+  }
 
   /** What a merge needs besides a branch without conflicts. Each throws if it is not met. */
   const mergeConditions: readonly ((item: ItemRecord) => void)[] = [
