@@ -217,6 +217,8 @@ fn planJobs(app: *App, occasion: Occasion, skips_done: bool) !Plan {
             .commit = occasion.commit,
             .worktree = try running.freeWorktree(app),
         }, app.by);
+        // So a job that waits has a run to cancel.
+        _ = try jobs.addRun(&app.db, app.arena, job_id, 0, commands[0], app.by.at);
         try names.append(app.arena, trigger.name);
         if (!waits) try launched.append(app.arena, job_id);
     }

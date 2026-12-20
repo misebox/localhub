@@ -343,7 +343,7 @@ fn execute(app: *App, job: jobs.Job, output: Output) !jobs.JobState {
             try app.commit();
             return .cancelled;
         }
-        const run_id = try jobs.addRun(&app.db, app.arena, job_id, @intCast(position), command, app.by.at);
+        const run_id = try jobs.addRun(&app.db, app.arena, job_id, @intCast(position), command, nowText(app));
         try app.commit();
         const result = try runCommand(app, job, command, run_id, output);
         try app.begin();

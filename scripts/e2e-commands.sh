@@ -410,6 +410,25 @@ for _ in $(seq 100); do
     sleep 0.05
 done
 has '"state":"succeeded"'
+# A job of a trigger that waits for the slot can be cancelled.
+http 200 PATCH $api/commands/web '{"line":"sleep 30"}'
+http 200 POST $api/commands/web/runs '{}'
+first=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+wait_for "running" "$lh" run list web
+ok "$lh" pr reopen 2
+ok "$lh" pr close 2
+has "Started nod"
+ok "$lh" pr show 2
+has "Trigger nod on closed: waiting"
+waiting=$(newest_run envs)
+ok "$lh" run show "$waiting"
+has "Run $waiting: envs (waiting)"
+ok "$lh" run cancel "$waiting"
+ok "$lh" run show "$waiting"
+has "Run $waiting: envs (cancelled)"
+ok "$lh" pr show 2
+has "Trigger nod on closed: cancelled"
+ok "$lh" run cancel "$first"
 http 200 PATCH /api/global-settings '{"maxRuns":0}'
 # A run whose worktree cannot be prepared ends, and its command can be deleted.
 settle

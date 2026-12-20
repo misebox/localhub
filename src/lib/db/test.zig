@@ -521,6 +521,37 @@ test "a trigger has one or more events, in their order, and is required only wit
     try testing.expectError(error.InvalidRequest, triggers.setRequired(db, arena, &.{id}));
 }
 
+test "the run of a trigger job that waits is cancelled, also with the trigger" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try commands.create(db, arena, .{ .name = "test", .line = "true" }, user);
+    const trigger_id = try triggers.create(db, arena, .{ .name = "deploy", .events = &.{.merged}, .command_ids = &.{id} }, user);
+    const new: jobs.New = .{ .origin = .trigger, .trigger = try triggers.getById(db, arena, trigger_id), .event = .merged, .command_ids = &.{id}, .proposal_id = try f.addProposal("login", &.{}), .worktree = "w" };
+    var runs: [2]u32 = undefined;
+    for (&runs) |*run| {
+        const job = try jobs.create(db, new, user);
+        run.* = try jobs.addRun(db, arena, job, 0, try commands.getById(db, arena, id), user.at);
+        try testing.expectEqual(.waiting, (try jobs.listRuns(db, arena, job))[0].state);
+    }
+
+    const first = try jobs.getRun(db, arena, runs[0]);
+    try testing.expectEqual(0, (try jobs.cancel(db, arena, first.job_id, user.at)).len);
+    try testing.expectEqual(.cancelled, (try jobs.getRun(db, arena, runs[0])).state);
+
+    const second = try jobs.getRun(db, arena, runs[1]);
+    const changed = try commands.edit(db, arena, id, .{ .line = "false" }, user);
+    try testing.expectEqualStrings("true", changed.line);
+    try testing.expectEqual(runs[1], try jobs.addRun(db, arena, second.job_id, 0, try commands.getById(db, arena, id), agent.at));
+    const restarted = try jobs.getRun(db, arena, runs[1]);
+    try testing.expectEqualStrings("false", restarted.line);
+    try testing.expectEqualStrings(agent.at, restarted.started_at);
+
+    try triggers.delete(db, arena, trigger_id, user.at);
+    try testing.expectEqual(.cancelled, (try jobs.getRun(db, arena, runs[1])).state);
+}
+
 test "the run of a job that ends before its command starts ends with it" {
     var f: Fixture = try .init();
     defer f.deinit();
