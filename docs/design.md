@@ -531,7 +531,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 ### run
 
 - 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
-- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。worktree を用意できないなど、command を始める前に job が終わったときは、その run も同じ状態で終える。
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。

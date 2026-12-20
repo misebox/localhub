@@ -411,6 +411,14 @@ for _ in $(seq 100); do
 done
 has '"state":"succeeded"'
 http 200 PATCH /api/global-settings '{"maxRuns":0}'
+# A run whose worktree cannot be prepared ends, and its command can be deleted.
+settle
+touch .git/worktrees/run-1/index.lock
+http 200 POST $api/commands '{"name":"blocked","line":"true"}'
+http 200 POST $api/commands/blocked/runs '{}'
+wait_for "failed" "$lh" run list blocked
+mv .git/worktrees/run-1/index.lock "$work/index.lock"
+http 200 DELETE $api/commands/blocked
 http 200 GET $api/commands
 has '"triggers":["check","after"]'
 http 200 GET $api/triggers

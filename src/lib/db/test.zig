@@ -5,6 +5,7 @@ const items = @import("items.zig");
 const commands = @import("commands.zig");
 const comments = @import("comments.zig");
 const issues = @import("issues.zig");
+const jobs = @import("jobs.zig");
 const labels = @import("labels.zig");
 const proposals = @import("proposals.zig");
 const triggers = @import("triggers.zig");
@@ -518,4 +519,29 @@ test "a trigger has one or more events, in their order, and is required only wit
     try testing.expectEqualSlices(triggers.Event, &.{.merged}, try triggers.listEvents(db, arena, id));
     try testing.expectEqual(0, (try triggers.listRequiredNames(db, arena)).len);
     try testing.expectError(error.InvalidRequest, triggers.setRequired(db, arena, &.{id}));
+}
+
+test "the run of a job that ends before its command starts ends with it" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try commands.create(db, arena, .{ .name = "test", .line = "true" }, user);
+    const command = try commands.getById(db, arena, id);
+    const job = try jobs.create(db, .{ .origin = .shortcut, .command_id = id, .worktree = "w" }, user);
+    const run = try jobs.addRun(db, arena, job, 0, command, user.at);
+
+    try testing.expectError(error.CommandInUse, commands.delete(db, arena, id));
+    try jobs.finish(db, job, .failed, "git worktree add failed", agent.at);
+    const ended = try jobs.getRun(db, arena, run);
+    try testing.expectEqual(.failed, ended.state);
+    try testing.expectEqualStrings(agent.at, ended.finished_at.?);
+
+    // One that an older version left running.
+    try db.run("UPDATE runs SET state = 'running', finished_at = NULL WHERE id = ?", .{run});
+    try testing.expect(try jobs.hasLeftRuns(db, arena));
+    try jobs.endLeftRuns(db);
+    try testing.expect(!try jobs.hasLeftRuns(db, arena));
+    try testing.expectEqual(.failed, (try jobs.getRun(db, arena, run)).state);
+    try commands.delete(db, arena, id);
 }
