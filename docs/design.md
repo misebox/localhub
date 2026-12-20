@@ -565,7 +565,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 | `proposal` | proposal を作ったとき、ブランチに commit が増えたとき。draft も含む | マージ先 | proposal の最新 commit | proposal の変更全体（分岐点から最新 commit まで） |
 | `approved` | 最新の commit が approve されたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
 | `merged` | `lh pr merge` と画面のマージのあと | マージ先 | マージでできた commit | proposal の変更全体 |
-| `closed` | マージせずに閉じたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
+| `closed` | マージせずに閉じたとき。open の proposal を削除したときも含む | マージ先 | proposal の最新 commit | proposal の変更全体 |
 
 - proposal のブランチに commit が増えたことは、動いている `lh serve` が見つける（「変更の見張り」）。止まっている間に増えた分は、次に起動したときに 1 回だけ実行する。
 - proposal のないブランチと、ベースブランチへの直接の commit では動かない。手で動かすときは、ブランチのページの実行ボタンを使う。

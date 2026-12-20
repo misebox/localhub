@@ -64,9 +64,13 @@ pub fn remove(app: *App, trigger: Trigger) !void {
 /// Starts the jobs of the triggers on `event` that match a proposal: `proposal`,
 /// `approved`, `merged` (on `commit`, the merge) and `closed`. Returns the names of
 /// the triggers. On `proposal` without `is_forced`, a trigger that ran on the newest
-/// commit already is skipped; with it, no match is refused.
+/// commit already is skipped; with it, no match is refused. Only `closed` runs on a
+/// deleted proposal, as deleting an open one closes it.
 pub fn startOfProposal(app: *App, id: u32, event: Event, commit: ?[]const u8, is_forced: bool) ![]const []const u8 {
-    const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
+    const item = if (event == .closed)
+        try items.get(&app.db, app.arena, id)
+    else
+        try items.getLiveOf(&app.db, app.arena, id, .proposal);
     const is_finished_event = event == .merged or event == .closed;
     const is_closed = item.state == .closed;
     const occasion = if (is_closed != is_finished_event) null else try proposalOccasion(app, id, event, commit);

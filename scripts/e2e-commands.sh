@@ -531,6 +531,28 @@ has "is not a valid branch name"
 http 404 POST $api/branches '{"name":"other","from":"none"}'
 ok git branch --show-current
 has "main"
+
+# Deleting an open proposal closes it, which runs the triggers on closed; one
+# that is closed already runs nothing.
+git switch -q open-work
+ok "$lh" pr create --title Unwanted --no-issue
+id=$(sed -n 's/^Created proposal #\([0-9]*\):.*/\1/p' "$out")
+ok "$lh" pr delete "$id"
+has "Started nod"
+wait_for "Trigger nod on closed: succeeded" "$lh" pr show "$id"
+ok "$lh" run show "$(newest_run envs)"
+has_line "LH_EVENT=closed"
+has_line "LH_PROPOSAL=$id"
+ok "$lh" pr delete 2
+lacks "Started"
+ng "$lh" pr delete 2
+has "#2 is deleted"
+# The same through the API, by the one who wrote it.
+http 200 POST $api/proposals '{"branch":"open-work","title":"Unwanted again","issues":[]}'
+id=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
+http 200 DELETE "$api/items/$id"
+wait_for "Trigger nod on closed: succeeded" "$lh" pr show "$id"
+git switch -q main
 stop_serve
 settle
 cd "$p1" || exit 1
