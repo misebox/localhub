@@ -182,6 +182,7 @@ lh comment react <id>[.<n>] <name> [--remove]   React: ok, not-sure, explain, wh
 lh agent ask <id> [<note>] / ask <id> --cancel   Ask an agent to look at an issue or a proposal, or take it back
 lh agent wait [<id>...]            Wait until an agent is asked to look
 lh attach <id> <file>... [--original]   Attach files
+lh attach --delete <number>...     Delete files you attached (5 for /files/5/...)
 lh command add <name> <command> [--description <text>] [--dir <path>] [--env-file <path>]... [--env <KEY=VALUE>]... [--shortcut]
                                    Name a command, such as `bun test`; also list, show, edit, remove
 lh run <name>                      Run a command here; lh run list / show <run> / cancel <run>

@@ -386,7 +386,21 @@ ok "$lh" attach 2 "$work/notes.md"
 has "[notes.md](/files/1/notes.md)"
 ok "$lh" attach 2 "$work/notes.md"
 ok "$lh" issue show 2
-has "Attachment: notes.md (8 bytes)"
+has "Attachment: notes.md (8 bytes) /files/1/notes.md"
 ng "$lh" attach 2 "$work/nope.md"
+# Only the one who attached a file deletes it, and a refusal deletes none.
+ok as_agent "$lh" attach 2 "$work/notes.md"
+ng "$lh" attach --delete 1 3
+has "only helper can change it"
+ok "$lh" issue show 2
+has "/files/1/notes.md"
+ok as_agent "$lh" attach --delete 3
+has "Deleted notes.md from #2"
+ok "$lh" attach --delete 1 2
+ng "$lh" attach --delete 1
+has "there is no attachment 1"
+ng "$lh" attach --delete
+ok "$lh" issue show 2
+lacks "Attachment:"
 clean
 
