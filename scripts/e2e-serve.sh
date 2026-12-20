@@ -531,7 +531,7 @@ http 405 POST /api/projects/serve/size
 echo cached >.localhub/cache/c.txt
 http 200 POST /api/projects/serve/clean '{"cache":true}'
 has '"path":".localhub/cache","freedBytes":7'
-has '"busy":[]'
+has '"busy":[],"failed":[]'
 absent .localhub/cache/c.txt
 http 400 POST /api/projects/serve/clean 'nope'
 # Update all and Update .localhub/: lh update where the files are older. lh

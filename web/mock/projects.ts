@@ -123,7 +123,7 @@ export function createMockServer(): Handle {
       cacheBytes: body.cache ? 0 : cacheBytes,
     };
     const freedBytes = cleaned.reduce((total, entry) => total + entry.freedBytes, 0);
-    return Response.json({ cleaned, busy: [], freedBytes } satisfies CleanResult);
+    return Response.json({ cleaned, busy: [], failed: [], freedBytes } satisfies CleanResult);
   }
 
   function changeRegistration(urlName: string, body: Partial<Registration>): Response {

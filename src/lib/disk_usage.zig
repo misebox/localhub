@@ -65,7 +65,32 @@ fn bytesOf(gpa: Allocator, io: Io, dir: Io.Dir, skipped: []const []const u8) u64
     return total;
 }
 
+/// Bytes as the pages show them: "7 B", "512 KB", "3.0 MB".
+pub fn fmtBytes(bytes: u64) std.fmt.Alt(u64, writeBytes) {
+    return .{ .data = bytes };
+}
+
+fn writeBytes(bytes: u64, w: *Io.Writer) Io.Writer.Error!void {
+    const units = [_][]const u8{ "B", "KB", "MB", "GB", "TB" };
+    var value: f64 = @floatFromInt(bytes);
+    var unit: usize = 0;
+    // 999.5 would show as 1000.
+    while (value >= 999.5 and unit < units.len - 1) : (unit += 1) value /= 1000;
+    if (unit == 0 or value >= 10) return w.print("{d:.0} {s}", .{ value, units[unit] });
+    try w.print("{d:.1} {s}", .{ value, units[unit] });
+}
+
 const testing = std.testing;
+
+test fmtBytes {
+    try testing.expectFmt("0 B", "{f}", .{fmtBytes(0)});
+    try testing.expectFmt("7 B", "{f}", .{fmtBytes(7)});
+    try testing.expectFmt("512 KB", "{f}", .{fmtBytes(512_000)});
+    try testing.expectFmt("1.0 MB", "{f}", .{fmtBytes(999_600)});
+    try testing.expectFmt("3.0 MB", "{f}", .{fmtBytes(3_000_103)});
+    try testing.expectFmt("12 MB", "{f}", .{fmtBytes(12_345_678)});
+    try testing.expectFmt("1.2 GB", "{f}", .{fmtBytes(1_230_000_000)});
+}
 
 test "it counts the worktrees and the cache apart and does not follow links" {
     var tmp = testing.tmpDir(.{});

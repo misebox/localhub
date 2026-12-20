@@ -64,8 +64,8 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
         proposal_counts.open, proposal_counts.marks.get(.draft), proposal_counts.closed, proposal_counts.marks.get(.merged),
     });
     try w.print("Memory: {d} patterns\n", .{pattern_count});
-    try w.print("Worktrees: {B:.1} in {s}/, cache {B:.1} in {s}/\n", .{
-        usage.worktree_bytes, paths.worktrees_dir, usage.cache_bytes, paths.cache_dir,
+    try w.print("Worktrees: {f} in {s}/, cache {f} in {s}/\n", .{
+        disk_usage.fmtBytes(usage.worktree_bytes), paths.worktrees_dir, disk_usage.fmtBytes(usage.cache_bytes), paths.cache_dir,
     });
 
     if (issue_counts.open > 0) {

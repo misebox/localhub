@@ -541,8 +541,10 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 - `lh run clean` は、専用の worktree（`.localhub/worktrees/run-N`）のうち、待っている job も実行中の job もないものそれぞれで `git clean -fdX` を実行し、git が無視するファイル（ビルドの出力、キャッシュ、インストールしたパッケージ）を消す。
 - 消さないもの: git が追跡するファイル、追跡せず無視もしないファイル、`lh issue start --worktree` の worktree、`.git` のないフォルダ。
 - `--cache` は、待っている job も実行中の job もなければ、`.localhub/cache/` の中身も消す。フォルダは残す。シンボリックリンクはたどらず、リンクだけを消す。
-- 使用中のものは飛ばし、そう出す。worktree ごとにロックを取ってから使用中かを調べ、片付けが終わるまで持つので、その間に job は始まらない。
-- 片付けたものと、空いた大きさを出す。
+- 使用中のものは飛ばし、そう出す。プロジェクトのロックを取ってから使用中かを調べ、片付けが終わるまで持つので、その間に job は始まらない。
+- 片付けたもの、空いた大きさ、失敗したものとその理由を出す。失敗があれば `lh run clean` は 1 で終わる。
+- 大きさは画面と同じ形で出す（`7 B`、`512 KB`、`3.0 MB`。1000 ごとに単位を上げ、10 未満は小数 1 桁）。
+- `lh serve` は、片付けるものをリクエストのロックの中で決め、片付けはそのロックを外してから行う。その間もほかのリクエストに答える。ただし、同じプロジェクトに書くリクエストは、プロジェクトのロックを待つ間リクエストのロックを持つので、片付けが終わるまでほかのリクエストも待たせる。
 
 ### trigger
 
@@ -755,7 +757,7 @@ erDiagram
 | `POST /api/commands/test/runs` | `branch` の場所で実行する（「実行する場所」）。省くとベースブランチ（shortcut）。応答はログ付きの run |
 | `GET /api/runs/7` | ログ付きの run。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`state` は、job が始まる前は `waiting`。`origin` は `cli`、`shortcut`、`branch`、`trigger` |
 | `POST /api/runs/7/cancel` | run と、trigger なら同じ job の後に続く command を中止する。応答は `GET /api/runs/7` と同じ |
-| `POST /api/clean` | `lh run clean` と同じ（「片付け」）。`cache` が `true` なら `--cache`。応答は、片付けたもの（`cleaned` の `path` と `freedBytes`）、使用中で残したもの（`busy`）、合計（`freedBytes`） |
+| `POST /api/clean` | `lh run clean` と同じ（「片付け」）。`cache` が `true` なら `--cache`。応答は、片付けたもの（`cleaned` の `path` と `freedBytes`）、使用中で残したもの（`busy`）、失敗したもの（`failed` の `path` と `problem`）、合計（`freedBytes`） |
 | `GET /api/triggers` | 作った順。`isRequired` はマージの条件に入っているか（読むだけ）。`baseJobs` は、events に `merged` を含む trigger の、ベースブランチでの最新の job |
 | `POST /api/triggers` | `name`、`events`、`commands` 以外は省ける。`events` が空、パターンが正しくない、除外だけなら 400。応答は `GET /api/triggers` と同じ |
 | `PATCH /api/triggers/check` | 変えるものだけを送る。`branches`、`paths`、`commands` は一覧を置き換える。応答は `GET /api/triggers` と同じ |

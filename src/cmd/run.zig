@@ -7,6 +7,7 @@ const cleaning = @import("../lib/cleaning.zig");
 const cli = @import("../lib/cli.zig");
 const commands_api = @import("../api/commands.zig");
 const db_mod = @import("../lib/db.zig");
+const disk_usage = @import("../lib/disk_usage.zig");
 const print_json = @import("print_json.zig");
 const running = @import("../lib/running.zig");
 const show_mod = @import("show.zig");
@@ -81,10 +82,19 @@ fn clean(app: *App, args: *Args) !void {
     while (args.next()) |arg| {
         if (args_mod.isFlag(arg, "--cache")) with_cache = true else args.unexpected(arg);
     }
-    const result = try cleaning.clean(app, with_cache);
-    for (result.cleaned) |entry| try app.print("Cleaned {s}: {B:.1}\n", .{ entry.path, entry.freed_bytes });
+    var plan = try cleaning.plan(app, with_cache);
+    const result = result: {
+        defer plan.release();
+        break :result try cleaning.run(app.arena, app.io, plan);
+    };
+    for (result.cleaned) |entry| try app.print("Cleaned {s}: {f}\n", .{ entry.path, disk_usage.fmtBytes(entry.freed_bytes) });
     for (result.busy) |path| try app.print("Skipped {s}: a job uses it\n", .{path});
-    try app.print("Freed {B:.1}\n", .{result.freed_bytes});
+    for (result.failed) |entry| cli.warn(app.io, "could not clean {s}: {s}", .{ entry.path, entry.problem });
+    try app.print("Freed {f}\n", .{disk_usage.fmtBytes(result.freed_bytes)});
+    if (result.failed.len > 0) {
+        app.close();
+        std.process.exit(1);
+    }
 }
 
 fn onlyRun(args: *Args) u32 {

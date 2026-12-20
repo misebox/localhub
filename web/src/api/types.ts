@@ -435,6 +435,8 @@ export interface CleanResult {
   cleaned: { path: string; freedBytes: number }[];
   /** What a job uses, left as it is. */
   busy: string[];
+  /** What git clean or emptying the cache failed on, and why. */
+  failed: { path: string; problem: string }[];
   freedBytes: number;
 }
 

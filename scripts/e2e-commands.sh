@@ -324,7 +324,7 @@ mkdir -p .localhub/worktrees/other && echo x >.localhub/worktrees/other/keep.out
 echo cached >.localhub/cache/c.txt
 ok "$lh" status
 has "Worktrees: "
-has "cache 7B in .localhub/cache/"
+has "cache 7 B in .localhub/cache/"
 ok "$lh" run clean
 has "Cleaned .localhub/worktrees/run-1: "
 has "Freed "
@@ -335,7 +335,7 @@ exists "$wt/vars.env"
 exists .localhub/worktrees/other/keep.out
 exists .localhub/cache/c.txt
 ok "$lh" run clean --cache
-has "Cleaned .localhub/cache: 7B"
+has "Cleaned .localhub/cache: 7 B"
 absent .localhub/cache/c.txt
 exists .localhub/cache
 ok "$lh" status --json
