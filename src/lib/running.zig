@@ -217,25 +217,31 @@ pub fn stop(pid: i32) void {
     std.posix.kill(-pid, .TERM) catch std.posix.kill(pid, .TERM) catch {};
 }
 
-/// Marks jobs whose process is gone as interrupted, and starts a job on `merged`
-/// that waits for nothing. Outside a transaction, it takes one when there is such
-/// a job.
+/// Marks jobs whose process is gone as interrupted, ends runs left running by a job
+/// that ended, and starts a job on `merged` that waits for nothing. Outside a
+/// transaction, it takes one when there is something to do.
 pub fn refreshStale(app: *App) !void {
     if (app.lock != null) return markStale(app);
+    if (!try hasStale(app)) return;
+    try app.begin();
+    try markStale(app);
+    try app.commit();
+}
+
+fn hasStale(app: *App) !bool {
     for (try jobs.listActive(&app.db, app.arena)) |job| {
         const is_stale = switch (job.state) {
             .running => if (job.pid) |pid| !isAlive(pid) else false,
             // A process that has it waits for a slot.
             else => if (job.pid) |pid| !isAlive(pid) else job.event == .merged or neverStarted(app, job),
         };
-        if (is_stale) break;
-    } else return;
-    try app.begin();
-    try markStale(app);
-    try app.commit();
+        if (is_stale) return true;
+    }
+    return jobs.hasLeftRuns(&app.db, app.arena);
 }
 
 fn markStale(app: *App) !void {
+    try jobs.endLeftRuns(&app.db);
     // The triggers on `merged` that run a job, and the first job of each that waits.
     var busy: std.ArrayList(?u32) = .empty;
     var waiting: std.ArrayList(jobs.Job) = .empty;
@@ -337,7 +343,7 @@ fn execute(app: *App, job: jobs.Job, output: Output) !jobs.JobState {
             try app.commit();
             return .cancelled;
         }
-        const run_id = try jobs.addRun(&app.db, app.arena, job_id, @intCast(position), command, app.by.at);
+        const run_id = try jobs.addRun(&app.db, app.arena, job_id, @intCast(position), command, nowText(app));
         try app.commit();
         const result = try runCommand(app, job, command, run_id, output);
         try app.begin();

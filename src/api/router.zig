@@ -356,7 +356,9 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
         },
         .DELETE => {
             if (parts.match("items/#")) {
+                const item = try items.getLive(db, arena, id);
                 try items.delete(db, arena, id, try app.commitsOfItem(id), by);
+                if (item.kind == .proposal and item.state == .open) return .closed;
             } else if (parts.match("items/#/ask")) {
                 try items.cancelAsk(db, arena, id, by);
             } else if (parts.match("items/#/comments/#")) {

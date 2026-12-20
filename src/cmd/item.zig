@@ -366,6 +366,7 @@ fn delete(app: *App, args: *Args) !void {
     if (args.next()) |extra| args.unexpected(extra);
 
     try app.begin();
+    const item = try items.get(&app.db, app.arena, target.item);
     if (target.comment) |number| {
         try comments.delete(&app.db, app.arena, target.item, number, app.by);
     } else {
@@ -373,6 +374,9 @@ fn delete(app: *App, args: *Args) !void {
     }
     try app.commit();
     try printDone(app, "Deleted", target);
+    if (target.comment == null and item.kind == .proposal and item.state == .open) {
+        proposal_mod.startTriggers(app, target.item, .closed, null);
+    }
 }
 
 fn showHistory(app: *App, args: *Args) !void {
