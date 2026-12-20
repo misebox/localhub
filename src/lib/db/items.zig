@@ -385,12 +385,16 @@ pub fn react(db: *Db, arena: Allocator, id: u32, number: ?u32, kind: ReactionKin
     );
 }
 
-pub fn unreact(db: *Db, arena: Allocator, id: u32, number: ?u32, kind: ReactionKind, by: By) !void {
+/// Returns whether there was such a reaction.
+pub fn unreact(db: *Db, arena: Allocator, id: u32, number: ?u32, kind: ReactionKind, by: By) !bool {
     const comment_id = try reactionTarget(db, arena, id, number);
-    try db.run(
-        "DELETE FROM reactions WHERE item_id = ? AND comment_id IS ? AND kind = ? AND author_kind = ? AND author = ?",
+    const Row = struct { id: u32 };
+    return try db.first(
+        arena,
+        Row,
+        "DELETE FROM reactions WHERE item_id = ? AND comment_id IS ? AND kind = ? AND author_kind = ? AND author = ? RETURNING item_id",
         .{ id, comment_id, kind, by.author.kind, by.author.name },
-    );
+    ) != null;
 }
 
 fn reactionTarget(db: *Db, arena: Allocator, id: u32, number: ?u32) !?u32 {

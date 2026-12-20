@@ -288,7 +288,7 @@ issue、proposal、コメントは、書いた人が編集と削除をできる�
 - 同じ内容は 1 つだけ保存する。`attachments` は名前と種類を持ち、`files` を参照する。
 - 1 ファイル 100 MB まで。
 - 本文には `![画面](/files/5/login.webp)` の形で入る。
-- 添付を付けた人だけが削除できる。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
+- 添付を付けた人だけが、画面か `lh attach --delete <番号>` で削除できる。番号は `/files/5/…` の `5`。削除すると、ほかに使っている添付がない本体も消える。添付の履歴は残さない。
 
 ### 画像の変換
 
@@ -353,7 +353,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - パスはシンボリックリンクを解決した絶対パス。同じパスが登録済みなら、新しく足さない。
 - 管理名の初期値は `repository_name`（初期値はディレクトリ名）。`--name <管理名>` で変えられる。
 - 管理名は空白と制御文字を含まない 64 文字まで。URL では `[A-Za-z0-9_-]` 以外の文字を `-` にする（`my.app` は `my-app`）。この URL での形が、大文字と小文字を区別せずに、ほかのプロジェクトと重なれば、`lh init` と `lh update` はエラーで止まり、`--name` を使うよう表示する。
-- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。
+- 登録したフォルダがなくなっても、登録は残る。ダッシュボードには「見つからない」と出す。Global Settings の画面の「Remove」で登録を外せる。ファイルは消さない。
 
 ### lh serve
 
@@ -414,7 +414,7 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 
 - 上部のバーの、プロジェクトを選ぶメニューの横に歯車を置く。押すと `/settings`（Global Settings）を開く。
 - `port`、`strict_port`、`time_zone`、`max_runs` を変えられる。`max_runs` の欄は空なら初期値で、その数（CPU のコア数の半分）を添えて出す。ポートの変更は、次に `lh serve` を起動したときに使う。タイムゾーンの変更は、開いているすべての画面にすぐ反映する。
-- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。
+- 登録したプロジェクトの、管理名、パス、`visible` を見られる。管理名と `visible` を変えられる。フォルダがないプロジェクトにだけ「Remove」を出し、確認してから登録を外す。
 
 ## policy と memory
 
@@ -614,7 +614,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 コマンドの一覧は `lh help`、オプションは `lh <command> --help` で見る。
 
 - コマンドは対象ごとにまとめる。
-  - `lh issue`: create list show edit close reopen delete history start link depends relate unrelate label unlabel block unblock import
+  - `lh issue`: create list show edit close reopen delete history start link unlink depends relate unrelate label unlabel block unblock import
   - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes check update merge link unlink
   - `lh comment`: add reply edit delete resolve unresolve react
   - `lh agent`: ask wait
@@ -628,11 +628,13 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
+- ない関連、リンク、リアクション、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
 - `list`、`show`、`cancel`、`clean` は command の名前に使えない。
 - `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
+- `lh issue unlink` は、issue からブランチを外す。git のブランチは残す。削除した issue からも外せるので、そのブランチを別の issue につなげられる。イベントは残さない。
 - `lh issue list` と `lh pr list` は、`--state` を省くと open を出す。
 - 読むだけのコマンドは `--json` を受け取り、文字の代わりに JSON を 1 行で出す。API に同じものがあれば、その応答と同じ形。API にないもの（`lh status` など）は、API と同じ camelCase のキーを使う。
 
@@ -704,11 +706,12 @@ erDiagram
 
 | メソッドとパス | 内容 |
 |---|---|
-| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
+| `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`isMissing` はフォルダがないか。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
 | `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
 | `GET /api/update` | 動いている版、インストールされた lh の版（実行できなければ `null`）、ファイルがそれより古いプロジェクト、`POST` のあとに `lh serve` を起動し直すか |
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | 管理名と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
+| `DELETE /api/projects/<管理名>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |

@@ -442,11 +442,20 @@ fn react(app: *App, args: *Args) !void {
     }
     const chosen = kind orelse args.fail();
 
+    var is_changed = true;
     try app.begin();
-    const change = if (is_removed) &items.unreact else &items.react;
-    try change(&app.db, app.arena, target.item, target.comment, chosen, app.by);
+    if (is_removed) {
+        is_changed = try items.unreact(&app.db, app.arena, target.item, target.comment, chosen, app.by);
+    } else try items.react(&app.db, app.arena, target.item, target.comment, chosen, app.by);
     try app.commit();
-    try printDone(app, if (is_removed) "Removed your reaction from" else "Reacted to", target);
+    const done = if (!is_changed) "No change: you have no such reaction on" else if (is_removed) "Removed your reaction from" else "Reacted to";
+    try printDone(app, done, target);
+}
+
+/// What linking two items, or removing their link, did.
+pub fn printLink(app: *App, is_linked: bool, id: u32, other: u32, is_changed: bool) !void {
+    if (!is_changed) return app.print("No change: #{d} and #{d} are not linked\n", .{ id, other });
+    try app.print("{s} #{d} and #{d}\n", .{ if (is_linked) "Linked" else "Unlinked", id, other });
 }
 
 fn parseReaction(text: []const u8) ?items.ReactionKind {

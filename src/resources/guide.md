@@ -166,6 +166,9 @@ image smaller, write it as `<img src="/files/5/a.webp" width="300">` (also
 `alt`, `height`, and `px` or `%`). A PNG or JPEG is stored as WebP if
 `cwebp` is installed and makes it smaller. `--original` keeps it as it is.
 
+`lh attach --delete 5` deletes `/files/5/a.webp` if you attached it. The file
+cannot be restored.
+
 To read and write in a browser, run `lh serve` in a terminal of its own. Only
 this machine can connect, and nothing is sent anywhere. One `lh serve` shows
 every registered project: it opens this project's overview, and `/` lists all
@@ -204,6 +207,7 @@ instead of making a new one:
 
     lh issue link 16 feature/changelog              # base: base_branch
     lh issue link 16 feature/changelog --base develop
+    lh issue unlink 16 feature/changelog            # takes that back; the branch is kept
 
 While working:
 

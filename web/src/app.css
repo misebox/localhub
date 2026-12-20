@@ -259,6 +259,7 @@ header.top nav + .gear {
 .project-card p {
   margin: 0 0 6px;
 }
+.registered-project .problem,
 .project-card .problem {
   color: var(--danger);
 }
