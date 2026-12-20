@@ -12,8 +12,9 @@ export interface Staleness {
 }
 
 interface JobSummaryProps {
-  title?: string;
   job: Job;
+  /** What it ran for, such as "on proposal". */
+  occasion?: string;
   head?: string | null;
   staleness?: Staleness | null;
 }
@@ -23,9 +24,12 @@ export function JobSummary(props: JobSummaryProps) {
   const isOld = () => typeof props.head === "string" && props.job.commit !== props.head;
   return (
     <div class={["job", { "is-stale": Boolean(props.staleness) }]}>
-      <p>
-        <Show when={props.title}>{(title) => <>{title()}: </>}</Show>
+      <p class="job-head">
+        <strong>{props.job.trigger}</strong>{" "}
         <StateLabel state={props.staleness?.isOutdated ? "outdated" : props.job.state} />
+      </p>
+      <p class="job-detail">
+        {props.occasion}
         <Show when={props.job.commit}>
           {(commit) => (
             <>
@@ -34,13 +38,13 @@ export function JobSummary(props: JobSummaryProps) {
             </>
           )}
         </Show>
-        <Show when={isOld()}>
-          <span class="muted"> (not the newest commit)</span>
-        </Show>
-        <Show when={props.staleness}>
-          {(staleness) => <span class="muted"> ({staleness().reason})</span>}
-        </Show>
       </p>
+      <Show when={isOld()}>
+        <p class="job-detail">not the newest commit</p>
+      </Show>
+      <Show when={props.staleness}>
+        {(staleness) => <p class="job-detail">{staleness().reason}</p>}
+      </Show>
       <Show when={props.job.note}>{(note) => <p class="error-text">{note()}</p>}</Show>
       <ul>
         <For each={props.job.runs}>

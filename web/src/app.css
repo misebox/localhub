@@ -439,15 +439,43 @@ main > .so-alert {
   gap: 8px;
   align-items: center;
 }
-.job ul {
+/* The names are in one column and the states in another, so that the states line up. */
+.job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 12px;
+  max-width: 320px;
+}
+.job + .job {
+  margin-top: 16px;
+}
+.job > * {
+  grid-column: 1 / -1;
   margin: 0;
+}
+.job-head,
+.job ul,
+.job li {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.job-detail {
+  color: var(--muted);
+  font-size: 13px;
+}
+.job ul {
   padding: 0;
   list-style: none;
 }
-.job li {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.job ul li {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.job li a {
+  padding-left: 12px;
 }
 .run-select {
   min-width: 9rem;
