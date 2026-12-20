@@ -155,6 +155,7 @@ interface ShrinkParts {
  * The header sticks under the top bar and gets shorter by as much as the page has scrolled past it,
  * down to one line of title and buttons. `--shrink` goes from 0 to 1 for the styles.
  * The page carries `--item-head`, the height of the header, so the tabs stick under it, and `--item-tabs`, their height.
+ * `--item-bar` is the height of the shrunk header and the tabs, which cover the top of what a link scrolls to.
  * While it is shrunk, the page carries `data-item-bar`, so the parts that stick under the top bar move below both.
  */
 function createShrinking(parts: () => ShrinkParts): void {
@@ -202,6 +203,7 @@ function followScroll({
     // A header being edited scrolls away, so the tabs stick right under the top bar.
     root.style.setProperty("--item-head", `${isEditing ? 0 : height}px`);
     root.style.setProperty("--item-tabs", `${tabs.offsetHeight}px`);
+    root.style.setProperty("--item-bar", `${(isEditing ? 0 : SHRUNK_PX) + tabs.offsetHeight}px`);
   }
 
   function schedule(): void {
@@ -223,6 +225,7 @@ function followScroll({
     root.removeAttribute("data-item-bar");
     root.style.removeProperty("--item-head");
     root.style.removeProperty("--item-tabs");
+    root.style.removeProperty("--item-bar");
   };
 }
 

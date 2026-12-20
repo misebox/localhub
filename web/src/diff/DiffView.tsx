@@ -1,9 +1,16 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, Show } from "solid-js";
 import type { DiffLine, FileDiff } from "../api/types.ts";
 import { formatCount } from "../format.ts";
 import { blobHref } from "../paths.ts";
+import { Button } from "../ui";
 import type { ViewedFiles } from "./createViewedFiles.ts";
+
+/** Opens or folds one file, or all files when path is null. */
+interface Fold {
+  open: boolean;
+  path: string | null;
+}
 
 export interface LinePlace {
   path: string;
@@ -28,14 +35,39 @@ export function DiffView(props: DiffViewProps) {
   const sum = (key: "addedCount" | "removedCount") =>
     props.files.reduce((total, file) => total + file[key], 0);
   const viewedCount = () => props.files.filter((file) => props.viewed?.has(file)).length;
+  const [fold, setFold] = createSignal<Fold | null>(null);
+
+  // The router moves to the hash only when it changes, and the file may be folded.
+  function showFile(file: FileDiff): void {
+    setFold({ open: true, path: file.path });
+    flush();
+    document.getElementById(fileId(file))?.scrollIntoView();
+  }
+
   return (
     <div class="diff">
       <div class="diff-summary">
-        <p>
-          {formatCount(props.files.length, "file")} changed{" "}
-          <ChangeCounts added={sum("addedCount")} removed={sum("removedCount")} />
-          <Show when={viewedCount() > 0}>
-            <span class="muted">, {viewedCount()} viewed</span>
+        <p class="diff-head">
+          <span>
+            {formatCount(props.files.length, "file")} changed{" "}
+            <ChangeCounts added={sum("addedCount")} removed={sum("removedCount")} />
+            <Show when={viewedCount() > 0}>
+              <span class="muted">, {viewedCount()} viewed</span>
+            </Show>
+          </span>
+          <Show when={props.files.length > 1}>
+            <span class="actions">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setFold({ open: false, path: null })}
+              >
+                Collapse all
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setFold({ open: true, path: null })}>
+                Expand all
+              </Button>
+            </span>
           </Show>
         </p>
         <Show when={props.files.length > 1}>
@@ -43,7 +75,9 @@ export function DiffView(props: DiffViewProps) {
             <For each={props.files}>
               {(file) => (
                 <li>
-                  <a href={`#${encodeURIComponent(fileId(file))}`}>{file.path}</a>{" "}
+                  <a href={`#${encodeURIComponent(fileId(file))}`} onClick={() => showFile(file)}>
+                    {file.path}
+                  </a>{" "}
                   <ChangeCounts added={file.addedCount} removed={file.removedCount} />
                 </li>
               )}
@@ -60,6 +94,7 @@ export function DiffView(props: DiffViewProps) {
             below={props.below}
             top={props.top}
             viewed={props.viewed}
+            fold={fold()}
           />
         )}
       </For>
@@ -67,16 +102,25 @@ export function DiffView(props: DiffViewProps) {
   );
 }
 
-type FileViewProps = Omit<DiffViewProps, "files"> & { file: FileDiff };
+type FileViewProps = Omit<DiffViewProps, "files"> & { file: FileDiff; fold: Fold | null };
 
 function FileView(props: FileViewProps) {
   const isViewed = () => props.viewed?.has(props.file) ?? false;
   const [isOpen, setIsOpen] = createSignal(() => !isViewed());
+  createEffect(
+    () => props.fold,
+    (fold) => {
+      if (fold && (fold.path === null || fold.path === props.file.path)) setIsOpen(fold.open);
+    },
+    { defer: true },
+  );
 
   function followToggle(details: HTMLDetailsElement): void {
     setIsOpen(details.open);
     // Its name may have been stuck to the top of the window, far below its place.
-    if (!details.open) details.scrollIntoView({ block: "nearest" });
+    if (!details.open && details.getBoundingClientRect().top < 0) {
+      details.scrollIntoView({ block: "nearest" });
+    }
   }
 
   return (
