@@ -130,7 +130,9 @@ has "Linked #3 and #2"
 ok "$lh" issue show 1
 has "Related: #3 "
 ok "$lh" issue unrelate 1 3
-ok "$lh" issue unrelate 3 2
+ok "$lh" issue unrelate 3 1 2
+has "No change: #3 and #1 are not linked"
+has "Unlinked #3 and #2"
 ok "$lh" issue show 3
 lacks "Related"
 
@@ -180,7 +182,10 @@ ok "$lh" issue show 1
 has "#1.1 helper"
 has "(e2e: Not sure)"
 has "#1.2 e2e"
+ok "$lh" comment react 1.1 ok --remove
+has "No change: you have no such reaction on #1.1"
 ok "$lh" comment react 1.1 not-sure --remove
+has "Removed your reaction from #1.1"
 # A person edits what an agent wrote, but only the author deletes it.
 ok "$lh" comment edit 1.1 --body "progress, fixed"
 ok "$lh" issue history 1.1
@@ -364,6 +369,8 @@ ok "$lh" pr merge 8
 has "kept feature/base: #9 merges into it"
 lacks "Closed #3"
 ok "$lh" pr unlink 9 3
+ok "$lh" pr unlink 9 3
+has "No change: #9 and #3 are not linked"
 ok "$lh" pr link 9 3 4
 ok "$lh" issue show 4
 has "Proposals: #9"

@@ -628,6 +628,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
+- ない関連、リンク、リアクション、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
 - `list`、`show`、`cancel`、`clean` は command の名前に使えない。
 - `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。

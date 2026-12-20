@@ -165,10 +165,19 @@ pub fn link(db: *Db, arena: Allocator, id: u32, issue: u32, by: By) !void {
     try items.touch(db, id, by);
 }
 
-pub fn unlink(db: *Db, arena: Allocator, id: u32, issue: u32, by: By) !void {
+/// Returns whether they were linked.
+pub fn unlink(db: *Db, arena: Allocator, id: u32, issue: u32, by: By) !bool {
     _ = try items.getLiveOf(db, arena, id, .proposal);
-    try db.run("DELETE FROM proposal_issues WHERE proposal_id = ? AND issue_id = ?", .{ id, issue });
+    const Row = struct { id: u32 };
+    const removed = try db.first(
+        arena,
+        Row,
+        "DELETE FROM proposal_issues WHERE proposal_id = ? AND issue_id = ? RETURNING issue_id",
+        .{ id, issue },
+    );
+    if (removed == null) return false;
     try items.touch(db, id, by);
+    return true;
 }
 
 fn addIssue(db: *Db, arena: Allocator, id: u32, issue: u32) !void {

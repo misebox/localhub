@@ -179,7 +179,16 @@ test "related issues are linked both ways" {
     try testing.expectEqual(c, related[1].id);
     try testing.expectEqual(b, (try issues.listRelated(db, arena, a))[0].id);
 
-    try issues.unrelate(db, arena, a, b, user);
+    try testing.expect(try issues.unrelate(db, arena, a, b, user));
+    const later: db_mod.By = .{ .author = user.author, .at = "2030-01-01T00:00:00Z" };
+    try testing.expect(!try issues.unrelate(db, arena, a, b, later));
+    const proposal = try f.addProposal("login", &.{a});
+    try testing.expect(!try proposals.unlink(db, arena, proposal, b, later));
+    for ([_]u32{ a, proposal }) |id| {
+        try testing.expect(!std.mem.eql(u8, later.at, (try items.get(db, arena, id)).updated_at));
+    }
+    try testing.expect(try proposals.unlink(db, arena, proposal, a, later));
+    try testing.expectEqualStrings(later.at, (try items.get(db, arena, proposal)).updated_at);
     try testing.expectEqual(0, (try issues.listRelated(db, arena, a)).len);
     try testing.expectEqual(1, (try issues.listRelated(db, arena, b)).len);
 }
@@ -345,7 +354,8 @@ test "a person has one reaction on a text" {
     try items.react(db, arena, id, null, .not_sure, user);
     try items.react(db, arena, id, 1, .done, user);
     try items.react(db, arena, id, 1, .done, agent);
-    try items.unreact(db, arena, id, 1, .done, user);
+    try testing.expect(!try items.unreact(db, arena, id, 1, .ok, user));
+    try testing.expect(try items.unreact(db, arena, id, 1, .done, user));
     const reactions = try items.listReactions(db, arena, id);
     try testing.expectEqual(2, reactions.len);
     try testing.expectEqual(.not_sure, reactions[0].kind);

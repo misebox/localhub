@@ -356,12 +356,16 @@ fn relate(app: *App, args: *Args, is_related: bool) !void {
         if (target.comment != null) args.unexpected(text);
         try others.append(app.arena, target.item);
     }
+    const is_changed = try app.arena.alloc(bool, others.items.len);
+    @memset(is_changed, true);
     try app.begin();
-    const change = if (is_related) &issues.relate else &issues.unrelate;
-    for (others.items) |other| try change(&app.db, app.arena, id, other, app.by);
+    for (others.items, is_changed) |other, *changed| {
+        if (is_related) {
+            try issues.relate(&app.db, app.arena, id, other, app.by);
+        } else changed.* = try issues.unrelate(&app.db, app.arena, id, other, app.by);
+    }
     try app.commit();
-    const word = if (is_related) "Linked" else "Unlinked";
-    for (others.items) |other| try app.print("{s} #{d} and #{d}\n", .{ word, id, other });
+    for (others.items, is_changed) |other, changed| try item_cmd.printLink(app, is_related, id, other, changed);
 }
 
 fn block(app: *App, args: *Args) !void {

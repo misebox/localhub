@@ -238,13 +238,19 @@ pub fn relate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
     try items.touch(db, id, by);
 }
 
-pub fn unrelate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+/// Returns whether they were linked.
+pub fn unrelate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !bool {
     _ = try items.getLiveOf(db, arena, id, .issue);
-    try db.run(
-        "DELETE FROM issue_relations WHERE issue_id = ? AND related_id = ?",
+    const Row = struct { id: u32 };
+    const removed = try db.first(
+        arena,
+        Row,
+        "DELETE FROM issue_relations WHERE issue_id = ? AND related_id = ? RETURNING issue_id",
         .{ @min(id, other), @max(id, other) },
     );
+    if (removed == null) return false;
     try items.touch(db, id, by);
+    return true;
 }
 
 pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
