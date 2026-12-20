@@ -27,7 +27,7 @@ const kept_lines = 1000;
 /// The most of a log that is read to find its last lines.
 const max_tail = 4 << 20;
 /// Worktrees of lh for runs: `.localhub/worktrees/run-1`, ...
-const worktree_prefix = "run-";
+pub const worktree_prefix = "run-";
 
 // ---- Registering ----
 
@@ -180,10 +180,23 @@ pub fn freeWorktree(app: *App) ![]const u8 {
     while (true) : (number += 1) {
         const name = try std.fmt.allocPrint(app.arena, "{s}{d}", .{ worktree_prefix, number });
         const path = try std.fs.path.join(app.arena, &.{ root, paths.worktrees_dir, name });
-        for (busy) |other| {
-            if (std.mem.eql(u8, other, path)) break;
-        } else return path;
+        if (!isBusy(busy, path)) return path;
     }
+}
+
+/// Whether `worktree` is among the `busy` ones of `jobs.listBusyWorktrees`.
+pub fn isBusy(busy: []const []const u8, worktree: []const u8) bool {
+    for (busy) |other| {
+        if (std.mem.eql(u8, other, worktree)) return true;
+    }
+    return false;
+}
+
+test isBusy {
+    const busy = [_][]const u8{ "/p/.localhub/worktrees/run-1", "/p/.localhub/worktrees/run-3" };
+    try std.testing.expect(isBusy(&busy, "/p/.localhub/worktrees/run-3"));
+    try std.testing.expect(!isBusy(&busy, "/p/.localhub/worktrees/run-2"));
+    try std.testing.expect(!isBusy(&.{}, "/p/.localhub/worktrees/run-1"));
 }
 
 // ---- Cancelling ----
@@ -477,7 +490,8 @@ fn resolveInside(arena: Allocator, io: Io, root: []const u8, relative: []const u
 }
 
 /// The environment of lh, then the env files, then the variables of the command,
-/// then those of a job of a trigger. A problem is in `app.db.refusal`.
+/// then LH_ROOT and LH_CACHE_DIR, then those of a job of a trigger. A problem is
+/// in `app.db.refusal`.
 fn buildEnv(app: *App, job: jobs.Job, command: Command) !std.process.Environ.Map {
     var env: std.process.Environ.Map = if (app.environ) |inherited| try inherited.clone(app.gpa) else .init(app.gpa);
     errdefer env.deinit();
@@ -498,6 +512,12 @@ fn buildEnv(app: *App, job: jobs.Job, command: Command) !std.process.Environ.Map
         while (pairs.next()) |pair| try env.put(pair.name, pair.value);
     }
     for (try commands.listEnv(&app.db, app.arena, command.id)) |variable| try env.put(variable.name, variable.value);
+    const cache = try std.fs.path.join(app.arena, &.{ root, paths.cache_dir });
+    Io.Dir.cwd().createDirPath(app.io, cache) catch |err| {
+        return app.db.refuse(error.InvalidState, "cannot create {s}: {t}", .{ cache, err });
+    };
+    try env.put("LH_ROOT", root);
+    try env.put("LH_CACHE_DIR", cache);
     if (job.event) |event| {
         const base_branch = if (job.proposal_id) |id| (try proposals.get(&app.db, app.arena, id)).base_branch else try app.findBaseBranch() orelse "";
         try env.put("LH_EVENT", @tagName(event));

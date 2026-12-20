@@ -116,6 +116,15 @@ ok "$lh" run show 1
 has "Run 1: hello"
 ng "$lh" run hello
 has "there is no command hello"
+ng "$lh" command add clean 'true'
+has "list, show, cancel and clean are words of \`lh run\`"
+# Every command gets the project's root and the shared cache, made if missing.
+rmdir .localhub/cache
+ok "$lh" command add where 'echo "root=$LH_ROOT cache=$LH_CACHE_DIR"; test -d "$LH_CACHE_DIR" && echo made'
+ok "$lh" run where
+has "root=$work/commands cache=$work/commands/.localhub/cache"
+has "made"
+ok "$lh" command remove where
 
 # newest_run <name>: the number of the newest run of a command.
 newest_run() {
@@ -265,6 +274,10 @@ has "Started after;"
 wait_for "running" "$lh" run list
 run=$(awk '/running/ { print $1; exit }' "$out")
 has "trigger after of #1"
+# Clean leaves what a job uses.
+ok "$lh" run clean --cache
+has "Skipped .localhub/worktrees/run-"
+has "Skipped .localhub/cache: a job uses it"
 ng "$lh" command remove slow
 has "take it out of after first"
 ok "$lh" trigger edit after --command greet
@@ -299,6 +312,37 @@ ok "$lh" pr show 2
 has "Trigger bye on closed: succeeded"
 git switch -q main
 settle
+
+# ── lh run clean ──────────────────────────────────────────────────────
+# Only what git ignores goes, and only from the run worktrees.
+wt=.localhub/worktrees/run-1
+exists "$wt/.git"
+echo '*.out' >>.git/info/exclude
+echo x >"$wt/build.out"
+echo x >"$wt/note.txt"
+mkdir -p .localhub/worktrees/other && echo x >.localhub/worktrees/other/keep.out
+echo cached >.localhub/cache/c.txt
+ok "$lh" status
+has "Worktrees: "
+has "cache 7B in .localhub/cache/"
+ok "$lh" run clean
+has "Cleaned .localhub/worktrees/run-1: "
+has "Freed "
+lacks "Skipped"
+absent "$wt/build.out"
+exists "$wt/note.txt"
+exists "$wt/vars.env"
+exists .localhub/worktrees/other/keep.out
+exists .localhub/cache/c.txt
+ok "$lh" run clean --cache
+has "Cleaned .localhub/cache: 7B"
+absent .localhub/cache/c.txt
+exists .localhub/cache
+ok "$lh" status --json
+has '"worktreeBytes":'
+has '"cacheBytes":0}'
+ng "$lh" run clean --all
+has "unexpected argument: --all"
 
 # ── the API ───────────────────────────────────────────────────────────
 start_serve

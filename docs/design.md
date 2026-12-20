@@ -395,7 +395,8 @@ PNG と JPEG が対象。変換後のほうが小さいときだけ置き換え�
 - カードには、管理名、`repository_name`、開いている issue と proposal の件数、最後に動きがあった時刻、パスを出す。押すとそのプロジェクトの Overview を開く。
 - `visible` が `false` のプロジェクトは隠す。「Show hidden」の切り替えで表示し、そのカードの「Unhide」で `visible` を `true` に戻す。カードの「Hide」で `false` にする。
 - カードの `.localhub/` の行には、`.localhub/` を最後に最新にした lh の版（`.localhub/config` の `version`）と、`.localhub/` のファイルの大きさを出す（`.localhub/ · lh 0.9.1 · 24 MB`）。インストールされた lh より古ければ「needs update」と付ける。
-- 大きさは、`.localhub/worktrees/` を除いたものと、`.localhub/worktrees/` のものを分けて数える。worktree があれば、その大きさを「worktrees 1.2 GB」の行に出す。
+- 大きさは、`.localhub/worktrees/` と `.localhub/cache/` を除いたもの、`.localhub/worktrees/` のもの、`.localhub/cache/` のものを分けて数える。worktree かキャッシュがあれば、その大きさを「worktrees 1.2 GB · cache 310 MB」の行に出す。
+- worktree があれば、カードに「Clean」ボタンを置く。押すと `POST /api/projects/<管理名>/clean`（`cache` は `false`）で片付け（「片付け」）、大きさを読み直す。
   - フォルダをたどってファイルの大きさを足す。シンボリックリンクはたどらず、読めないものは飛ばす。
   - 大きなプロジェクトではたどるのに時間がかかる（2 GB、25,000 ファイルで約 65 ms）ので、カードの一覧とは別の API で、カードごとにあとから読む。serve はリクエストに答える間のロックを外してからたどるので、ほかのリクエストを待たせない。
 
@@ -508,6 +509,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 
 - `.localhub/lh.db` に保存する。commit されず、値は平文で持つ。
 - 環境変数は、lh を起動した環境、Env files、Environment variables の順に重ね、後のものを優先する。
+- どの command にも、どの worktree でも同じ値で、`LH_ROOT`（登録したプロジェクトのルートの絶対パス）と `LH_CACHE_DIR`（`.localhub/cache/` の絶対パス）を足す。`.localhub/cache/` がなければ作る。worktree をまたいでキャッシュを共有するのに使う（`ZIG_LOCAL_CACHE_DIR=$LH_CACHE_DIR/zig`）。
 - 出力はパイプに出るので、色を出さないプログラムがある。lh を起動した環境に `NO_COLOR` がなければ、`FORCE_COLOR=1` と `CLICOLOR_FORCE=1` を足す。lh を起動した環境に同じ名前があれば、その値を使う。
 - Directory と Env files は、`..` やシンボリックリンクで、それぞれのルートの外に出るものを、登録時と実行時に断る。command の中身は制限しない。
 - trigger に入っている command と、実行中の command は削除できない。削除すると、その run とログも消える。
@@ -524,7 +526,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 - 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は取り消せる。
 - 実行するプロセスは、`$XDG_STATE_HOME/localhub/run-slots/<i>.lock`（`i` は `max_runs` 未満）のどれかをロックしてから始める。ロックはプロセスが終われば外れるので、異常終了しても残らない。`max_runs` を変えると、次に始めるものから従う。
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
-- git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。
+- git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。`lh run clean` で消せる（「片付け」）。
 
 ### run
 
@@ -533,6 +535,14 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。
+
+### 片付け
+
+- `lh run clean` は、専用の worktree（`.localhub/worktrees/run-N`）のうち、待っている job も実行中の job もないものそれぞれで `git clean -fdX` を実行し、git が無視するファイル（ビルドの出力、キャッシュ、インストールしたパッケージ）を消す。
+- 消さないもの: git が追跡するファイル、追跡せず無視もしないファイル、`lh issue start --worktree` の worktree、`.git` のないフォルダ。
+- `--cache` は、待っている job も実行中の job もなければ、`.localhub/cache/` の中身も消す。フォルダは残す。シンボリックリンクはたどらず、リンクだけを消す。
+- 使用中のものは飛ばし、そう出す。worktree ごとにロックを取ってから使用中かを調べ、片付けが終わるまで持つので、その間に job は始まらない。
+- 片付けたものと、空いた大きさを出す。
 
 ### trigger
 
@@ -616,7 +626,8 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
-- `list`、`show`、`cancel` は command の名前に使えない。
+- `list`、`show`、`cancel`、`clean` は command の名前に使えない。
+- `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
 - `lh pr create` は、今のブランチとそのブランチの issue を使う。タイトルを省くと issue のタイトル、issue がなければ最初の commit の件名を使う。
 - `lh issue start` を、ブランチを持つ issue に `--branch` なしで使うと、最後に作ったブランチに切り替える。`--branch` を付けると 2 つ目以降のブランチを作る。
@@ -692,7 +703,7 @@ erDiagram
 | メソッドとパス | 内容 |
 |---|---|
 | `GET /api/projects` | 登録したプロジェクト。最後に動きがあった順。`problem` は開けない理由。`version` は `.localhub/` を最後に最新にした lh の版で、記録がなければ空、読めなければ `null` |
-| `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` を除いたもの（`localhubBytes`）と、その中のもの（`worktreeBytes`）。`.localhub/` がなければどちらも `0` |
+| `GET /api/projects/<管理名>/size` | `.localhub/` のバイト数。`.localhub/worktrees/` と `.localhub/cache/` を除いたもの（`localhubBytes`）、`.localhub/worktrees/` のもの（`worktreeBytes`）、`.localhub/cache/` のもの（`cacheBytes`）。`.localhub/` がなければどれも `0` |
 | `GET /api/update` | 動いている版、インストールされた lh の版（実行できなければ `null`）、ファイルがそれより古いプロジェクト、`POST` のあとに `lh serve` を起動し直すか |
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<管理名>/registration` | 管理名と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
@@ -744,6 +755,7 @@ erDiagram
 | `POST /api/commands/test/runs` | `branch` の場所で実行する（「実行する場所」）。省くとベースブランチ（shortcut）。応答はログ付きの run |
 | `GET /api/runs/7` | ログ付きの run。`name` と `line` は実行したときのもの、`commandName` は今の名前で、削除後は `null`。`state` は、job が始まる前は `waiting`。`origin` は `cli`、`shortcut`、`branch`、`trigger` |
 | `POST /api/runs/7/cancel` | run と、trigger なら同じ job の後に続く command を中止する。応答は `GET /api/runs/7` と同じ |
+| `POST /api/clean` | `lh run clean` と同じ（「片付け」）。`cache` が `true` なら `--cache`。応答は、片付けたもの（`cleaned` の `path` と `freedBytes`）、使用中で残したもの（`busy`）、合計（`freedBytes`） |
 | `GET /api/triggers` | 作った順。`isRequired` はマージの条件に入っているか（読むだけ）。`baseJobs` は、events に `merged` を含む trigger の、ベースブランチでの最新の job |
 | `POST /api/triggers` | `name`、`events`、`commands` 以外は省ける。`events` が空、パターンが正しくない、除外だけなら 400。応答は `GET /api/triggers` と同じ |
 | `PATCH /api/triggers/check` | 変えるものだけを送る。`branches`、`paths`、`commands` は一覧を置き換える。応答は `GET /api/triggers` と同じ |

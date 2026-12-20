@@ -3,6 +3,7 @@
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
+const cleaning = @import("../lib/cleaning.zig");
 const cli = @import("../lib/cli.zig");
 const commands_api = @import("../api/commands.zig");
 const db_mod = @import("../lib/db.zig");
@@ -22,6 +23,7 @@ pub const usage =
     \\       lh run list [<name>] [--all] [--json]
     \\       lh run show <run> [--json]
     \\       lh run cancel <run>
+    \\       lh run clean [--cache]
     \\
     \\  <name>         Run a command in this worktree, as its files are now,
     \\                 uncommitted changes included. The output goes to the
@@ -29,6 +31,11 @@ pub const usage =
     \\  list [<name>]  The newest runs, of one command or of all. --all: every run
     \\  show <run>     A run with its log (the last 1000 lines)
     \\  cancel <run>   Stop a run, and the commands after it in its trigger
+    \\  clean          Remove the files git ignores (build output, caches,
+    \\                 installed packages) from the run worktrees that no job
+    \\                 uses. Tracked files, untracked files that git does not
+    \\                 ignore, and the issue worktrees stay. --cache: also empty
+    \\                 .localhub/cache/ when no job runs or waits
     \\
     \\--json: list gives {"runs": [...]} with the runs of GET /api/commands/<name>
     \\of `lh serve`; show gives GET /api/runs/<run>.
@@ -36,9 +43,13 @@ pub const usage =
     \\Add commands with `lh command add`. Runs that the pages or the triggers start
     \\run in a worktree of lh under .localhub/worktrees/, on the newest commit.
     \\
+    \\Every command gets LH_ROOT, the project's root, and LH_CACHE_DIR, the
+    \\absolute path of .localhub/cache/, the same in every worktree. Point caches
+    \\there to share them: ZIG_LOCAL_CACHE_DIR=$LH_CACHE_DIR/zig zig build
+    \\
 ;
 
-const Subcommand = enum { list, show, cancel };
+const Subcommand = enum { list, show, cancel, clean };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
@@ -47,6 +58,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .list => "lh run list [<name>] [--all] [--json]",
         .show => "lh run show <run> [--json]",
         .cancel => "lh run cancel <run>",
+        .clean => "lh run clean [--cache]",
     } };
     switch (sub) {
         .list => try list(app, &args),
@@ -60,7 +72,19 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
             try running.cancelRun(app, id);
             try app.print("Cancelled run {d}\n", .{id});
         },
+        .clean => try clean(app, &args),
     }
+}
+
+fn clean(app: *App, args: *Args) !void {
+    var with_cache = false;
+    while (args.next()) |arg| {
+        if (args_mod.isFlag(arg, "--cache")) with_cache = true else args.unexpected(arg);
+    }
+    const result = try cleaning.clean(app, with_cache);
+    for (result.cleaned) |entry| try app.print("Cleaned {s}: {B:.1}\n", .{ entry.path, entry.freed_bytes });
+    for (result.busy) |path| try app.print("Skipped {s}: a job uses it\n", .{path});
+    try app.print("Freed {B:.1}\n", .{result.freed_bytes});
 }
 
 fn onlyRun(args: *Args) u32 {

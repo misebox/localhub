@@ -421,10 +421,21 @@ export interface ProjectSummary {
 
 /** `GET /api/projects/<name>/size`: the bytes of the files in .localhub/. */
 export interface ProjectSize {
-  /** Without those in .localhub/worktrees/. */
+  /** Without those in .localhub/worktrees/ and .localhub/cache/. */
   localhubBytes: number;
   /** Those in .localhub/worktrees/. */
   worktreeBytes: number;
+  /** Those in .localhub/cache/. */
+  cacheBytes: number;
+}
+
+/** `POST /api/projects/<name>/clean`: what it cleaned. */
+export interface CleanResult {
+  /** `.localhub/worktrees/run-1`, `.localhub/cache` */
+  cleaned: { path: string; freedBytes: number }[];
+  /** What a job uses, left as it is. */
+  busy: string[];
+  freedBytes: number;
 }
 
 /** `GET /api/update`: what the Update all button would do. */

@@ -197,6 +197,7 @@ fn changeCommands(context: Context, parts: Parts, request: Request) !?[]const u8
         return try commands_api.start(app, parts.all[1], try parse(context, commands_api.StartBody, request));
     }
     if (method == .POST and parts.match("runs/#/cancel")) return try commands_api.cancel(app, parts.number(1));
+    if (method == .POST and parts.match("clean")) return try commands_api.clean(app, try parse(context, commands_api.CleanBody, request));
     if (method == .POST and parts.match("triggers")) {
         return try commands_api.createTrigger(app, try parse(context, commands_api.TriggerBody, request));
     }

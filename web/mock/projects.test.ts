@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type {
+  CleanResult,
   GlobalSettings,
   Item,
   ProjectSize,
@@ -84,10 +85,15 @@ test("the global settings change, within the ports", async () => {
   expect((await send(handle, "GET", "/api/revision")).body.revision).not.toBe(before);
 });
 
-test("one project is updated, and its size is read apart", async () => {
+test("one project is updated, and its size is read apart and cleaned", async () => {
   const handle = createMockServer();
   const size = await send(handle, "GET", "/api/projects/example/size");
   expect((size.body as ProjectSize).worktreeBytes).toBeGreaterThan(0);
+  const cleaned = await send(handle, "POST", "/api/projects/example/clean", { cache: true });
+  expect((cleaned.body as CleanResult).freedBytes).toBeGreaterThan(0);
+  const smaller = (await send(handle, "GET", "/api/projects/example/size")).body as ProjectSize;
+  expect(smaller.cacheBytes).toBe(0);
+  expect(smaller.worktreeBytes).toBeLessThan((size.body as ProjectSize).worktreeBytes);
   expect((await send(handle, "GET", "/api/update")).body as UpdateStatus).toMatchObject({
     outdated: ["my.app"],
     restarts: true,

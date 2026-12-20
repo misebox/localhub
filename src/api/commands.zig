@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
+const cleaning = @import("../lib/cleaning.zig");
 const db_mod = @import("../lib/db.zig");
 const json = @import("../lib/json.zig");
 const running = @import("../lib/running.zig");
@@ -210,6 +211,14 @@ pub fn start(app: *App, name: []const u8, body: StartBody) ![]const u8 {
 pub fn cancel(app: *App, id: u32) ![]const u8 {
     try running.cancelRun(app, id);
     return viewRunWithLog(app, id);
+}
+
+pub const CleanBody = struct { cache: bool = false };
+
+/// Removes the files git ignores from the idle run worktrees, and empties the
+/// cache with `cache`.
+pub fn clean(app: *App, body: CleanBody) ![]const u8 {
+    return json.text(app.arena, try cleaning.clean(app, body.cache));
 }
 
 const TriggerView = struct {
