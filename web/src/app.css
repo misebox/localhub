@@ -735,11 +735,11 @@ tbody a:not(.row-link) {
 }
 .tree-lines .is-last::before {
   bottom: auto;
-  height: 24px;
+  height: var(--tree-turn, 21px);
 }
 .tree-lines .is-branch::after {
   width: 12px;
-  height: 24px;
+  height: var(--tree-turn, 21px);
   border-bottom: 1.5px solid var(--edge);
 }
 .next-step {
@@ -2251,10 +2251,21 @@ body:has(.floating-bar) .side {
   margin: 0;
 }
 
-/* Lists get dense before they turn into cards. */
+/* Issues and proposals are dense, as there are many; the cards of a narrow screen are not. */
+@media (min-width: 641px) {
+  .issue-list,
+  .proposal-list {
+    --so-space-3: 5px;
+    --so-space-4: 12px;
+    --so-font-size-md: 13px;
+    /* Down to the middle of the first line of text. */
+    --tree-turn: 15px;
+  }
+}
+/* The other tables get tighter too before they turn into cards. */
 @media (max-width: 1200px) {
   .so-table__cell {
-    padding: 8px 10px;
+    padding: min(var(--so-space-3), 8px) 10px;
   }
   .so-table__cell:first-child {
     padding-left: 14px;
@@ -2267,7 +2278,7 @@ body:has(.floating-bar) .side {
     display: none;
   }
   .so-table__cell {
-    padding: 8px 7px;
+    padding: min(var(--so-space-3), 8px) 7px;
   }
   .so-table td:has(.row-link) {
     min-width: 12em;
@@ -2340,7 +2351,7 @@ body:has(.floating-bar) .side {
 }
 @media (max-width: 760px) {
   .so-table__cell {
-    padding: 8px 5px;
+    padding: min(var(--so-space-3), 8px) 5px;
   }
   .so-table td:has(.row-link) {
     min-width: 9em;
