@@ -22,7 +22,7 @@ export const MAX_TRIGGERS = 16;
 /** How long a run of the mock runs. */
 export const RUN_MS = 2000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-const RESERVED = ["list", "show", "cancel"];
+const RESERVED = ["list", "show", "cancel", "clean"];
 
 type CommandRecord = Omit<Command, "triggers" | "lastRun">;
 

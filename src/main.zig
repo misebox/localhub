@@ -143,13 +143,15 @@ const usage =
     \\  attach     Attach files
     \\
     \\Daily work:
-    \\  status     Base branch, current branch, issues, proposals and patterns
+    \\  status     Base branch, current branch, issues, proposals, patterns and
+    \\             the size of the worktrees and the cache
     \\  settings   Every setting at once: policy, memory, commands, triggers,
     \\             labels and config
     \\  policy     Show or replace the rules for all work in the project
     \\  memory     add, edit, search, list, forget learned patterns
     \\  command    list, show, add, edit, remove commands such as tests and builds
-    \\  run        Run a command here; list, show and cancel runs
+    \\  run        Run a command here; list, show and cancel runs; clean
+    \\             the run worktrees
     \\  trigger    list, show, add, edit, require, remove triggers that run commands on events
     \\  label      list, rename, color, delete the labels of issues
     \\  serve      Show issues and proposals in the browser, always current
@@ -244,10 +246,13 @@ fn commandUsage(cmd: Command) []const u8 {
         .status =>
         \\Usage: lh status [--json | --web [--no-open]]
         \\
-        \\Show the base branch, current branch, and issues, proposals and patterns.
+        \\Show the base branch, current branch, issues, proposals and patterns, and
+        \\the size of .localhub/worktrees/ and .localhub/cache/ (`lh run clean`
+        \\makes them smaller).
         \\  --json     The numbers as {"repositoryName", "baseBranch", "branch",
         \\             "issues": {"open", "blocked", "closed"}, "proposals": {"open",
-        \\             "draft", "closed", "merged"}, "patterns"}
+        \\             "draft", "closed", "merged"}, "patterns", "worktreeBytes",
+        \\             "cacheBytes"}
         \\  --web      Open the overview page of the running `lh serve`
         \\  --no-open  With --web: print its URL only
         \\
@@ -551,6 +556,7 @@ test {
     _ = @import("cmd/legacy.zig");
     _ = @import("cmd/install_claude.zig");
     _ = @import("lib/running.zig");
+    _ = @import("lib/cleaning.zig");
     _ = @import("lib/db/commands.zig");
     _ = @import("lib/glob.zig");
     _ = @import("lib/triggering.zig");

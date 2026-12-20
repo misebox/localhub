@@ -347,6 +347,10 @@ outside the repository gets "not a localhub project".
   starts with "```mermaid" in the body. The pages draw it.
 - Read the comments on a proposal with `lh pr show 4` before you approve or
   merge it.
+- Share build caches between worktrees through `$LH_CACHE_DIR`:
+  `lh command add build 'ZIG_LOCAL_CACHE_DIR=$LH_CACHE_DIR/zig zig build'`.
+  When `lh status` shows big worktrees, run `lh run clean` (`--cache` also
+  empties the cache).
 
 ## commands: run tests and builds
 
@@ -387,9 +391,25 @@ Make them run on their own:
   `proposal` can be required.
 - Jobs run in the background, each in its own worktree under
   `.localhub/worktrees/`. `lh pr show <id>` shows how they went; `lh run show
-  <run>` shows the output. Commands get `LH_EVENT`, `LH_TRIGGER`,
-  `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
+  <run>` shows the output. Commands of jobs also get `LH_EVENT`,
+  `LH_TRIGGER`, `LH_BRANCH`, `LH_BASE_BRANCH`, `LH_COMMIT` and `LH_PROPOSAL`.
 - They run code an agent may have written: keep production keys out of them.
+
+Every worktree builds on its own, so build caches and installed packages pile
+up in each. Every command gets `LH_ROOT`, the project's root, and
+`LH_CACHE_DIR`, the absolute path of `.localhub/cache/`, the same in every
+worktree. Point the caches there to share them:
+
+    lh command add build 'ZIG_LOCAL_CACHE_DIR=$LH_CACHE_DIR/zig zig build'
+    lh command add install 'npm_config_cache=$LH_CACHE_DIR/npm npm ci'
+    lh command add deps 'BUN_INSTALL_CACHE_DIR=$LH_CACHE_DIR/bun bun install'
+
+`lh status` shows the size of `.localhub/worktrees/` and `.localhub/cache/`.
+`lh run clean` removes the files git ignores (build output, caches,
+installed packages) from the run worktrees that no job uses; `--cache` also
+empties `.localhub/cache/` when no job runs or waits. Tracked files, untracked
+files that git does not ignore, and issue worktrees stay. The Clean button on
+the dashboard card of `lh serve` does the same without `--cache`.
 
 Settings > Triggers lists the triggers, adds, edits and deletes them, and
 shows the last job of each on the base branch.
@@ -492,6 +512,7 @@ Everything is in `.localhub/` at the repository root:
     logs/                   the output of runs (see `commands`)
     worktrees/              worktrees made by `lh issue start --worktree`,
                             and those where commands run
+    cache/                  caches that commands share as $LH_CACHE_DIR
 
 - Its `.gitignore` keeps it out of git, so it stays on this machine, in this
   clone.

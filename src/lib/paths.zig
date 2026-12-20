@@ -4,6 +4,8 @@ const Io = std.Io;
 pub const localhub_dir = ".localhub";
 /// Where `lh issue start --worktree` and the runs of commands put worktrees.
 pub const worktrees_dir = localhub_dir ++ "/worktrees";
+/// A folder that the commands lh runs share, as `$LH_CACHE_DIR`.
+pub const cache_dir = localhub_dir ++ "/cache";
 
 /// The directory lh was started in, before enterProjectRoot changed it. Set by main.
 /// Relative paths that the user gives are taken from here.

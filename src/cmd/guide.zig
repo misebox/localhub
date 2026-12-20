@@ -49,7 +49,7 @@ test section {
 
 test "the tips section names the commands for each habit" {
     const tips = section(guide, "tips") orelse return error.TestUnexpectedResult;
-    for ([_][]const u8{ "lh issue label", "lh issue depends", "lh pr create --body", "--worktree", "lh attach", "mermaid", "lh pr show" }) |want| {
+    for ([_][]const u8{ "lh issue label", "lh issue depends", "lh pr create --body", "--worktree", "lh attach", "mermaid", "lh pr show", "$LH_CACHE_DIR", "lh run clean" }) |want| {
         try std.testing.expect(std.mem.find(u8, tips, want) != null);
     }
 }

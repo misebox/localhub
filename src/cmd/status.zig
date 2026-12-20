@@ -3,9 +3,11 @@ const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
 const db_mod = @import("../lib/db.zig");
+const disk_usage = @import("../lib/disk_usage.zig");
 const git = @import("../lib/git.zig");
 const issue_cmd = @import("issue.zig");
 const json = @import("../lib/json.zig");
+const paths = @import("../lib/paths.zig");
 const patterns = @import("../lib/patterns.zig");
 const print_json = @import("print_json.zig");
 const proposal_cmd = @import("proposal.zig");
@@ -31,6 +33,7 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
     var proposal_counts: Counts = .{};
     for (try db_mod.proposals.list(&app.db, app.arena)) |proposal| proposal_counts.add(proposal.state, proposal.mark);
     const pattern_count = try countPatterns(app);
+    const usage = disk_usage.ofProject(app.arena, app.io, ".");
     if (is_json) {
         return print_json.answer(app, try json.text(app.arena, .{
             .repository_name = app.config.repository_name,
@@ -44,6 +47,8 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
                 .merged = proposal_counts.marks.get(.merged),
             },
             .patterns = pattern_count,
+            .worktree_bytes = usage.worktree_bytes,
+            .cache_bytes = usage.cache_bytes,
         }));
     }
 
@@ -59,6 +64,9 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
         proposal_counts.open, proposal_counts.marks.get(.draft), proposal_counts.closed, proposal_counts.marks.get(.merged),
     });
     try w.print("Memory: {d} patterns\n", .{pattern_count});
+    try w.print("Worktrees: {f} in {s}/, cache {f} in {s}/\n", .{
+        disk_usage.fmtBytes(usage.worktree_bytes), paths.worktrees_dir, disk_usage.fmtBytes(usage.cache_bytes), paths.cache_dir,
+    });
 
     if (issue_counts.open > 0) {
         try w.writeAll("\nIssues:\n");

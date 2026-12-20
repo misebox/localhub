@@ -10,7 +10,7 @@ const Db = db_mod.Db;
 
 pub const max_name = 64;
 /// Words that `lh run` takes as its subcommands.
-const reserved_names = [_][]const u8{ "list", "show", "cancel" };
+const reserved_names = [_][]const u8{ "list", "show", "cancel", "clean" };
 
 pub const Command = struct {
     id: u32,
@@ -158,7 +158,7 @@ fn checkFields(db: *Db, arena: Allocator, fields: Fields, own_id: ?u32) !void {
 pub fn problemOfName(name: []const u8) ?[]const u8 {
     if (problemOfBareName(name)) |problem| return problem;
     for (reserved_names) |word| {
-        if (std.ascii.eqlIgnoreCase(name, word)) return "list, show and cancel are words of `lh run`";
+        if (std.ascii.eqlIgnoreCase(name, word)) return "list, show, cancel and clean are words of `lh run`";
     }
     return null;
 }

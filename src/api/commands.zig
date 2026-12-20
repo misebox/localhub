@@ -211,7 +211,6 @@ pub fn cancel(app: *App, id: u32) ![]const u8 {
     try running.cancelRun(app, id);
     return viewRunWithLog(app, id);
 }
-
 const TriggerView = struct {
     id: u32,
     name: []const u8,

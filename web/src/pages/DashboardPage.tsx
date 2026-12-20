@@ -1,8 +1,20 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, Errored, For, Loading, Show } from "solid-js";
-import { sendJson } from "../api/client.ts";
+import {
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  refresh,
+  Show,
+  useContext,
+  type Accessor,
+} from "solid-js";
+import { getJson, sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
+import { RevisionContext } from "../api/revision.ts";
 import type {
+  CleanResult,
   ProjectSize,
   ProjectSummary,
   Registration,
@@ -172,6 +184,19 @@ function ProjectCard(props: { project: ProjectSummary; status: UpdateStatus }) {
         isVisible,
       }),
     );
+  // Read apart from the list, since it takes a while in big projects.
+  const revision = useContext(RevisionContext);
+  const size = createMemo(() => {
+    revision();
+    return getJson<ProjectSize>(`/api/projects/${props.project.urlName}/size`);
+  });
+  const cleanTask = createTask();
+  const clean = () =>
+    void cleanTask.run(async () => {
+      const path = `/api/projects/${props.project.urlName}/clean`;
+      await sendJson<CleanResult>("POST", path, { cache: false });
+      refresh(size);
+    });
   return (
     <li class={{ "project-card": true, "is-hidden": !props.project.isVisible }}>
       <h2>
@@ -207,7 +232,7 @@ function ProjectCard(props: { project: ProjectSummary; status: UpdateStatus }) {
       <p class="muted path">{props.project.path}</p>
       <Show when={props.project.version !== null}>
         <LocalhubLine
-          urlName={props.project.urlName}
+          size={size}
           version={props.project.version ?? ""}
           olderThan={isOutdated() ? props.status.installedVersion : null}
         />
@@ -223,6 +248,22 @@ function ProjectCard(props: { project: ProjectSummary; status: UpdateStatus }) {
             Update .localhub/
           </Button>
         </Show>
+        <Show when={props.project.version !== null}>
+          <Errored fallback={null}>
+            <Loading>
+              <Show when={size().worktreeBytes > 0}>
+                <Button
+                  size="sm"
+                  loading={cleanTask.isBusy()}
+                  title="Removes files git ignores from idle run worktrees"
+                  onClick={clean}
+                >
+                  Clean
+                </Button>
+              </Show>
+            </Loading>
+          </Errored>
+        </Show>
         <Button
           size="sm"
           variant="ghost"
@@ -232,7 +273,7 @@ function ProjectCard(props: { project: ProjectSummary; status: UpdateStatus }) {
           {props.project.isVisible ? "Hide" : "Unhide"}
         </Button>
       </div>
-      <ErrorText message={task.error() ?? updateTask.error()} />
+      <ErrorText message={task.error() ?? updateTask.error() ?? cleanTask.error()} />
       <Show when={failure()}>
         {(output) => (
           <div class="update-failure">
@@ -261,10 +302,13 @@ function ItemCount(props: { count: number; noun: string; icon: JSX.Element }) {
 
 /**
  * The lh version that last brought .localhub/ up to date, and the size of its
- * files, which it reads apart since that takes a while in big projects.
+ * files, its worktrees and its cache.
  */
-function LocalhubLine(props: { urlName: string; version: string; olderThan: string | null }) {
-  const size = createRemote<ProjectSize>(() => `/api/projects/${props.urlName}/size`);
+function LocalhubLine(props: {
+  size: Accessor<ProjectSize>;
+  version: string;
+  olderThan: string | null;
+}) {
   return (
     <>
       <p class="muted localhub-line">
@@ -274,7 +318,7 @@ function LocalhubLine(props: { urlName: string; version: string; olderThan: stri
         </span>
         <Errored fallback={null}>
           <Loading>
-            <span>{formatBytes(size().localhubBytes)}</span>
+            <span>{formatBytes(props.size().localhubBytes)}</span>
           </Loading>
         </Errored>
         <Show when={props.olderThan}>
@@ -287,8 +331,15 @@ function LocalhubLine(props: { urlName: string; version: string; olderThan: stri
       </p>
       <Errored fallback={null}>
         <Loading>
-          <Show when={size().worktreeBytes > 0}>
-            <p class="muted">worktrees {formatBytes(size().worktreeBytes)}</p>
+          <Show when={props.size().worktreeBytes > 0 || props.size().cacheBytes > 0}>
+            <p class="muted localhub-line">
+              <Show when={props.size().worktreeBytes > 0}>
+                <span>worktrees {formatBytes(props.size().worktreeBytes)}</span>
+              </Show>
+              <Show when={props.size().cacheBytes > 0}>
+                <span>cache {formatBytes(props.size().cacheBytes)}</span>
+              </Show>
+            </p>
           </Show>
         </Loading>
       </Errored>

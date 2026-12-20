@@ -13,6 +13,7 @@
 const std = @import("std");
 const Io = std.Io;
 const app_mod = @import("../lib/app.zig");
+const cleaning = @import("../lib/cleaning.zig");
 const cli = @import("../lib/cli.zig");
 const config_mod = @import("../lib/config.zig");
 const Context = @import("../api/context.zig").Context;
@@ -214,6 +215,9 @@ const Reply = struct {
     /// The root of a project whose .localhub/ is measured for `body`, without
     /// the lock: walking a big one takes a while, and reads only files.
     size_of: ?[]const u8 = null,
+    /// What is cleaned for `body`, without the lock of lh serve: the plan holds
+    /// the project's lock, and cleaning a big worktree takes a while.
+    clean: ?cleaning.Plan = null,
     headers: []const Header = &.{},
 };
 
@@ -474,6 +478,10 @@ const Server = struct {
             break :blk try server.replyTo(arena, request);
         };
         if (reply.size_of) |root| reply.body = try json.text(arena, disk_usage.ofProject(arena, server.io, root));
+        if (reply.clean) |*plan| {
+            defer plan.release();
+            reply.body = try json.text(arena, try cleaning.run(arena, server.io, plan.*));
+        }
         const options: std.http.Server.Request.RespondOptions = .{
             .status = reply.status,
             .keep_alive = false,
@@ -563,6 +571,13 @@ const Server = struct {
         var app = server.openProject(arena, &time, project) catch |err|
             return apiRefusal(arena, .conflict, "project_unavailable", problemOf(err));
         defer app.close();
+        if (std.mem.eql(u8, at.rest, "/clean")) {
+            if (request.method != .POST) return apiRefusal(arena, .method_not_allowed, "invalid_request", "use POST");
+            const body = std.json.parseFromSliceLeaky(cleaning.Body, arena, request.body, .{ .ignore_unknown_fields = true }) catch
+                return apiRefusal(arena, .bad_request, "invalid_request", "invalid body");
+            return .{ .clean = cleaning.plan(&app, body.cache) catch |err|
+                return apiRefusal(arena, .internal_server_error, "internal_error", app.db.explain(err) orelse @errorName(err)) };
+        }
         const context: Context = .{ .app = &app, .cache = try server.cacheOf(project.path) };
         const result = try router.answer(context, .{
             .method = request.method,

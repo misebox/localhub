@@ -77,6 +77,7 @@ src/
 │   ├── creating.zig    creating issues and proposals, for the CLI and the API
 │   ├── merging.zig     merging a proposal, for the CLI and the API
 │   ├── running.zig     running commands: jobs in their own process, worktrees, environment, logs
+│   ├── cleaning.zig    lh run clean: ignored files of idle run worktrees, the cache
 │   ├── triggering.zig  which triggers an event starts, the jobs they replace or wait for, new branch heads
 │   ├── watch.zig       waiting for changes of files and folders: kqueue, inotify
 │   ├── glob.zig        branch and path patterns, as in the paths of GitHub Actions
@@ -102,7 +103,7 @@ src/
 │   ├── sessions.zig    what each Claude Code session worked on and was told
 │   ├── web.zig         the running lh serve, and --web
 │   ├── global_config.zig  the global config: port and registered projects
-│   ├── disk_usage.zig  the size of a project's .localhub/, for the dashboard
+│   ├── disk_usage.zig  the size of a project's .localhub/, its worktrees and cache
 │   ├── claude.zig      the skills and hooks for Claude Code, where they go, merging settings
 │   ├── hook.zig        hook input, and the project found from its cwd
 │   ├── exclude.zig     .git/info/exclude entries

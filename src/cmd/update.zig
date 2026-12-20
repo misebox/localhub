@@ -18,7 +18,7 @@ const Allocator = std.mem.Allocator;
 pub const data_dirs = [_][]const u8{
     paths.localhub_dir ++ "/memory",
     paths.localhub_dir ++ "/tmp",
-    paths.localhub_dir ++ "/cache",
+    paths.cache_dir,
 };
 
 /// .localhub/ keeps itself out of git, with all that is in it.

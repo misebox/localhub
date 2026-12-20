@@ -524,8 +524,16 @@ http 200 GET /api/projects/serve/size
 has '{"localhubBytes":'
 lacks '"localhubBytes":0,'
 has ',"worktreeBytes":'
+has ',"cacheBytes":'
 http 404 GET /api/projects/nope/size
 http 405 POST /api/projects/serve/size
+# Clean: the files git ignores in the idle run worktrees, and the cache.
+echo cached >.localhub/cache/c.txt
+http 200 POST /api/projects/serve/clean '{"cache":true}'
+has '"path":".localhub/cache","freedBytes":7'
+has '"busy":[],"failed":[]'
+absent .localhub/cache/c.txt
+http 400 POST /api/projects/serve/clean 'nope'
 # Update all and Update .localhub/: lh update where the files are older. lh
 # serve starts again only when the installed lh is newer than it.
 version=$("$lh" version | cut -d' ' -f2)

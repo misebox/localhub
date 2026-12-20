@@ -1,4 +1,5 @@
 import type {
+  CleanResult,
   GlobalSettings,
   IssueSummary,
   ItemList,
@@ -37,7 +38,7 @@ export function createMockServer(): Handle {
       path: "/home/user/work/example",
       isVisible: true,
       version: INSTALLED_VERSION,
-      size: { localhubBytes: 24_300_000, worktreeBytes: 1_230_000_000 },
+      size: { localhubBytes: 24_300_000, worktreeBytes: 1_230_000_000, cacheBytes: 310_000_000 },
       handle: createMockApi(),
     },
     {
@@ -45,7 +46,7 @@ export function createMockServer(): Handle {
       path: "/home/user/work/my.app",
       isVisible: true,
       version: "0.6.4",
-      size: { localhubBytes: 3_100_000, worktreeBytes: 0 },
+      size: { localhubBytes: 3_100_000, worktreeBytes: 0, cacheBytes: 0 },
       handle: createMockApi({ name: "my.app" }),
     },
   ];
@@ -107,6 +108,22 @@ export function createMockServer(): Handle {
     const list = await Promise.all(projects.map(viewProject));
     list.sort((a, b) => (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""));
     return Response.json({ projects: list });
+  }
+
+  /** Run worktrees keep a tenth of their files, which git tracks. */
+  function clean(urlName: string, body: { cache?: boolean }): Response {
+    const project = find(urlName);
+    const { worktreeBytes, cacheBytes } = project.size;
+    const kept = Math.round(worktreeBytes / 10);
+    const cleaned = [{ path: ".localhub/worktrees/run-1", freedBytes: worktreeBytes - kept }];
+    if (body.cache) cleaned.push({ path: ".localhub/cache", freedBytes: cacheBytes });
+    project.size = {
+      ...project.size,
+      worktreeBytes: kept,
+      cacheBytes: body.cache ? 0 : cacheBytes,
+    };
+    const freedBytes = cleaned.reduce((total, entry) => total + entry.freedBytes, 0);
+    return Response.json({ cleaned, busy: [], failed: [], freedBytes } satisfies CleanResult);
   }
 
   function changeRegistration(urlName: string, body: Partial<Registration>): Response {
@@ -226,6 +243,9 @@ export function createMockServer(): Handle {
         return changeRegistration(api[1], (await request.json()) as Partial<Registration>);
       }
       if (api[2] === "/size" && method === "GET") return Response.json(find(api[1]).size);
+      if (api[2] === "/clean" && method === "POST") {
+        return clean(api[1], (await request.json()) as { cache?: boolean });
+      }
       return forward(find(api[1]), request, `/api${api[2]}`);
     }
     const file = /^\/projects\/([^/]+)(\/files\/.*)$/.exec(pathname);
