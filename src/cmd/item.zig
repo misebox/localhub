@@ -6,6 +6,7 @@ const std = @import("std");
 const App = @import("../lib/app.zig").App;
 const args_mod = @import("../lib/args.zig");
 const cli = @import("../lib/cli.zig");
+const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
@@ -467,7 +468,7 @@ fn reopen(app: *App, id: u32) !void {
             if (item.mark == .blocked) app.fail("#{d} is blocked, not closed: use `lh issue unblock {d}`", .{ id, id });
             try db_mod.issues.reopen(&app.db, app.arena, id, app.by);
         },
-        .proposal => try db_mod.proposals.reopen(&app.db, app.arena, id, app.by),
+        .proposal => try creating.reopenProposal(app, id),
     }
     try app.commit();
     try app.print("Reopened #{d}\n", .{id});

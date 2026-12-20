@@ -48,7 +48,7 @@ stateDiagram-v2
 
 - `lh issue block` と `unblock`、`lh pr draft` と `ready` は、open の item の mark だけを変える。
 - 閉じると `blocked` と `draft` の mark は外れる。`reopen` は、閉じる前に `draft` の mark があれば戻す。`blocked` の mark は戻さない。
-- merged の proposal は reopen できない。
+- merged の proposal は reopen できない。ブランチが消えた proposal も、ブランチを作り直すまで reopen できない。
 - 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
 - mark は、item の見出しで状態の横に出す。一覧の State 列は、mark があれば mark だけを、なければ状態を出す。
 - issue の一覧は、コメントの数と未解決の数を Comments 列にまとめて出す。

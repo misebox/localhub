@@ -375,6 +375,18 @@ git branch -m feature/top feature/renamed
 ok "$lh" pr show 9
 has "the branch is gone"
 ok "$lh" pr close 9
+# Reopening would lose the recorded commits without the branch.
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
+ok "$lh" pr close 9
+git branch -qD feature/top
+ng "$lh" pr reopen 9
+has "the branch feature/top is gone: bring it back with \`git branch feature/top $(git rev-parse feature/renamed | cut -c1-10)\`"
+ok "$lh" pr show 9
+has "closed proposal"
+has "Add top"
+git branch feature/top feature/renamed
+ok "$lh" pr reopen 9
 
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main

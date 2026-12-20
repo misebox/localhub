@@ -434,7 +434,7 @@ fn setState(context: Context, id: u32, request: Request) !Change {
         },
         .open => try switch (item.kind) {
             .issue => issues.reopen(db, app.arena, id, app.by),
-            .proposal => proposals.reopen(db, app.arena, id, app.by),
+            .proposal => creating.reopenProposal(app, id),
         },
     }
     return .other;

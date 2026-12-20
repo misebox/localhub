@@ -1,4 +1,4 @@
-//! Creates issues and proposals, for the commands and the pages.
+//! Creates issues and proposals, and reopens proposals, for the commands and the pages.
 
 const std = @import("std");
 const App = @import("app.zig").App;
@@ -65,6 +65,18 @@ pub fn createProposal(app: *App, new: NewProposal) !u32 {
     // Keeps its newest commit from being deleted by git.
     _ = try app.commitsOf(id);
     return id;
+}
+
+/// Refuses if the branch is gone: reopening clears the recorded commits, and
+/// without the branch there are no others. Belongs in a transaction.
+pub fn reopenProposal(app: *App, id: u32) !void {
+    const closed = try proposals.get(&app.db, app.arena, id);
+    try proposals.reopen(&app.db, app.arena, id, app.by);
+    const branch = closed.branch orelse return;
+    if (try branches.tip(app.arena, app.io, branch) != null) return;
+    const head = closed.head_commit orelse
+        return app.db.refuse(error.InvalidState, "the branch {s} is gone", .{branch});
+    return app.db.refuse(error.InvalidState, "the branch {s} is gone: bring it back with `git branch {s} {s}`", .{ branch, branch, head[0..10] });
 }
 
 /// The base of a branch as its issue has it, or else the base branch of the project.

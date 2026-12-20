@@ -510,6 +510,9 @@ export function createMockApi(
       const wasDraft = item.events.findLast((event) => event.kind === "closed")?.detail === "draft";
       if (!wasDraft) checkHasBranch(item);
       checkBranchIsFree(item);
+      if (item.branch !== null && !repository.branches.has(item.branch)) {
+        throw new RequestError(409, "invalid_state", `the branch ${item.branch} is gone`);
+      }
       item.isDraft = wasDraft;
     }
     item.state = "open";

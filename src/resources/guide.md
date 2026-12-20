@@ -296,7 +296,7 @@ To look at proposals:
 
 `lh pr close 2` closes a proposal without merging it, and `lh pr reopen 2`
 opens it again, as a draft if it was one. A merged proposal cannot be
-reopened. `lh pr link 2 4` connects it to another issue, and
+reopened, nor one whose branch is gone. `lh pr link 2 4` connects it to another issue, and
 `lh pr unlink 2 4` takes that back.
 
 `/lh-review` in Claude Code reviews a proposal from several perspectives and
