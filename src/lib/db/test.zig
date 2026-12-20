@@ -431,6 +431,12 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try testing.expectEqual(.approved, try proposals.verdictAt(db, arena, id, commits.head));
     try testing.expectEqual(null, try proposals.verdictAt(db, arena, id, "newer"));
 
+    try testing.expectError(error.InvalidState, proposals.withdrawVerdict(db, arena, id, "newer", user));
+    try proposals.withdrawVerdict(db, arena, id, commits.head, user);
+    try testing.expectEqual(null, try proposals.verdictAt(db, arena, id, commits.head));
+    try testing.expectError(error.InvalidState, proposals.withdrawVerdict(db, arena, id, commits.head, user));
+    try proposals.judge(db, arena, id, approval, user);
+
     try proposals.checkApproved(db, arena, id, commits.head);
     try proposals.recordMerge(db, id, commits, "abcdef", user);
     try testing.expectEqualSlices(u32, &.{done}, try proposals.closeFinishedIssues(db, arena, id, user));

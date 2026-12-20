@@ -105,7 +105,8 @@ function OpenPanel(props: OpenPanelProps) {
     return () => window.removeEventListener("focus", reloadIfDirty);
   });
 
-  const judge = (verdict: Verdict) =>
+  /** Null takes back the verdict. */
+  const judge = (verdict: Verdict | null) =>
     void judgement.run(async () => {
       const { id, headCommit: commit } = props.proposal;
       await sendJson("POST", `/api/proposals/${id}/verdicts`, { verdict, commit });
@@ -161,6 +162,11 @@ function OpenPanel(props: OpenPanelProps) {
         >
           Request changes
         </Button>
+        <Show when={props.proposal.verdict !== null}>
+          <Button size={buttonSize()} loading={judgement.isBusy()} onClick={() => judge(null)}>
+            Withdraw verdict
+          </Button>
+        </Show>
         <Button
           variant="primary"
           size={buttonSize()}

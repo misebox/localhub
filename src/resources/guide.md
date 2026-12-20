@@ -274,6 +274,8 @@ Then decide, and merge:
     lh pr merge 2
 
 - A verdict is about the newest commit. After a new commit, approve again.
+- `lh pr withdraw 2` takes back the verdict on the newest commit. Triggers that
+  an approval started keep running.
 - approve warns about unresolved comments. `lh config set require_resolved
   true` makes approve and merge refuse instead.
 - merge makes a merge commit on the base branch, closes the proposal's

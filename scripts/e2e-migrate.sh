@@ -197,7 +197,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "9"
+    has "10"
     clean
 else
     echo "skipped the upgrade of a database before triggers: no sqlite3"
@@ -254,7 +254,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "9"
+    has "10"
     clean
 else
     echo "skipped the upgrade of a database before marks: no sqlite3"

@@ -141,6 +141,7 @@ ref からたどれる commit は git が消さない。ブランチの削除や
 ### verdict
 
 - 最後の verdict が `approve` で、その commit がブランチの先頭と同じときだけ、approve 済みとする。新しい commit が増えると、もう一度 verdict が必要になる。
+- 最新の commit に付いた verdict は、誰でも取り消せる（`lh pr withdraw`、画面の Withdraw verdict）。verdict がない状態に戻り、`verdict_withdrawn` のイベントを残す。元の verdict のイベントは消さない。approve で始まった job は止めない。
 - `require_resolved` が `true` のプロジェクトでは、未解決のコメントがあると approve とマージができない。`false` なら警告だけを出す。
 
 ### コンフリクト
@@ -616,7 +617,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 
 - コマンドは対象ごとにまとめる。
   - `lh issue`: create list show edit close reopen delete history start link unlink depends relate unrelate label unlabel block unblock import
-  - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes check update merge link unlink
+  - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes withdraw check update merge link unlink
   - `lh comment`: add reply edit delete resolve unresolve react
   - `lh agent`: ask wait
   - `lh claude`: install uninstall
@@ -806,7 +807,7 @@ erDiagram
 | `DELETE /api/attachments/5` | 削除 |
 | `GET /files/5/login.webp` | 添付の本体。`?download` でダウンロード |
 | `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff。省くと、`from` はベースブランチとの merge-base、`to` は先頭 commit |
-| `POST /api/proposals/13/verdicts` | verdict と、見ていた commit |
+| `POST /api/proposals/13/verdicts` | verdict と、見ていた commit。verdict が `null` なら取り消す。取り消す verdict がなければ 409 `invalid_state` |
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
 | `POST /api/proposals/13/conflicts/preview` | `resolution` と同じ内容を送る。解決後のファイルとブランチの先頭との diff を返す。何も変えない |
 | `POST /api/proposals/13/conflicts/resolution` | 調べた 2 つの commit と解決を送り、merge commit を作る |

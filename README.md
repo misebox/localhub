@@ -170,6 +170,7 @@ lh pr ready <id> / draft <id>      Take the draft mark off an open proposal / pu
 lh pr edit <id> --branch <name>    Give an open proposal a branch, or another one after a rename
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
+lh pr withdraw <id>                Take back the verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them

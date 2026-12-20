@@ -284,6 +284,15 @@ git checkout -q -- login.txt
 echo more >more.txt && git add more.txt && git commit -qm "Add more"
 ng "$lh" pr merge 5
 has "not approved"
+ng "$lh" pr withdraw 5
+has "no verdict on its newest commit"
+ok "$lh" pr approve 5
+ok "$lh" pr withdraw 5
+has "verdict withdrawn"
+ok "$lh" pr show 5
+has "withdrew the verdict"
+ng "$lh" pr merge 5
+has "not approved"
 ok "$lh" pr approve 5
 ok "$lh" pr merge 5
 has "Merged #5 into main"

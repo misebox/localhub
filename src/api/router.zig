@@ -477,15 +477,19 @@ fn changeProposal(context: Context, id: u32, parts: Parts, request: Request) !Ch
         return .other;
     }
     if (!parts.match("proposals/#/verdicts")) return .unknown;
-    const body = try parse(context, struct { verdict: proposals.Verdict, commit: []const u8 }, request);
+    const body = try parse(context, struct { verdict: ?proposals.Verdict, commit: []const u8 }, request);
     const commits = try app.commitsOf(id) orelse return app.db.refuse(error.InvalidState, "#{d} has no commits", .{id});
     try merging.checkSeen(app, "the branch", body.commit, commits.head);
+    const verdict = body.verdict orelse {
+        try proposals.withdrawVerdict(&app.db, app.arena, id, commits.head, app.by);
+        return .other;
+    };
     try proposals.judge(&app.db, app.arena, id, .{
-        .verdict = body.verdict,
+        .verdict = verdict,
         .head = commits.head,
         .requires_resolved = app.config.require_resolved,
     }, app.by);
-    return if (body.verdict == .approved) .approved else .other;
+    return if (verdict == .approved) .approved else .other;
 }
 
 fn merge(context: Context, id: u32, request: Request) !merging.Result {

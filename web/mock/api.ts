@@ -626,6 +626,12 @@ export function createMockApi(
     if (!isReady(item)) {
       throw invalidState(item, "only an open proposal that is not a draft gets a verdict");
     }
+    if (verdict === null) {
+      if (item.verdict === null) throw invalidState(item, "it has no verdict on its newest commit");
+      item.verdict = null;
+      item.events.push(newEvent("verdict_withdrawn", now(), { commit: headCommit(item) }));
+      return saved(item);
+    }
     if (verdict !== "approved" && verdict !== "changes_requested") {
       throw new RequestError(400, "invalid_request", "The verdict is unknown");
     }

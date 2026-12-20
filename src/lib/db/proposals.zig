@@ -196,14 +196,19 @@ fn addIssue(db: *Db, arena: Allocator, id: u32, issue: u32) !void {
 
 // ---- Verdict and merge ----
 
-/// The last verdict, or null if it was for a commit other than `head`.
+/// The last verdict, or null if it was withdrawn or for a commit other than `head`.
 pub fn verdictAt(db: *Db, arena: Allocator, id: u32, head: []const u8) !?Verdict {
-    const Row = struct { verdict: Verdict, commit: []const u8 };
+    const Row = struct { kind: items.EventKind, commit: []const u8 };
     const last = try db.first(arena, Row,
         \\SELECT kind, commit_hash FROM events
-        \\WHERE item_id = ? AND kind IN ('approved', 'changes_requested') ORDER BY id DESC LIMIT 1
+        \\WHERE item_id = ? AND kind IN ('approved', 'changes_requested', 'verdict_withdrawn') ORDER BY id DESC LIMIT 1
     , .{id}) orelse return null;
-    return if (std.mem.eql(u8, last.commit, head)) last.verdict else null;
+    if (!std.mem.eql(u8, last.commit, head)) return null;
+    return switch (last.kind) {
+        .approved => .approved,
+        .changes_requested => .changes_requested,
+        else => null,
+    };
 }
 
 pub const Judgement = struct {
@@ -223,6 +228,17 @@ pub fn judge(db: *Db, arena: Allocator, id: u32, judgement: Judgement, by: By) !
         .changes_requested => .changes_requested,
     };
     try items.addEvent(db, id, .{ .kind = kind, .commit = judgement.head }, by);
+    try items.touch(db, id, by);
+}
+
+/// Takes back the verdict on `head`, the newest commit of the branch.
+pub fn withdrawVerdict(db: *Db, arena: Allocator, id: u32, head: []const u8, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .proposal);
+    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft has a verdict to withdraw");
+    if (try verdictAt(db, arena, id, head) == null) {
+        return db.refuse(error.InvalidState, "#{d} has no verdict on its newest commit", .{id});
+    }
+    try items.addEvent(db, id, .{ .kind = .verdict_withdrawn, .commit = head }, by);
     try items.touch(db, id, by);
 }
 
