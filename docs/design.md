@@ -523,7 +523,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 | `/branches` の実行ボタン、ブランチのページの shortcut | ブランチを使っている worktree。どこにもなければ専用の worktree | 使っている worktree なら未 commit の変更を含む。専用の worktree ならそのブランチの最新 commit |
 | trigger | 専用の worktree。job ごとに 1 つ | event ごとに決まる commit（「trigger」） |
 
-- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は取り消せる。
+- 同時に実行するのは、すべてのプロジェクトを合わせて `max_runs` 個まで。それを超えた job は waiting のまま、空くのを待つ。`lh run` も待ち、待つあいだはそう表示する。待っている job は、最初の command の run を waiting として出し、そこから取り消せる。
 - 実行するプロセスは、`$XDG_STATE_HOME/localhub/run-slots/<i>.lock`（`i` は `max_runs` 未満）のどれかをロックしてから始める。ロックはプロセスが終われば外れるので、異常終了しても残らない。`max_runs` を変えると、次に始めるものから従う。
 - 専用の worktree は `.localhub/worktrees/` に detached で作り、使い回す。実行中のものしかなければ、もう 1 つ作る。
 - git の対象外のファイル（`node_modules` など）は、専用の worktree に残る。`lh run clean` で消せる（「片付け」）。
@@ -531,7 +531,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 ### run
 
 - 起動、対象の commit、開始と終了の時刻、終了コード、状態を DB に記録する。状態は `running`、`succeeded`、`failed`、`cancelled`、`interrupted`。
-- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。
+- 実行はバックグラウンドの `lh` のプロセスが行い、`lh serve` がなくても動く。プロセスがなくなったのに `running` のままの run は、次に読んだときに `interrupted` にする。worktree を用意できないなど、command を始める前に job が終わったときは、その run も同じ状態で終える。
 - ログは標準出力と標準エラーの末尾約 1000 行を `.localhub/logs/<name>/<run 番号>.log` に置く。1 command につき新しい 20 回分を残し、ログを書くときに古いものを消す。DB の記録は残す。名前を変えるとディレクトリも移す。
 - 画面では、ログの ANSI の色（16 色、256 色、24 ビット）と太字、斜体、下線を表示する。ほかの制御コードは表示しない。行の途中の `\r` は、端末と同じく前を上書きする。
 - 時間の制限はない。中止はプロセスグループごと止める。
@@ -565,7 +565,7 @@ memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Mem
 | `proposal` | proposal を作ったとき、ブランチに commit が増えたとき。draft も含む | マージ先 | proposal の最新 commit | proposal の変更全体（分岐点から最新 commit まで） |
 | `approved` | 最新の commit が approve されたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
 | `merged` | `lh pr merge` と画面のマージのあと | マージ先 | マージでできた commit | proposal の変更全体 |
-| `closed` | マージせずに閉じたとき | マージ先 | proposal の最新 commit | proposal の変更全体 |
+| `closed` | マージせずに閉じたとき。open の proposal を削除したときも含む | マージ先 | proposal の最新 commit | proposal の変更全体 |
 
 - proposal のブランチに commit が増えたことは、動いている `lh serve` が見つける（「変更の見張り」）。止まっている間に増えた分は、次に起動したときに 1 回だけ実行する。
 - proposal のないブランチと、ベースブランチへの直接の commit では動かない。手で動かすときは、ブランチのページの実行ボタンを使う。
