@@ -39,9 +39,10 @@ pub fn show(app: *App, id: u32, visit: Visit) !void {
     }
     if (visit.changes) |changes| if (!changes.isEmpty()) try writeChanges(app, w, id, changes);
 
+    const blocked_by: []const u32 = if (item.kind == .issue) try issues.blockersOf(app.arena, try issues.listWaits(&app.db, app.arena), id) else &.{};
     try w.print("#{d} {s}\n", .{ id, item.title });
     try w.print("{s} {t}, by {s}, {s}{s}\n", .{
-        if (item.is_deleted) "deleted" else items.describe(item.state, item.mark),
+        if (item.is_deleted) "deleted" else items.describe(item.state, if (blocked_by.len > 0) .blocked else item.mark),
         item.kind,
         item.author.name,
         &localTime(app, item.created_at),
@@ -49,7 +50,7 @@ pub fn show(app: *App, id: u32, visit: Visit) !void {
     });
     var entries: std.ArrayList(Entry) = .empty;
     switch (item.kind) {
-        .issue => try writeIssue(app, w, item),
+        .issue => try writeIssue(app, w, item, blocked_by),
         .proposal => try writeProposal(app, w, item, &entries),
     }
     for (try attachments.list(&app.db, app.arena, id)) |attachment| {
@@ -119,7 +120,7 @@ const Entry = union(enum) {
     }
 };
 
-fn writeIssue(app: *App, w: *Writer, item: items.Item) !void {
+fn writeIssue(app: *App, w: *Writer, item: items.Item, blocked_by: []const u32) !void {
     const issue = try issues.get(&app.db, app.arena, item.id);
     try w.print("Type: {s}\n", .{if (issue.issue_type) |kind| @tagName(kind) else "none"});
     const found = try db_mod.labels.ofIssue(&app.db, app.arena, item.id);
@@ -129,6 +130,7 @@ fn writeIssue(app: *App, w: *Writer, item: items.Item) !void {
         try w.writeAll("\n");
     }
     if (issue.blocked_reason) |reason| try w.print("Blocked: {s}\n", .{reason});
+    for (blocked_by) |other| try w.print("Blocked: #{d} is blocked\n", .{other});
     for (try issues.listBranches(&app.db, app.arena, item.id)) |branch| {
         try w.print("Branch: {s} (from {s})\n", .{ branch.name, branch.base });
     }

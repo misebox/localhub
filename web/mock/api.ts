@@ -353,11 +353,11 @@ export function createMockApi(
       return {
         name,
         baseBranch: BASE_BRANCH,
-        issue: issue ? viewRef(issue) : null,
+        issue: issue ? viewRef(issue, items) : null,
         proposal: proposals.find(isOpen)?.id ?? null,
         lastCommit: toCommit(repository.head(name)),
-        proposals: proposals.map(viewRef),
-        issues: issues.map(viewRef),
+        proposals: proposals.map((proposal) => viewRef(proposal, items)),
+        issues: issues.map((other) => viewRef(other, items)),
         isBase: name === BASE_BRANCH,
         deleteBlocker: deleteBlocker(name),
       };

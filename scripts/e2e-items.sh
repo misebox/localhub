@@ -123,6 +123,22 @@ ok "$lh" issue depends 4 3
 ng "$lh" issue delete 3
 has "#4 depends on #3"
 
+# #4 waits for #3, so it is blocked with it, without a mark of its own.
+ok "$lh" issue block 3 "no key"
+ok "$lh" issue list
+has "open (blocked: no key) "
+has "open (blocked: #3 is blocked) Second import"
+ok "$lh" issue show 4
+has "open (blocked) issue"
+has "Blocked: #3 is blocked"
+ok "$lh" status
+has "(2 blocked)"
+ng "$lh" issue unblock 4
+has "#4 waits for #3, which is blocked"
+ok "$lh" issue unblock 3
+ok "$lh" issue show 4
+lacks "blocked"
+
 ng "$lh" issue relate 3 3
 ng "$lh" issue relate 3
 ok "$lh" issue relate 3 1 2

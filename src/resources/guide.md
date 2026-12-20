@@ -99,6 +99,9 @@ Labels are names of your own to group issues; an issue may have several.
 
 - `lh issue list` shows "(waits for #1)" until #1 is closed.
 - `lh issue start` refuses it until then.
+- While #1 is blocked, the issue is shown as blocked too, with "#1 is
+  blocked", and so are the issues that wait for it. `lh issue unblock 1`
+  ends that for all of them.
 - `lh issue depends 2 1,3` replaces the dependencies later; `""` removes
   them. A loop (#1 waits for #2, #2 waits for #1) is refused.
 

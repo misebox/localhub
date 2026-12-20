@@ -39,6 +39,8 @@ const IssueRow = struct {
     title: []const u8,
     state: State,
     blocked_reason: ?[]const u8,
+    /// The blocked issues it waits for, directly or through others.
+    blocked_by: []const u32,
     issue_type: ?issues.IssueType,
     labels: []const items_view.LabelView,
     branches: []const []const u8,
@@ -96,6 +98,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
     const summaries = try issues.list(db, arena);
     const rows = try arena.alloc(IssueRow, summaries.len);
     const all_labels = try db_mod.labels.ofIssues(db, arena);
+    const waits = try issues.listWaits(db, arena);
     for (summaries, rows) |summary, *row| {
         var labels: std.ArrayList(items_view.LabelView) = .empty;
         for (all_labels) |label| {
@@ -115,6 +118,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .title = summary.title,
             .state = summary.state,
             .blocked_reason = summary.blocked_reason,
+            .blocked_by = try issues.blockersOf(arena, waits, summary.id),
             .issue_type = summary.issue_type,
             .labels = labels.items,
             .branches = branches.items,
@@ -345,6 +349,7 @@ test "issues by type" {
         .title = "",
         .state = .open,
         .blocked_reason = null,
+        .blocked_by = &.{},
         .issue_type = null,
         .labels = &.{},
         .branches = &.{},

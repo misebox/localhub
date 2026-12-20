@@ -107,7 +107,11 @@ pub fn block(db: *Db, arena: Allocator, id: u32, reason: []const u8, by: By) !vo
 
 pub fn unblock(db: *Db, arena: Allocator, id: u32, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .issue);
-    if (item.mark != .blocked) return items.refuseState(db, item, "it is not blocked");
+    if (item.mark != .blocked) {
+        const blocked_by = try blockersOf(arena, try listWaits(db, arena), id);
+        if (blocked_by.len > 0) return db.refuse(error.InvalidState, "#{d} waits for #{d}, which is blocked; unblock that", .{ id, blocked_by[0] });
+        return items.refuseState(db, item, "it is not blocked");
+    }
     try db.run("UPDATE issues SET blocked_reason = NULL WHERE item_id = ?", .{id});
     try items.addEvent(db, id, .{ .kind = .unblocked }, by);
     try items.touch(db, id, by);
@@ -204,11 +208,57 @@ fn reaches(db: *Db, arena: Allocator, from: u32, target: u32) !bool {
     , .{ from, target }) != null;
 }
 
-/// Links to issues `i` `s`.
-pub const select_refs = "SELECT i.id, i.title, s.state, " ++ items.select_issue_mark ++ "\n";
+/// An open issue that waits for a blocked one, directly or through other open ones.
+pub const Wait = struct { id: u32, blocked_by: u32 };
+
+/// Such an issue is blocked too, which no mark of its own says.
+pub fn listWaits(db: *Db, arena: Allocator) ![]Wait {
+    return db.all(arena, Wait,
+        \\WITH RECURSIVE waits (id, blocked_by) AS (
+        \\  SELECT d.issue_id, d.depends_on_id
+        \\  FROM issue_dependencies d
+        \\  JOIN issues b ON b.item_id = d.depends_on_id
+        \\  JOIN issues s ON s.item_id = d.issue_id
+        \\  WHERE b.blocked_reason IS NOT NULL AND s.state = 'open'
+        \\  UNION
+        \\  SELECT d.issue_id, w.blocked_by
+        \\  FROM issue_dependencies d
+        \\  JOIN waits w ON w.id = d.depends_on_id
+        \\  JOIN issues s ON s.item_id = d.issue_id
+        \\  WHERE s.state = 'open'
+        \\)
+        \\SELECT id, blocked_by FROM waits ORDER BY id, blocked_by
+    , .{});
+}
+
+/// The blocked issues that issue `id` waits for.
+pub fn blockersOf(arena: Allocator, waits: []const Wait, id: u32) ![]const u32 {
+    var found: std.ArrayList(u32) = .empty;
+    for (waits) |wait| if (wait.id == id) try found.append(arena, wait.blocked_by);
+    return found.items;
+}
+
+/// Gives links to issues that wait for a blocked one the mark `blocked`.
+pub fn markWaiting(db: *Db, arena: Allocator, refs: []items.Ref) !void {
+    for (refs) |ref| {
+        if (ref.state == .open and ref.mark == null) break;
+    } else return;
+    for (try listWaits(db, arena)) |wait| {
+        for (refs) |*ref| if (ref.id == wait.id) {
+            ref.mark = .blocked;
+        };
+    }
+}
+
+/// Links to issues `i` `s`; `from` is the rest of the query.
+pub fn listRefs(db: *Db, arena: Allocator, comptime from: []const u8, args: anytype) ![]items.Ref {
+    const refs = try db.all(arena, items.Ref, "SELECT i.id, i.title, s.state, " ++ items.select_issue_mark ++ "\n" ++ from, args);
+    try markWaiting(db, arena, refs);
+    return refs;
+}
 
 pub fn listDependencies(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref, select_refs ++
+    return listRefs(db, arena,
         \\FROM issue_dependencies d
         \\JOIN items i ON i.id = d.depends_on_id JOIN issues s ON s.item_id = i.id
         \\WHERE d.issue_id = ? AND i.is_deleted = 0 ORDER BY i.id
@@ -217,7 +267,7 @@ pub fn listDependencies(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
 
 /// The issues that depend on this one.
 pub fn listDependents(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref, select_refs ++
+    return listRefs(db, arena,
         \\FROM issue_dependencies d
         \\JOIN items i ON i.id = d.issue_id JOIN issues s ON s.item_id = i.id
         \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY i.id
@@ -254,7 +304,7 @@ pub fn unrelate(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !bool {
 }
 
 pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
-    return db.all(arena, items.Ref, select_refs ++
+    return listRefs(db, arena,
         \\FROM issue_relations r
         \\JOIN items i ON i.id = CASE r.issue_id WHEN ?1 THEN r.related_id ELSE r.issue_id END
         \\JOIN issues s ON s.item_id = i.id

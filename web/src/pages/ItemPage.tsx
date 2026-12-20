@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { useLocation, useParams } from "@solidjs/router";
-import { createEffect, Loading, Show, type Accessor } from "solid-js";
+import { createEffect, For, Loading, Show, type Accessor } from "solid-js";
 import type { Item, Proposal } from "../api/types.ts";
 import { CommitList } from "../components/CommitList.tsx";
 import { Tabs } from "../components/Tabs.tsx";
@@ -95,6 +95,13 @@ export function ConversationPage() {
         <Show when={asIssue(session.item)?.blockedReason}>
           {(reason) => <Alert variant="warning">Blocked: {reason()}</Alert>}
         </Show>
+        <For each={asIssue(session.item)?.blockedBy ?? []}>
+          {(id) => (
+            <Alert variant="warning">
+              Blocked: <a href={itemHref(id)}>#{id}</a> is blocked
+            </Alert>
+          )}
+        </For>
         <Show when={asProposal(session.item)}>
           {(proposal) => <ProposalPanel proposal={proposal()} />}
         </Show>

@@ -47,6 +47,7 @@ stateDiagram-v2
 ```
 
 - `lh issue block` と `unblock`、`lh pr draft` と `ready` は、open の item の mark だけを変える。
+- blocked の issue を待つ open の issue は、間に別の issue を挟んでいても blocked として見せ、件数にも入れる。理由は「#3 is blocked」。保存はせず、依存関係から毎回求めるので、依存先の mark が外れるか、依存先が閉じると、元に戻る。自分の mark と理由は別に持ち、`lh issue unblock` と画面の Unblock が外すのは自分の mark だけ。
 - 閉じると `blocked` と `draft` の mark は外れる。`reopen` は、閉じる前に `draft` の mark があれば戻す。`blocked` の mark は戻さない。
 - merged の proposal は reopen できない。ブランチが消えた proposal も、ブランチを作り直すまで reopen できない。
 - 一覧の絞り込みと件数は open と closed で分ける。blocked の issue と draft の proposal は open に、merged の proposal は closed に入る。
@@ -832,7 +833,7 @@ verdict、行コメント、コンフリクトの解決、マージは、見て�
 - `label` は重ねられる。すべての label を持つ issue だけを出す。大文字と小文字は区別しない。issue だけに使う。`labels` は名前の順。
 - `sort` は応答のキー名。値がない item は、どちらの向きでも最後に置く。値が同じなら番号の大きい順。
 - `counts` は、`state` 以外の条件に合う item の、open と closed とその合計の件数。
-- issue の `blockedReason` は blocked の理由で、ほかは `null`。`waitsFor` は依存先のうち閉じていない issue。
+- issue の `blockedReason` は自分に付いた blocked の理由で、ほかは `null`。`blockedBy` は、直接か別の issue を挟んで待っている、blocked の issue の番号。item の応答にもある。`waitsFor` は依存先のうち閉じていない issue。
 
 item（`GET /api/items/13`）:
 

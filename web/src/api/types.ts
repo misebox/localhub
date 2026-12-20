@@ -73,8 +73,10 @@ export interface LabelList {
 export interface IssueSummary extends SummaryBase {
   kind: "issue";
   state: ItemState;
-  /** Null unless it is blocked. */
+  /** Null unless it has a blocked mark of its own. */
   blockedReason: string | null;
+  /** The blocked issues it waits for, directly or through others, which block it too. */
+  blockedBy: number[];
   /** Null until it is classified. */
   issueType: IssueType | null;
   /** By name. */
@@ -224,7 +226,9 @@ export interface Issue extends ItemBase {
   issueType: IssueType | null;
   /** By name. */
   labels: Label[];
+  /** As in IssueSummary. */
   blockedReason: string | null;
+  blockedBy: number[];
   branches: { name: string; baseBranch: string }[];
   proposals: ItemRef[];
   dependsOn: ItemRef[];
