@@ -6,9 +6,10 @@ import { LabelsSection } from "./LabelsSection.tsx";
 import { LinkedIssues } from "./LinkedIssues.tsx";
 import { ItemRefs, Section } from "./SideParts.tsx";
 
+/** The sections of the side column of an issue. */
 export function IssueSide(props: { issue: Issue }) {
   return (
-    <aside class="side">
+    <>
       <IssueTypeSection issueType={props.issue.issueType} />
       <LabelsSection labels={props.issue.labels} />
       <Section title="Proposals" isShown={props.issue.proposals.length > 0}>
@@ -22,6 +23,6 @@ export function IssueSide(props: { issue: Issue }) {
         <ItemRefs items={props.issue.dependents} />
       </Section>
       <LinkedIssues title="Related" issues={props.issue.related} path="related" />
-    </aside>
+    </>
   );
 }

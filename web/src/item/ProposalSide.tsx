@@ -10,9 +10,10 @@ import { LinkedIssues } from "./LinkedIssues.tsx";
 import { isOnHead, stalenessOf } from "./proposal.ts";
 import { Section } from "./SideParts.tsx";
 
+/** The sections of the side column of a proposal. */
 export function ProposalSide(props: { proposal: Proposal }) {
   return (
-    <aside class="side">
+    <>
       <Section title="Branch" isShown={props.proposal.branch !== null}>
         <Show when={props.proposal.branch}>{(branch) => <BranchLink branch={branch()} />}</Show>
       </Section>
@@ -21,7 +22,7 @@ export function ProposalSide(props: { proposal: Proposal }) {
       </Section>
       <LinkedIssues title="Issues" issues={props.proposal.issues} path="issues" />
       <TriggerSection proposal={props.proposal} />
-    </aside>
+    </>
   );
 }
 
