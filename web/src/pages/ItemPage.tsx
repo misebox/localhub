@@ -15,6 +15,7 @@ import { ProposalActions } from "../item/ProposalActions.tsx";
 import { ProposalFiles } from "../item/ProposalFiles.tsx";
 import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
+import { isSideFolded, setSideFolded } from "../item/sideFold.ts";
 import { itemHref } from "../paths.ts";
 import { setShownItemKind } from "../section.ts";
 import { Alert, Skeleton } from "../ui";
@@ -89,7 +90,7 @@ function ProposalTabs(props: { proposal: Proposal }) {
 export function ConversationPage() {
   const session = useItem();
   return (
-    <div class="item-columns">
+    <div class={{ "item-columns": true, "is-side-folded": isSideFolded() }}>
       <div>
         <ItemBody />
         <Show when={asIssue(session.item)?.blockedReason}>
@@ -110,11 +111,45 @@ export function ConversationPage() {
         </Show>
         <Conversation />
       </div>
-      <Show when={asIssue(session.item)}>{(issue) => <IssueSide issue={issue()} />}</Show>
-      <Show when={asProposal(session.item)}>
-        {(proposal) => <ProposalSide proposal={proposal()} />}
-      </Show>
+      <aside class="side">
+        <SideFoldButton />
+        <Show when={asIssue(session.item)}>{(issue) => <IssueSide issue={issue()} />}</Show>
+        <Show when={asProposal(session.item)}>
+          {(proposal) => <ProposalSide proposal={proposal()} />}
+        </Show>
+      </aside>
     </div>
+  );
+}
+
+const sideFoldLabel = () => (isSideFolded() ? "Show side panel" : "Hide side panel");
+
+function SideFoldButton() {
+  return (
+    <button
+      type="button"
+      class="side-fold"
+      aria-label={sideFoldLabel()}
+      title={sideFoldLabel()}
+      aria-expanded={isSideFolded() ? "false" : "true"}
+      onClick={() => setSideFolded(!isSideFolded())}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M15 3v18" />
+        <path d={isSideFolded() ? "m10 15-3-3 3-3" : "m8 9 3 3-3 3"} />
+      </svg>
+    </button>
   );
 }
 

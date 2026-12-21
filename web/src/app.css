@@ -1329,6 +1329,34 @@ body:has(.floating-bar) .side {
   display: block;
   margin-bottom: 6px;
 }
+.side-fold {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 4px auto;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.side-fold:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+/* Folded, the side column keeps only its button and the text takes the room. */
+@media (min-width: 901px) {
+  .item-columns.is-side-folded {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 16px;
+  }
+  .is-side-folded .side > :not(.side-fold) {
+    display: none;
+  }
+  .is-side-folded :is(.prose, .composer.is-in-place :is(textarea, .composer-bar)) {
+    max-width: none;
+  }
+}
 
 /* Text written by people, as HTML from the server */
 .prose {
@@ -2421,6 +2449,9 @@ body:has(.floating-bar) .side {
     grid-row: 2;
     max-height: none;
     overflow-y: visible;
+  }
+  .side-fold {
+    display: none;
   }
 }
 @media (max-width: 640px) {
