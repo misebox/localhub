@@ -65,7 +65,7 @@ A proposal asks to merge a branch, like a pull request on GitHub. Issues and pro
 
 An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh issue edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
 
-Labels group issues your own way, any number per issue. `lh issue label <id> <name>...` adds them (a new name makes a label with one of 16 colors), `lh issue unlabel` takes them off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Settings > Labels rename, recolor and delete them.
+Labels group issues your own way, any number per issue. `lh issue edit <id> --add-label <name>` adds one (a new name makes a label with one of 16 colors; repeat the option for more), `--remove-label <name>` takes one off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Settings > Labels rename, recolor and delete them.
 
 Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
 
@@ -151,15 +151,14 @@ lh claude uninstall [--global] [--dry-run]   Remove what lh claude install added
 lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
 lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
-lh issue depends <id> <ids>        Replace its dependencies ("" for none)
-lh issue relate|unrelate <id> <issue>...   Link related issues, or remove the links
-lh issue label|unlabel <id> <name>...   Add labels (a new name makes one), or take them off
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>] / unlink <id> <branch>   Use an existing branch for the issue, or take it off
 lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
 lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
 lh issue show <id> [--json|--web]  Show an issue with its comments, branches and events
 lh issue edit <id> [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type
+lh issue edit <id> [--add-depends|--remove-depends <ids>] [--add-related|--remove-related <ids>]   Add or remove dependencies and related issues
+lh issue edit <id> [--add-label|--remove-label <name>]...   Add labels (a new name makes one), or take them off
 lh issue close <id> / reopen <id>  Close an issue, or open it again
 lh issue delete <id>               Delete an issue you wrote
 lh issue history <id>[.<n>]        Show the texts before each edit

@@ -623,7 +623,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 コマンドの一覧は `lh help`、オプションは `lh <command> --help` で見る。
 
 - コマンドは対象ごとにまとめる。
-  - `lh issue`: create list show edit close reopen delete history start link unlink depends relate unrelate label unlabel block unblock import
+  - `lh issue`: create list show edit close reopen delete history start link unlink block unblock import
   - `lh pr`: create list show edit close reopen delete history diff ready draft approve request-changes withdraw check update merge link unlink
   - `lh comment`: add reply edit delete resolve unresolve react
   - `lh agent`: ask wait

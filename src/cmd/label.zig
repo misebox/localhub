@@ -20,8 +20,9 @@ pub const usage =
     \\  color <name> <color> Give a label another color
     \\  delete <name>        Delete a label and take it off its issues
     \\
-    \\Labels are names of your own to group issues. `lh issue label <id> <name>`
-    \\adds one, and a new name makes a label. A name has up to 16 characters;
+    \\Labels are names of your own to group issues.
+    \\`lh issue edit <id> --add-label <name>` adds one, and a new name makes a
+    \\label. A name has up to 16 characters;
     \\spaces around it are dropped and case does not matter. A project has up to
     \\100 labels.
     \\
@@ -73,7 +74,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
 
 pub fn list(app: *App) !void {
     const all = try labels.list(&app.db, app.arena);
-    if (all.len == 0) return app.print("No labels. `lh issue label <id> <name>` makes one.\n", .{});
+    if (all.len == 0) return app.print("No labels. `lh issue edit <id> --add-label <name>` makes one.\n", .{});
     for (all) |label| {
         try app.print("{s}  {t}  {d} issue{s}\n", .{ label.name, label.color, label.issue_count, if (label.issue_count == 1) "" else "s" });
     }

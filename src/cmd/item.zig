@@ -10,6 +10,7 @@ const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const files = @import("../lib/files.zig");
 const git = @import("../lib/git.zig");
+const issue_cmd = @import("issue.zig");
 const items_view = @import("../api/items.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
@@ -84,15 +85,18 @@ fn verbOf(command: Command) []const u8 {
     return if (command == .comment) "add" else @tagName(command);
 }
 
+const link_options = "[--add-depends <ids>] [--remove-depends <ids>] [--add-related <ids>] [--remove-related <ids>] " ++
+    "[--add-label <name>]... [--remove-label <name>]...";
+
 /// What a command takes, after its name.
 fn syntax(command: Command, group: Group) []const u8 {
     return switch (command) {
         .show => "<id> [--json | --web [--no-open]]",
         .edit => switch (group) {
             .comment => "<id>.<n> --body <text>",
-            .issue => "<id> [--title <title>] [--body <text>] [--type <type>]",
+            .issue => "<id> [--title <title>] [--body <text>] [--type <type>] " ++ link_options,
             .proposal => "<id> [--title <title>] [--body <text>] [--branch <name>]",
-            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] [--branch <name>]",
+            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] " ++ link_options ++ " [--branch <name>]",
         },
         .comment => "<id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "<id>.<n> <text>",
@@ -120,9 +124,14 @@ fn about(command: Command) []const u8 {
         \\Change a title or a text you wrote. A human may also change what an agent
         \\wrote. The text before is kept in the history, with who changed it.
         \\--type: the type of an issue ("" for none; `lh issue --help` lists them).
+        \\--add-depends 3,5: the issue waits for #3 and #5.
+        \\--add-related 3,5: link related issues; neither waits for the other.
+        \\--add-label <name>: label the issue; a new name makes a label. Repeat it
+        \\for more.
+        \\--remove-depends, --remove-related, --remove-label: take them off.
         \\--branch: the branch of an open proposal, for a draft made without one or
         \\after a rename.
-        \\Anyone may change the type and the branch.
+        \\Anyone may change the type, the links, the labels and the branch.
         ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -273,7 +282,9 @@ fn edit(app: *App, args: *Args) !void {
     var body: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
     var branch: ?[]const u8 = null;
+    var links: issue_cmd.Links = .{};
     while (args.next()) |arg| {
+        if (try links.take(app, args, arg)) continue;
         if (args.option(arg, "--title")) |value| {
             title = value;
         } else if (args.option(arg, "--body")) |value| {
@@ -284,21 +295,24 @@ fn edit(app: *App, args: *Args) !void {
             branch = value;
         } else args.unexpected(arg);
     }
-    if (title == null and body == null and issue_type == null and branch == null) args.fail();
+    if (title == null and body == null and issue_type == null and branch == null and links.isEmpty()) args.fail();
 
     try app.begin();
     if (target.comment) |number| {
         if (title != null) app.fail("a comment has no title", .{});
         if (issue_type != null) app.fail("a comment has no type", .{});
         if (branch != null) app.fail("a comment has no branch", .{});
+        if (!links.isEmpty()) app.fail("a comment has no dependencies, related issues or labels", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
         if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);
+        try links.apply(app, target.item);
         if (branch) |name| try creating.setBranch(app, target.item, name);
         if (title != null or body != null) try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
     }
     try app.commit();
     try printDone(app, "Updated", target);
+    try links.print(app, target.item);
     if (branch) |name| {
         try app.warnUncommitted(name);
         proposal_mod.startTriggers(app, target.item, .proposal, null);

@@ -61,9 +61,9 @@ has "Type: none"
 has "e2e cleared the type"
 
 # Labels: made on first use, matched in any case, filtered with all of them.
-ok "$lh" issue label 2 " UI " "設計 メモ"
+ok "$lh" issue edit 2 --add-label " UI " --add-label "設計 メモ"
 has "Labeled #2: UI, 設計 メモ"
-ok "$lh" issue label 1 ui
+ok "$lh" issue edit 1 --add-label ui
 has "Labeled #1: UI"
 ok "$lh" issue list --label UI --label "設計 メモ"
 has "Second  {UI, 設計 メモ}"
@@ -73,7 +73,7 @@ has '"labels":[{"name":"UI","color":"red"}]'
 ok "$lh" issue show 2
 has "Labels: UI, 設計 メモ"
 has "e2e added the label: 設計 メモ"
-ng "$lh" issue label 2 "12345678901234567"
+ng "$lh" issue edit 2 --add-label "12345678901234567"
 has "16 characters at most"
 ok "$lh" label color ui blue
 has "UI is blue now"
@@ -83,10 +83,10 @@ ok "$lh" label rename "設計 メモ" design
 ok "$lh" label list
 has "design  teal  1 issue"
 has "UI  blue  2 issues"
-ok "$lh" issue unlabel 2 design
+ok "$lh" issue edit 2 --remove-label design
 has "Unlabeled #2: design"
 ok "$lh" label delete design
-ng "$lh" issue unlabel 2 design
+ng "$lh" issue edit 2 --remove-label design
 has "there is no label design"
 new_repo labels
 ok "$lh" init
@@ -115,11 +115,16 @@ ok "$lh" issue import docs/a.md docs/b.md
 has "Created issue #4: Second import"
 mv docs "$work/"
 
-ng "$lh" issue depends 3 4
+ng "$lh" issue edit 3 --add-depends 4
 has "already depends on"
-ng "$lh" issue depends 3 3
-ok "$lh" issue depends 4 ""
-ok "$lh" issue depends 4 3
+ng "$lh" issue edit 3 --add-depends 3
+ng "$lh" issue edit 3 --add-depends ""
+ok "$lh" issue edit 4 --remove-depends 3
+has "#4 no longer depends on #3"
+ok "$lh" issue edit 4 --remove-depends 3
+has "No change: #4 does not depend on #3"
+ok "$lh" issue edit 4 --add-depends 3
+has "#4 depends on #3"
 ng "$lh" issue delete 3
 has "#4 depends on #3"
 
@@ -139,14 +144,14 @@ ok "$lh" issue unblock 3
 ok "$lh" issue show 4
 lacks "blocked"
 
-ng "$lh" issue relate 3 3
-ng "$lh" issue relate 3
-ok "$lh" issue relate 3 1 2
+ng "$lh" issue edit 3 --add-related 3
+ng "$lh" issue edit 3 --add-related
+ok "$lh" issue edit 3 --add-related 1,2
 has "Linked #3 and #2"
 ok "$lh" issue show 1
 has "Related: #3 "
-ok "$lh" issue unrelate 1 3
-ok "$lh" issue unrelate 3 1 2
+ok "$lh" issue edit 1 --remove-related 3
+ok "$lh" issue edit 3 --remove-related 1,2
 has "No change: #3 and #1 are not linked"
 has "Unlinked #3 and #2"
 ok "$lh" issue show 3
@@ -241,6 +246,8 @@ has "feature/issue-1-add-login-page into main"
 ok "$lh" pr edit 5 --body "Adds the login form"
 ng env LH_AGENT=other "$lh" pr edit 5 --body "x"
 has "only helper or a human can edit it"
+ng "$lh" pr edit 5 --add-label ui
+has "#5 is not an issue"
 ng "$lh" pr delete 5
 ng "$lh" pr create
 has "already has #5"

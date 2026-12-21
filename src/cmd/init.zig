@@ -141,7 +141,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         \\  lh memory add <pattern>       what to remember, such as a pitfall
         \\  lh command add <name> <line>  commands such as the tests
         \\  lh trigger add <name> ...     run commands on proposals and merges
-        \\  lh issue label <id> <name>    labels to group issues
+        \\  lh issue edit <id> --add-label <name>
+        \\                                labels to group issues
         \\  lh config set <key> <value>   settings such as base_branch
         \\
         \\Next steps:

@@ -367,7 +367,7 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
             } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
                 _ = try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
             } else if (parts.match("items/#/dependencies/#")) {
-                try issues.removeDependency(db, arena, id, parts.number(3), by);
+                _ = try issues.removeDependency(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/related/#")) {
                 _ = try issues.unrelate(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
