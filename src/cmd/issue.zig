@@ -35,14 +35,6 @@ pub const usage =
     \\  import [--dry-run] <file>...
     \\                       Create one issue per Markdown file. --dry-run lists
     \\                       them instead
-    \\  depends <id> <ids>   Replace its dependencies ("" for none)
-    \\  relate <id> <issue>...
-    \\                       Link related issues. Neither waits for the other
-    \\  unrelate <id> <issue>...
-    \\                       Remove the links
-    \\  label <id> <name>... Add labels to an issue; a new name makes a label
-    \\  unlabel <id> <name>...
-    \\                       Take labels off an issue
     \\
     \\Work:
     \\  start <id> [--branch <name>] [--from <branch>] [--worktree]
@@ -72,7 +64,14 @@ pub const usage =
     \\  show <id> [--json | --web]
     \\                       The issue with its comments, branches and events
     \\  edit <id> [--title <title>] [--body <text>] [--type <type>]
-    \\                       Change its title, text or type ("" for none)
+    \\       [--add-depends <ids>] [--remove-depends <ids>]
+    \\       [--add-related <ids>] [--remove-related <ids>]
+    \\       [--add-label <name>]... [--remove-label <name>]...
+    \\                       Change its title, text or type ("" for none).
+    \\                       --add-depends 3,5: it waits for #3 and #5.
+    \\                       --add-related: link related issues; neither waits
+    \\                       for the other. --add-label: a new name makes a
+    \\                       label; repeat it for more. --remove-*: take them off
     \\  close <id>, reopen <id>, delete <id>, history <id>
     \\
     \\Comments go with `lh comment`.
@@ -98,7 +97,7 @@ pub const usage =
     \\
 ;
 
-const Subcommand = enum { create, import, depends, relate, unrelate, label, unlabel, start, link, unlink, block, unblock, list };
+const Subcommand = enum { create, import, start, link, unlink, block, unblock, list };
 
 pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     if (list_args.len == 0) return cli.write(app.io, usage);
@@ -108,11 +107,6 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
         .create => "lh issue create <title> [--body <text>] [--type <type>] [--label <name>]... [--depends <ids>] [--slug <slug>] | --file <path> [...]",
         .import => "lh issue import [--dry-run] <file>...",
-        .depends => "lh issue depends <id> <ids>   (\"\" for none)",
-        .relate => "lh issue relate <id> <issue>...",
-        .unrelate => "lh issue unrelate <id> <issue>...",
-        .label => "lh issue label <id> <name>...",
-        .unlabel => "lh issue unlabel <id> <name>...",
         .start => "lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]",
         .link => "lh issue link <id> <branch> [--base <branch>]",
         .unlink => "lh issue unlink <id> <branch>",
@@ -123,11 +117,6 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     switch (sub) {
         .create => try create(app, &args),
         .import => try import(app, &args),
-        .depends => try setDependencies(app, &args),
-        .relate => try relate(app, &args, true),
-        .unrelate => try relate(app, &args, false),
-        .label => try changeLabels(app, &args, true),
-        .unlabel => try changeLabels(app, &args, false),
         .start => try start(app, &args),
         .link => try link(app, &args),
         .unlink => try unlink(app, &args),
@@ -203,23 +192,6 @@ fn joinNames(app: *App, found: []const labels.Label) ![]const u8 {
     const names = try app.arena.alloc([]const u8, found.len);
     for (found, names) |label, *name| name.* = label.name;
     return std.mem.join(app.arena, ", ", names);
-}
-
-/// `lh issue label` and `lh issue unlabel`.
-fn changeLabels(app: *App, args: *Args, is_added: bool) !void {
-    const id = nextId(args);
-    var names: std.ArrayList([]const u8) = .empty;
-    while (args.next()) |name| try names.append(app.arena, name);
-    if (names.items.len == 0) args.fail();
-    try app.begin();
-    const changed = if (is_added)
-        try labels.add(&app.db, app.arena, id, names.items, app.by)
-    else
-        try labels.remove(&app.db, app.arena, id, names.items, app.by);
-    try app.commit();
-    app.noteWork(&.{id});
-    if (changed.len == 0) return app.print("#{d} has no change\n", .{id});
-    try app.print("{s} #{d}: {s}\n", .{ if (is_added) "Labeled" else "Unlabeled", id, try joinNames(app, changed) });
 }
 
 fn add(app: *App, draft: Draft) !u32 {
@@ -332,40 +304,77 @@ fn valueOf(line: []const u8, key: []const u8) ?[]const u8 {
 
 // ---- Change ----
 
-fn setDependencies(app: *App, args: *Args) !void {
-    const id = nextId(args);
-    const text = args.next() orelse args.fail();
-    if (args.next()) |extra| args.unexpected(extra);
+/// The dependencies, related issues and labels that `lh issue edit` adds and
+/// removes, and what removing them did.
+pub const Links = struct {
+    add_depends: std.ArrayList(u32) = .empty,
+    remove_depends: std.ArrayList(u32) = .empty,
+    add_related: std.ArrayList(u32) = .empty,
+    remove_related: std.ArrayList(u32) = .empty,
+    add_labels: std.ArrayList([]const u8) = .empty,
+    remove_labels: std.ArrayList([]const u8) = .empty,
+    is_dependency_removed: []bool = &.{},
+    is_unrelated: []bool = &.{},
+    labeled: []const labels.Label = &.{},
+    unlabeled: []const labels.Label = &.{},
+
+    /// Takes `arg` and its value if it is one of the options; returns whether it was.
+    pub fn take(links: *Links, app: *App, args: *Args, arg: []const u8) !bool {
+        if (args.option(arg, "--add-depends")) |value| return appendIds(app, args, &links.add_depends, value);
+        if (args.option(arg, "--remove-depends")) |value| return appendIds(app, args, &links.remove_depends, value);
+        if (args.option(arg, "--add-related")) |value| return appendIds(app, args, &links.add_related, value);
+        if (args.option(arg, "--remove-related")) |value| return appendIds(app, args, &links.remove_related, value);
+        if (args.option(arg, "--add-label")) |value| {
+            try links.add_labels.append(app.arena, value);
+        } else if (args.option(arg, "--remove-label")) |value| {
+            try links.remove_labels.append(app.arena, value);
+        } else return false;
+        return true;
+    }
+
+    pub fn isEmpty(links: Links) bool {
+        return links.add_depends.items.len == 0 and links.remove_depends.items.len == 0 and
+            links.add_related.items.len == 0 and links.remove_related.items.len == 0 and
+            links.add_labels.items.len == 0 and links.remove_labels.items.len == 0;
+    }
+
+    /// Removals go first, so that one call can move a link.
+    pub fn apply(links: *Links, app: *App, id: u32) !void {
+        links.is_dependency_removed = try app.arena.alloc(bool, links.remove_depends.items.len);
+        for (links.remove_depends.items, links.is_dependency_removed) |other, *removed| {
+            removed.* = try issues.removeDependency(&app.db, app.arena, id, other, app.by);
+        }
+        for (links.add_depends.items) |other| try issues.addDependency(&app.db, app.arena, id, other, app.by);
+        links.is_unrelated = try app.arena.alloc(bool, links.remove_related.items.len);
+        for (links.remove_related.items, links.is_unrelated) |other, *removed| {
+            removed.* = try issues.unrelate(&app.db, app.arena, id, other, app.by);
+        }
+        for (links.add_related.items) |other| try issues.relate(&app.db, app.arena, id, other, app.by);
+        if (links.remove_labels.items.len > 0) links.unlabeled = try labels.remove(&app.db, app.arena, id, links.remove_labels.items, app.by);
+        if (links.add_labels.items.len > 0) links.labeled = try labels.add(&app.db, app.arena, id, links.add_labels.items, app.by);
+    }
+
+    pub fn print(links: Links, app: *App, id: u32) !void {
+        if (links.isEmpty()) return;
+        app.noteWork(&.{id});
+        for (links.remove_depends.items, links.is_dependency_removed) |other, removed| {
+            if (!removed) {
+                try app.print("No change: #{d} does not depend on #{d}\n", .{ id, other });
+            } else try app.print("#{d} no longer depends on #{d}\n", .{ id, other });
+        }
+        for (links.add_depends.items) |other| try app.print("#{d} depends on #{d}\n", .{ id, other });
+        for (links.remove_related.items, links.is_unrelated) |other, removed| try item_cmd.printLink(app, false, id, other, removed);
+        for (links.add_related.items) |other| try item_cmd.printLink(app, true, id, other, true);
+        if (links.unlabeled.len > 0) try app.print("Unlabeled #{d}: {s}\n", .{ id, try joinNames(app, links.unlabeled) });
+        if (links.labeled.len > 0) try app.print("Labeled #{d}: {s}\n", .{ id, try joinNames(app, links.labeled) });
+    }
+};
+
+fn appendIds(app: *App, args: *Args, all: *std.ArrayList(u32), text: []const u8) !bool {
     const ids = try args_mod.parseIds(app.arena, text) orelse args.unexpected(text);
-
-    try app.begin();
-    try issues.setDependencies(&app.db, app.arena, id, ids, app.by);
-    try app.commit();
-    if (ids.len == 0) return app.print("#{d} depends on nothing\n", .{id});
-    try app.print("#{d} depends on", .{id});
-    for (ids, 0..) |other, i| try app.print("{s} #{d}", .{ if (i > 0) "," else "", other });
-    try app.print("\n", .{});
-}
-
-fn relate(app: *App, args: *Args, is_related: bool) !void {
-    const id = nextId(args);
-    var others: std.ArrayList(u32) = .empty;
-    try others.append(app.arena, nextId(args));
-    while (args.next()) |text| {
-        const target = args_mod.parseTarget(text) orelse args.unexpected(text);
-        if (target.comment != null) args.unexpected(text);
-        try others.append(app.arena, target.item);
-    }
-    const is_changed = try app.arena.alloc(bool, others.items.len);
-    @memset(is_changed, true);
-    try app.begin();
-    for (others.items, is_changed) |other, *changed| {
-        if (is_related) {
-            try issues.relate(&app.db, app.arena, id, other, app.by);
-        } else changed.* = try issues.unrelate(&app.db, app.arena, id, other, app.by);
-    }
-    try app.commit();
-    for (others.items, is_changed) |other, changed| try item_cmd.printLink(app, is_related, id, other, changed);
+    if (ids.len == 0) args.unexpected(text);
+    try all.appendSlice(app.arena, ids);
+    return true;
 }
 
 fn block(app: *App, args: *Args) !void {

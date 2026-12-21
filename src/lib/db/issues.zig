@@ -178,10 +178,19 @@ pub fn addDependency(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !vo
     try items.touch(db, id, by);
 }
 
-pub fn removeDependency(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !void {
+/// Returns whether it depended on `other`.
+pub fn removeDependency(db: *Db, arena: Allocator, id: u32, other: u32, by: By) !bool {
     _ = try items.getLiveOf(db, arena, id, .issue);
-    try db.run("DELETE FROM issue_dependencies WHERE issue_id = ? AND depends_on_id = ?", .{ id, other });
+    const Row = struct { id: u32 };
+    const removed = try db.first(
+        arena,
+        Row,
+        "DELETE FROM issue_dependencies WHERE issue_id = ? AND depends_on_id = ? RETURNING issue_id",
+        .{ id, other },
+    );
+    if (removed == null) return false;
     try items.touch(db, id, by);
+    return true;
 }
 
 fn addDependencies(db: *Db, arena: Allocator, id: u32, depends_on: []const u32) !void {

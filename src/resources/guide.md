@@ -89,7 +89,8 @@ lists the issues without one.
 Labels are names of your own to group issues; an issue may have several.
 
 - `lh issue create "Add logout" --label UI --label auth` gives them when it
-  is made; `lh issue label 2 UI` and `lh issue unlabel 2 UI` change them.
+  is made; `lh issue edit 2 --add-label UI` and
+  `lh issue edit 2 --remove-label UI` change them.
 - A new name makes a label, with a color of its own.
 - `lh issue list --label UI --label auth` lists the issues that have both.
 - `lh label list|rename|color|delete` and Settings > Labels in the pages
@@ -102,11 +103,12 @@ Labels are names of your own to group issues; an issue may have several.
 - While #1 is blocked, the issue is shown as blocked too, with "#1 is
   blocked", and so are the issues that wait for it. `lh issue unblock 1`
   ends that for all of them.
-- `lh issue depends 2 1,3` replaces the dependencies later; `""` removes
-  them. A loop (#1 waits for #2, #2 waits for #1) is refused.
+- `lh issue edit 2 --add-depends 1,3` adds dependencies later, and
+  `--remove-depends 1` removes them. A loop (#1 waits for #2, #2 waits for
+  #1) is refused.
 
-`lh issue relate 2 4` links related issues. Both show the link, and neither
-waits for the other. `lh issue unrelate 2 4` removes it.
+`lh issue edit 2 --add-related 4` links related issues. Both show the link,
+and neither waits for the other. `--remove-related 4` removes it.
 
 The branch name is made from the ASCII letters and digits of the title.
 
@@ -344,9 +346,10 @@ outside the repository gets "not a localhub project".
 ## tips: work well with lh
 
 - Label issues so a person sees the kinds of work at a glance:
-  `lh issue label 3 UI`. Use the labels in `lh label list`.
-- Give an issue the issues it needs: `lh issue depends 3 1,2`. The list
-  shows "waits for #1", and the dependency tree in `lh serve` follows them.
+  `lh issue edit 3 --add-label UI`. Use the labels in `lh label list`.
+- Give an issue the issues it needs: `lh issue edit 3 --add-depends 1,2`.
+  The list shows "waits for #1", and the dependency tree in `lh serve`
+  follows them.
 - Give every proposal a body that says what changed, why, and how it was
   checked: `lh pr create --body "..."`.
 - When someone else uses the main checkout, work in a worktree:

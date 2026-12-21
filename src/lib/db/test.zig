@@ -154,7 +154,8 @@ test "dependencies cannot form a cycle" {
 
     try testing.expectError(error.InvalidRequest, issues.addDependency(db, arena, a, c, user));
     try issues.addDependency(db, arena, c, a, user);
-    try issues.removeDependency(db, arena, c, b, user);
+    try testing.expect(try issues.removeDependency(db, arena, c, b, user));
+    try testing.expect(!try issues.removeDependency(db, arena, c, b, user));
     const left = try issues.listDependencies(db, arena, c);
     try testing.expectEqual(1, left.len);
     try testing.expectEqual(a, left[0].id);
@@ -304,7 +305,7 @@ test "an issue that waits for a blocked one is blocked too" {
     try issues.unblock(db, arena, b, user);
 
     // A closed issue holds nothing back.
-    try issues.removeDependency(db, arena, c, a, user);
+    try testing.expect(try issues.removeDependency(db, arena, c, a, user));
     try testing.expectEqual(2, (try issues.listWaits(db, arena)).len);
     try items.close(db, arena, b, null, user);
     try testing.expectEqual(0, (try issues.listWaits(db, arena)).len);

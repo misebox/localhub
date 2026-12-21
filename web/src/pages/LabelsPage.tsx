@@ -17,7 +17,7 @@ export function LabelsPage() {
       <SettingsHeader tab="Labels" />
       <p class="muted">
         Names of your own to group issues. A label is made here, or the first time an issue gets it,
-        on the page of the issue or with <code>lh issue label</code>.
+        on the page of the issue or with <code>lh issue edit --add-label</code>.
       </p>
       <Loading fallback={<Skeleton height="12rem" />}>
         <div class="labels-head">
