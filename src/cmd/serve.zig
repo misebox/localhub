@@ -839,7 +839,10 @@ fn checkAccess(arena: Allocator, request: Request, state: web.State) !?Reply {
     if (request.isRead() and std.mem.startsWith(u8, path, auth_prefix)) {
         return try logIn(arena, path[auth_prefix.len..], request.query(), state);
     }
-    if (state.auth and !hasToken(request.cookie, state)) {
+    // The Mermaid frame has an opaque origin, so the browser sends it no cookie. The
+    // script holds no project data.
+    const is_public = std.mem.eql(u8, path, "/mermaid.js");
+    if (state.auth and !is_public and !hasToken(request.cookie, state)) {
         if (std.mem.startsWith(u8, path, "/api/")) {
             return try apiRefusal(arena, .unauthorized, "unauthorized", "open the URL that lh serve printed");
         }
@@ -1048,6 +1051,8 @@ test checkAccess {
         .{ .{ .method = .GET, .target = "/3", .host = "evil.example:4000", .cookie = cookie }, .forbidden },
         .{ .{ .method = .GET, .target = "/3", .host = "127.0.0.1:4001", .cookie = cookie }, .forbidden },
         .{ .{ .method = .GET, .target = "/3", .host = host }, .unauthorized },
+        .{ .{ .method = .GET, .target = "/mermaid.js", .host = host }, null },
+        .{ .{ .method = .GET, .target = "/mermaid.html", .host = host }, .unauthorized },
         .{ .{ .method = .GET, .target = "/api/items", .host = host, .cookie = "lh_4001=abc" }, .unauthorized },
         .{ .{ .method = .GET, .target = "/auth/abc?next=%2F3", .host = host }, .see_other },
         .{ .{ .method = .GET, .target = "/auth/abd", .host = host }, .not_found },
