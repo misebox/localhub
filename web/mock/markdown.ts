@@ -4,8 +4,9 @@ const ITEM = /(^|[\s(])#(\d+)(?:\.(\d+))?\b/g;
 const IMG_TAG = /(<img(?:\s+(?:src|alt|width|height)=(?:"[^"]*"|'[^']*'))+\s*\/?>)/;
 const ATTRIBUTE = /(\w+)=(?:"([^"]*)"|'([^']*)')/g;
 const DIMENSION = /^(\d+)(?:px)?$|^\d+%$/;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
-/** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images. */
+/** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images, rules. */
 export function renderMarkdown(source: string): string {
   return source
     .split(/(```[\s\S]*?```)/)
@@ -38,6 +39,11 @@ function renderBlocks(text: string): string {
 
 function renderBlock(block: string): string {
   const lines = block.split("\n");
+  const rule = lines.findIndex((line) => RULE.test(line));
+  if (rule !== -1) {
+    const before = renderBlocks(lines.slice(0, rule).join("\n"));
+    return `${before}<hr>${renderBlocks(lines.slice(rule + 1).join("\n"))}`;
+  }
   if (lines.every((line) => line.startsWith("- "))) {
     return `<ul>${lines.map((line) => `<li>${renderInline(line.slice(2))}</li>`).join("")}</ul>`;
   }
