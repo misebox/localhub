@@ -1364,6 +1364,32 @@ body:has(.floating-bar) .side {
 .prose blockquote > :last-child {
   margin-bottom: 0;
 }
+/* A wide table scrolls sideways; a cell breaks only between words. */
+.prose table {
+  display: block;
+  max-width: fit-content;
+  overflow-x: auto;
+  margin: 12px 0;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.prose :is(th, td) {
+  padding: 4px 10px;
+  border: 1px solid var(--edge);
+  vertical-align: top;
+}
+.prose th {
+  background: var(--soft);
+  font-weight: 600;
+}
+.prose th:not([align]) {
+  text-align: start;
+}
+.prose hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
 /* Small until clicked, unless the text gives a size; an image in a link keeps its own size. */
 .prose img {
   max-width: min(100%, 360px);

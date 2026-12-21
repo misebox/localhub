@@ -51,6 +51,9 @@ const Renderer = struct {
                 try r.indented(&lines);
             } else if (line[0] == '>') {
                 try r.quote(&lines);
+            } else if (isRule(raw)) {
+                _ = lines.next();
+                try r.w.writeAll("<hr>");
             } else if (listItem(line) != null) {
                 try r.list(&lines);
             } else if (headingLevel(line)) |level| {
@@ -116,7 +119,7 @@ const Renderer = struct {
         try r.w.print("<{t}>", .{first.list});
         while (lines.peek()) |raw| : (_ = lines.next()) {
             const item = listItem(std.mem.trim(u8, raw, " \t\r")) orelse break;
-            if (item.list != first.list) break;
+            if (item.list != first.list or isRule(raw)) break;
             try r.w.writeAll("<li>");
             try r.inlines(item.text);
             try r.w.writeAll("</li>");
@@ -130,7 +133,7 @@ const Renderer = struct {
         while (lines.peek()) |raw| : (_ = lines.next()) {
             const line = std.mem.trim(u8, raw, " \t\r");
             if (line.len == 0 or line[0] == '>' or std.mem.startsWith(u8, line, "```")) break;
-            if (listItem(line) != null or headingLevel(line) != null) break;
+            if (listItem(line) != null or headingLevel(line) != null or isRule(raw)) break;
             if (!is_first) try r.w.writeAll("<br>");
             is_first = false;
             try r.inlines(line);
@@ -326,6 +329,18 @@ fn headingLevel(line: []const u8) ?usize {
     return if (level >= 1 and level <= 6 and line[level] == ' ') level else null;
 }
 
+/// "---", "***" or "___": three or more of one of them, with spaces between.
+fn isRule(raw: []const u8) bool {
+    const line = std.mem.trimEnd(u8, raw, " \t\r");
+    const start = std.mem.findNone(u8, line, " ") orelse return false;
+    if (start > 3 or std.mem.findScalar(u8, "-*_", line[start]) == null) return false;
+    var count: usize = 0;
+    for (line[start..]) |c| {
+        if (c == line[start]) count += 1 else if (c != ' ' and c != '\t') return false;
+    }
+    return count >= 3;
+}
+
 fn listItem(line: []const u8) ?struct { list: List, text: []const u8 } {
     if (std.mem.startsWith(u8, line, "- ") or std.mem.startsWith(u8, line, "* ")) return .{ .list = .ul, .text = line[2..] };
     const end = std.mem.findNone(u8, line, "0123456789") orelse return null;
@@ -464,6 +479,8 @@ test "blocks" {
         .{ "#no heading\n####### no", "<p>#no heading<br>####### no</p>" },
         .{ "a|b\n:-|-:\n`x\\|y`|\nend", "<table><thead><tr><th align=\"left\">a</th><th align=\"right\">b</th></tr></thead><tbody><tr><td align=\"left\"><code>x|y</code></td><td align=\"right\"></td></tr></tbody></table><p>end</p>" },
         .{ "a | b\nc", "<p>a | b<br>c</p>" },
+        .{ "a\n---\n* * *\n- a\n   _ _ _\n--\n    ---", "<p>a</p><hr><hr><ul><li>a</li></ul><hr><p>--<br>---</p>" },
+        .{ "a|b\n---|---\n---", "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody></tbody></table><hr>" },
         .{ "", "" },
     };
     for (cases) |case| try expectHtml(case[1], case[0], .{});
