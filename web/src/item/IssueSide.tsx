@@ -1,5 +1,5 @@
 import { For } from "solid-js";
-import type { Issue } from "../api/types.ts";
+import type { Issue, ItemRef } from "../api/types.ts";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { IssueTypeSection } from "./IssueTypeSection.tsx";
 import { LabelsSection } from "./LabelsSection.tsx";
@@ -23,6 +23,23 @@ export function IssueSide(props: { issue: Issue }) {
         <ItemRefs items={props.issue.dependents} />
       </Section>
       <LinkedIssues title="Related" issues={props.issue.related} path="related" />
+      <LinkedIssues
+        title="Parent"
+        issues={props.issue.parent ? [props.issue.parent] : []}
+        path="parent"
+      />
+      <LinkedIssues
+        title={subIssuesTitle(props.issue.subIssues)}
+        issues={props.issue.subIssues}
+        path="sub-issues"
+      />
     </>
   );
+}
+
+/** "Sub-issues 2/5": how many of them are closed. */
+function subIssuesTitle(subIssues: readonly ItemRef[]): string {
+  if (subIssues.length === 0) return "Sub-issues";
+  const closed = subIssues.filter(({ state }) => state === "closed").length;
+  return `Sub-issues ${closed}/${subIssues.length}`;
 }

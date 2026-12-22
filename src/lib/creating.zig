@@ -20,6 +20,7 @@ pub const NewIssue = struct {
     slug: ?[]const u8 = null,
     depends_on: []const u32 = &.{},
     issue_type: ?issues.IssueType = null,
+    parent: ?u32 = null,
 };
 
 pub fn createIssue(app: *App, new: NewIssue) !u32 {
@@ -29,6 +30,7 @@ pub fn createIssue(app: *App, new: NewIssue) !u32 {
         .slug = try slugOf(app, new),
         .depends_on = new.depends_on,
         .issue_type = new.issue_type,
+        .parent = new.parent,
     }, app.by);
 }
 

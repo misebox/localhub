@@ -1,4 +1,4 @@
-//! Issues: their state, branches and dependencies.
+//! Issues: their state, branches, dependencies and parents.
 
 const std = @import("std");
 const db_mod = @import("../db.zig");
@@ -10,7 +10,7 @@ const By = db_mod.By;
 const Db = db_mod.Db;
 
 pub const Branch = struct { name: []const u8, base: []const u8 };
-pub const Issue = struct { blocked_reason: ?[]const u8, slug: []const u8, issue_type: ?IssueType };
+pub const Issue = struct { blocked_reason: ?[]const u8, slug: []const u8, issue_type: ?IssueType, parent_id: ?u32 };
 
 /// The kind of work an issue is.
 pub const IssueType = enum {
@@ -44,6 +44,7 @@ pub const Summary = struct {
     state: items.State,
     blocked_reason: ?[]const u8,
     issue_type: ?IssueType,
+    parent_id: ?u32,
     comment_count: u32,
     unresolved_count: u32,
     created_at: []const u8,
@@ -57,17 +58,19 @@ pub const New = struct {
     slug: []const u8,
     depends_on: []const u32 = &.{},
     issue_type: ?IssueType = null,
+    parent: ?u32 = null,
 };
 
 pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
     const id = try items.insert(db, .issue, new.title, new.body, by);
     try db.run("INSERT INTO issues (item_id, state, slug, issue_type) VALUES (?, 'open', ?, ?)", .{ id, new.slug, new.issue_type });
     try addDependencies(db, arena, id, new.depends_on);
+    if (new.parent) |parent| try putUnder(db, arena, id, parent);
     return id;
 }
 
 pub fn get(db: *Db, arena: Allocator, id: u32) !Issue {
-    const found = try db.first(arena, Issue, "SELECT blocked_reason, slug, issue_type FROM issues WHERE item_id = ?", .{id});
+    const found = try db.first(arena, Issue, "SELECT blocked_reason, slug, issue_type, parent_id FROM issues WHERE item_id = ?", .{id});
     return found orelse db.refuse(error.NotFound, "there is no issue #{d}", .{id});
 }
 
@@ -83,7 +86,7 @@ pub fn setType(db: *Db, arena: Allocator, id: u32, issue_type: ?IssueType, by: B
 /// All issues that are not deleted, newest first.
 pub fn list(db: *Db, arena: Allocator) ![]Summary {
     return db.all(arena, Summary,
-        \\SELECT i.id, i.title, s.state, s.blocked_reason, s.issue_type,
+        \\SELECT i.id, i.title, s.state, s.blocked_reason, s.issue_type, s.parent_id,
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
         \\  i.created_at, i.updated_at
@@ -319,6 +322,75 @@ pub fn listRelated(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
         \\JOIN issues s ON s.item_id = i.id
         \\WHERE (r.issue_id = ?1 OR r.related_id = ?1) AND i.is_deleted = 0 ORDER BY i.id
     , .{id});
+}
+
+// ---- Parent and sub-issues ----
+
+/// Puts the issue under `parent`, or takes it from under its parent with null.
+/// Returns the parent it had.
+pub fn setParent(db: *Db, arena: Allocator, id: u32, parent: ?u32, by: By) !?u32 {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    const before = (try get(db, arena, id)).parent_id;
+    if (before == parent) return before;
+    if (parent) |other| try putUnder(db, arena, id, other) else {
+        try db.run("UPDATE issues SET parent_id = NULL WHERE item_id = ?", .{id});
+    }
+    try items.touch(db, id, by);
+    return before;
+}
+
+/// Takes `child` from under `id`. Returns whether it was under it.
+pub fn removeSubIssue(db: *Db, arena: Allocator, id: u32, child: u32, by: By) !bool {
+    _ = try items.getLiveOf(db, arena, id, .issue);
+    _ = try items.getLiveOf(db, arena, child, .issue);
+    if ((try get(db, arena, child)).parent_id != id) return false;
+    _ = try setParent(db, arena, child, null, by);
+    return true;
+}
+
+/// A parent is a live issue that is not the issue or under it.
+fn putUnder(db: *Db, arena: Allocator, id: u32, parent: u32) !void {
+    if (parent == id) return db.refuse(error.InvalidRequest, "#{d} cannot be under itself", .{id});
+    _ = try items.getLiveOf(db, arena, parent, .issue);
+    if (try isUnder(db, arena, parent, id)) {
+        return db.refuse(error.InvalidRequest, "#{d} is already under #{d}, directly or through other issues", .{ parent, id });
+    }
+    try db.run("UPDATE issues SET parent_id = ? WHERE item_id = ?", .{ parent, id });
+}
+
+/// Whether issue `id` is under `ancestor`, directly or through others.
+fn isUnder(db: *Db, arena: Allocator, id: u32, ancestor: u32) !bool {
+    const Row = struct { id: u32 };
+    return try db.first(arena, Row,
+        \\WITH RECURSIVE above (id) AS (
+        \\  SELECT parent_id FROM issues WHERE item_id = ?1 AND parent_id IS NOT NULL
+        \\  UNION
+        \\  SELECT s.parent_id FROM issues s JOIN above a ON s.item_id = a.id WHERE s.parent_id IS NOT NULL
+        \\)
+        \\SELECT id FROM above WHERE id = ?2
+    , .{ id, ancestor }) != null;
+}
+
+pub fn findParent(db: *Db, arena: Allocator, id: u32) !?items.Ref {
+    const found = try listRefs(db, arena,
+        \\FROM issues c
+        \\JOIN items i ON i.id = c.parent_id JOIN issues s ON s.item_id = i.id
+        \\WHERE c.item_id = ? AND i.is_deleted = 0
+    , .{id});
+    return if (found.len > 0) found[0] else null;
+}
+
+pub fn listSubIssues(db: *Db, arena: Allocator, id: u32) ![]items.Ref {
+    return listRefs(db, arena,
+        \\FROM issues s JOIN items i ON i.id = s.item_id
+        \\WHERE s.parent_id = ? AND i.is_deleted = 0 ORDER BY i.id
+    , .{id});
+}
+
+pub fn countClosed(refs: []const items.Ref) usize {
+    var count: usize = 0;
+    for (refs) |ref| count += @intFromBool(ref.state == .closed);
+    return count;
 }
 
 pub fn listProposals(db: *Db, arena: Allocator, id: u32) ![]items.Ref {

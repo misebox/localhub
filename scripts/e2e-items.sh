@@ -99,6 +99,58 @@ ok "$lh" label list --json
 has_json '"name":"ui","color":"red","issueCount":1}'
 cd "$p1" || exit 1
 
+# A parent: one per issue, set from either side; adding a sub-issue moves it.
+new_repo parents
+ok "$lh" init
+ok "$lh" issue create "Big"
+ok "$lh" issue create "Part" --parent 1
+has "parent: #1"
+printf '# Other part\nparent: #1\n' >other.md
+ok "$lh" issue create --file other.md
+has "parent: #1"
+ng "$lh" issue create "Bad" --parent 99
+has "there is no #99"
+ng "$lh" issue create "Bad" --parent x
+ok "$lh" issue create "Small"
+ok "$lh" issue close 2
+ok "$lh" issue show 1
+has "Sub-issues: 1/2 closed"
+has "Sub-issue: #2 Part (closed)"
+ok "$lh" issue show 1 --json
+has_json '"subIssues":[{"id":2,"title":"Part","state":"closed","mark":null},'
+ok "$lh" issue show 2
+has "Parent: #1 Big (open)"
+ok "$lh" issue list
+has "Other part  (under #1)"
+ng "$lh" issue edit 1 --parent 3
+has "#3 is already under #1, directly or through other issues"
+ng "$lh" issue edit 1 --parent 1
+has "#1 cannot be under itself"
+# One transaction: #1 does not stay under #4.
+ng "$lh" issue edit 4 --add-sub-issue 1,4
+has "#4 cannot be under itself"
+ok "$lh" issue show 1
+lacks "Parent:"
+ng "$lh" issue delete 1
+has "#1 has sub-issues: #2, #3"
+ok "$lh" issue edit 4 --add-sub-issue 3
+has "Moved #3 from under #1 to under #4"
+ok "$lh" issue edit 4 --add-sub-issue 3
+has "No change: #3 is under #4 already"
+ok "$lh" issue edit 1 --remove-sub-issue 2,3
+has "#2 is no longer under #1"
+has "No change: #3 is not under #1"
+ok "$lh" issue edit 3 --parent ""
+has "#3 is no longer under #4"
+ok "$lh" issue edit 3 --parent ""
+has "No change: #3 has no parent"
+ok "$lh" issue delete 1
+ng "$lh" issue edit 3 --parent 1
+has "#1 is deleted"
+ng "$lh" comment edit 3.1 --parent 4
+has "a comment has no dependencies, related issues, parent, sub-issues or labels"
+cd "$p1" || exit 1
+
 # Import creates all files or none; a file may depend on the ones before it.
 printf 'no heading\n' >docs/bad.md
 printf '# 一つ目\nslug: first-one\n\nBody 1\n' >docs/a.md

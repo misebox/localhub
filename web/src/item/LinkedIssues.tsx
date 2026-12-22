@@ -11,7 +11,7 @@ interface LinkedIssuesProps {
   title: string;
   issues: readonly ItemRef[];
   /** Where the links are in the API of the item. */
-  path: "dependencies" | "related" | "issues";
+  path: "dependencies" | "related" | "issues" | "parent" | "sub-issues";
 }
 
 /** Issues linked to the item. Each added or removed one is saved at once. */

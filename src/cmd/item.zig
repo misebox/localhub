@@ -86,7 +86,7 @@ fn verbOf(command: Command) []const u8 {
 }
 
 const link_options = "[--add-depends <ids>] [--remove-depends <ids>] [--add-related <ids>] [--remove-related <ids>] " ++
-    "[--add-label <name>]... [--remove-label <name>]...";
+    "[--add-label <name>]... [--remove-label <name>]... [--parent <id>] [--add-sub-issue <ids>] [--remove-sub-issue <ids>]";
 
 /// What a command takes, after its name.
 fn syntax(command: Command, group: Group) []const u8 {
@@ -128,7 +128,11 @@ fn about(command: Command) []const u8 {
         \\--add-related 3,5: link related issues; neither waits for the other.
         \\--add-label <name>: label the issue; a new name makes a label. Repeat it
         \\for more.
-        \\--remove-depends, --remove-related, --remove-label: take them off.
+        \\--parent 3: put the issue under #3 ("" for none).
+        \\--add-sub-issue 6,7: put #6 and #7 under the issue, from under another
+        \\parent too.
+        \\--remove-depends, --remove-related, --remove-sub-issue, --remove-label:
+        \\take them off.
         \\--branch: the branch of an open proposal, for a draft made without one or
         \\after a rename.
         \\Anyone may change the type, the links, the labels and the branch.
@@ -302,7 +306,7 @@ fn edit(app: *App, args: *Args) !void {
         if (title != null) app.fail("a comment has no title", .{});
         if (issue_type != null) app.fail("a comment has no type", .{});
         if (branch != null) app.fail("a comment has no branch", .{});
-        if (!links.isEmpty()) app.fail("a comment has no dependencies, related issues or labels", .{});
+        if (!links.isEmpty()) app.fail("a comment has no dependencies, related issues, parent, sub-issues or labels", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
         if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);

@@ -24,13 +24,14 @@ pub const usage =
     \\
     \\Plan:
     \\  create <title> [--body <text>] [--type <type>] [--label <name>]...
-    \\         [--depends <ids>] [--slug <slug>]
+    \\         [--depends <ids>] [--parent <id>] [--slug <slug>]
     \\                       Create an issue. No branch is made. --type: see
     \\                       below. --label: see below; repeat it for more.
-    \\                       --depends 3,5: it waits for #3 and #5. --slug: the
-    \\                       branch name part (default: made from the title)
+    \\                       --depends 3,5: it waits for #3 and #5. --parent 3:
+    \\                       it is a sub-issue of #3. --slug: the branch name
+    \\                       part (default: made from the title)
     \\  create --file <path> [--type <type>] [--label <name>]... [--depends <ids>]
-    \\         [--slug <slug>]
+    \\         [--parent <id>] [--slug <slug>]
     \\                       Create an issue from a Markdown file (see below)
     \\  import [--dry-run] <file>...
     \\                       Create one issue per Markdown file. --dry-run lists
@@ -53,7 +54,8 @@ pub const usage =
     \\Look:
     \\  list [--state open|closed|all] [--type <type>] [--label <name>]...
     \\                           Open issues, blocked ones included ("waits for
-    \\                           #N" while a dependency is open). --state: those
+    \\                           #N" while a dependency is open, "under #N" for
+    \\                           a sub-issue). --state: those
     \\                           in that state. --type: only that type, or
     \\                           `none` for issues without one. --label: only
     \\                           issues with all the labels given. --json: as
@@ -67,11 +69,15 @@ pub const usage =
     \\       [--add-depends <ids>] [--remove-depends <ids>]
     \\       [--add-related <ids>] [--remove-related <ids>]
     \\       [--add-label <name>]... [--remove-label <name>]...
+    \\       [--parent <id>] [--add-sub-issue <ids>] [--remove-sub-issue <ids>]
     \\                       Change its title, text or type ("" for none).
     \\                       --add-depends 3,5: it waits for #3 and #5.
     \\                       --add-related: link related issues; neither waits
     \\                       for the other. --add-label: a new name makes a
-    \\                       label; repeat it for more. --remove-*: take them off
+    \\                       label; repeat it for more. --parent 3: put it under
+    \\                       #3 ("" for none). --add-sub-issue 6,7: put #6 and
+    \\                       #7 under it, from under another parent too.
+    \\                       --remove-*: take them off
     \\  close <id>, reopen <id>, delete <id>, history <id>
     \\
     \\Comments go with `lh comment`.
@@ -92,8 +98,13 @@ pub const usage =
     \\renames, recolors and deletes them.
     \\
     \\Markdown files: the first line "# Title" is the title. Lines right after
-    \\it may set "type: bug", "depends: 3,5" and "slug: email-limit"; the rest
-    \\is the body.
+    \\it may set "type: bug", "depends: 3,5", "parent: 3" and "slug: email-limit";
+    \\the rest is the body.
+    \\
+    \\Sub-issues: an issue has at most one parent and any number of sub-issues.
+    \\Nothing else follows from it: closing all sub-issues does not close the
+    \\parent, and a blocked one does not block the other. A parent with
+    \\sub-issues cannot be deleted.
     \\
 ;
 
@@ -105,7 +116,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
     const sub = std.meta.stringToEnum(Subcommand, list_args[0]) orelse
         app.fail("unknown issue subcommand: {s} (run `lh issue --help`)", .{list_args[0]});
     var args: Args = .{ .io = app.io, .list = list_args[1..], .usage = switch (sub) {
-        .create => "lh issue create <title> [--body <text>] [--type <type>] [--label <name>]... [--depends <ids>] [--slug <slug>] | --file <path> [...]",
+        .create => "lh issue create <title> [--body <text>] [--type <type>] [--label <name>]... [--depends <ids>] [--parent <id>] [--slug <slug>] | --file <path> [...]",
         .import => "lh issue import [--dry-run] <file>...",
         .start => "lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]",
         .link => "lh issue link <id> <branch> [--base <branch>]",
@@ -141,6 +152,8 @@ const Draft = struct {
     body: []const u8 = "",
     /// Dependencies as written, such as "3,5".
     depends: ?[]const u8 = null,
+    /// The parent as written, such as "3".
+    parent: ?[]const u8 = null,
     slug: ?[]const u8 = null,
     /// The type as written, such as "bug".
     type: ?[]const u8 = null,
@@ -151,6 +164,7 @@ fn create(app: *App, args: *Args) !void {
     var body: ?[]const u8 = null;
     var file: ?[]const u8 = null;
     var depends: ?[]const u8 = null;
+    var parent: ?[]const u8 = null;
     var slug: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
     var label_names: std.ArrayList([]const u8) = .empty;
@@ -165,6 +179,8 @@ fn create(app: *App, args: *Args) !void {
             try label_names.append(app.arena, value);
         } else if (args.option(arg, "--depends")) |value| {
             depends = value;
+        } else if (args.option(arg, "--parent")) |value| {
+            parent = value;
         } else if (args.option(arg, "--slug")) |value| {
             slug = value;
         } else if (title == null and !args_mod.isOption(arg)) {
@@ -177,6 +193,7 @@ fn create(app: *App, args: *Args) !void {
         break :blk try readDraft(app, path);
     } else .{ .title = title orelse args.fail(), .body = body orelse "" };
     if (depends) |ids| draft.depends = ids;
+    if (parent) |text| draft.parent = text;
     if (slug) |text| draft.slug = text;
     if (issue_type) |name| draft.type = name;
 
@@ -202,7 +219,15 @@ fn add(app: *App, draft: Draft) !u32 {
         .slug = draft.slug,
         .depends_on = try args_mod.parseIds(app.arena, depends) orelse app.fail("invalid issue numbers: {s}", .{depends}),
         .issue_type = try issues.IssueType.parse(&app.db, draft.type orelse ""),
+        .parent = parseParent(app, draft.parent orelse ""),
     });
+}
+
+/// "3" or "#3" as a number; "" as null, for none.
+fn parseParent(app: *App, text: []const u8) ?u32 {
+    const trimmed = std.mem.trim(u8, text, " \t#");
+    if (trimmed.len == 0) return null;
+    return args_mod.parseNumber(trimmed) orelse app.fail("invalid issue number: {s}", .{text});
 }
 
 fn printCreated(app: *App, id: u32, draft: Draft) !void {
@@ -213,8 +238,8 @@ fn printCreated(app: *App, id: u32, draft: Draft) !void {
 }
 
 fn printDependencies(app: *App, draft: Draft) !void {
-    const depends = draft.depends orelse return;
-    if (depends.len > 0) try app.print("  depends on: {s}\n", .{depends});
+    if (draft.depends) |depends| if (depends.len > 0) try app.print("  depends on: {s}\n", .{depends});
+    if (parseParent(app, draft.parent orelse "")) |parent| try app.print("  parent: #{d}\n", .{parent});
 }
 
 fn import(app: *App, args: *Args) !void {
@@ -256,7 +281,8 @@ fn readDraft(app: *App, path: []const u8) !Draft {
 }
 
 /// The title is the first line that is not blank, "# Title". The lines right after
-/// it may be "type: ...", "depends: ..." and "slug: ..."; the rest is the body.
+/// it may be "type: ...", "depends: ...", "parent: ..." and "slug: ..."; the rest
+/// is the body.
 fn parseDraft(content: []const u8) ?Draft {
     var lines: LineReader = .{ .rest = content };
     const first = lines.nextNonBlank() orelse return null;
@@ -270,6 +296,8 @@ fn parseDraft(content: []const u8) ?Draft {
         const line = lines.nextNonBlank() orelse break;
         if (valueOf(line, "depends:")) |value| {
             draft.depends = value;
+        } else if (valueOf(line, "parent:")) |value| {
+            draft.parent = value;
         } else if (valueOf(line, "slug:")) |value| {
             draft.slug = value;
         } else if (valueOf(line, "type:")) |value| {
@@ -304,17 +332,25 @@ fn valueOf(line: []const u8, key: []const u8) ?[]const u8 {
 
 // ---- Change ----
 
-/// The dependencies, related issues and labels that `lh issue edit` adds and
-/// removes, and what removing them did.
+/// The dependencies, related issues, parent, sub-issues and labels that
+/// `lh issue edit` adds and removes, and what that did.
 pub const Links = struct {
     add_depends: std.ArrayList(u32) = .empty,
     remove_depends: std.ArrayList(u32) = .empty,
     add_related: std.ArrayList(u32) = .empty,
     remove_related: std.ArrayList(u32) = .empty,
+    /// Null: not given; then null inside: take it from under its parent.
+    parent: ??u32 = null,
+    add_sub_issues: std.ArrayList(u32) = .empty,
+    remove_sub_issues: std.ArrayList(u32) = .empty,
     add_labels: std.ArrayList([]const u8) = .empty,
     remove_labels: std.ArrayList([]const u8) = .empty,
     is_dependency_removed: []bool = &.{},
     is_unrelated: []bool = &.{},
+    parent_before: ?u32 = null,
+    /// The parent each added sub-issue had.
+    sub_issue_parents: []?u32 = &.{},
+    is_sub_issue_removed: []bool = &.{},
     labeled: []const labels.Label = &.{},
     unlabeled: []const labels.Label = &.{},
 
@@ -324,7 +360,11 @@ pub const Links = struct {
         if (args.option(arg, "--remove-depends")) |value| return appendIds(app, args, &links.remove_depends, value);
         if (args.option(arg, "--add-related")) |value| return appendIds(app, args, &links.add_related, value);
         if (args.option(arg, "--remove-related")) |value| return appendIds(app, args, &links.remove_related, value);
-        if (args.option(arg, "--add-label")) |value| {
+        if (args.option(arg, "--add-sub-issue")) |value| return appendIds(app, args, &links.add_sub_issues, value);
+        if (args.option(arg, "--remove-sub-issue")) |value| return appendIds(app, args, &links.remove_sub_issues, value);
+        if (args.option(arg, "--parent")) |value| {
+            links.parent = parseParent(app, value);
+        } else if (args.option(arg, "--add-label")) |value| {
             try links.add_labels.append(app.arena, value);
         } else if (args.option(arg, "--remove-label")) |value| {
             try links.remove_labels.append(app.arena, value);
@@ -335,6 +375,7 @@ pub const Links = struct {
     pub fn isEmpty(links: Links) bool {
         return links.add_depends.items.len == 0 and links.remove_depends.items.len == 0 and
             links.add_related.items.len == 0 and links.remove_related.items.len == 0 and
+            links.parent == null and links.add_sub_issues.items.len == 0 and links.remove_sub_issues.items.len == 0 and
             links.add_labels.items.len == 0 and links.remove_labels.items.len == 0;
     }
 
@@ -350,6 +391,15 @@ pub const Links = struct {
             removed.* = try issues.unrelate(&app.db, app.arena, id, other, app.by);
         }
         for (links.add_related.items) |other| try issues.relate(&app.db, app.arena, id, other, app.by);
+        links.is_sub_issue_removed = try app.arena.alloc(bool, links.remove_sub_issues.items.len);
+        for (links.remove_sub_issues.items, links.is_sub_issue_removed) |child, *removed| {
+            removed.* = try issues.removeSubIssue(&app.db, app.arena, id, child, app.by);
+        }
+        if (links.parent) |parent| links.parent_before = try issues.setParent(&app.db, app.arena, id, parent, app.by);
+        links.sub_issue_parents = try app.arena.alloc(?u32, links.add_sub_issues.items.len);
+        for (links.add_sub_issues.items, links.sub_issue_parents) |child, *before| {
+            before.* = try issues.setParent(&app.db, app.arena, child, id, app.by);
+        }
         if (links.remove_labels.items.len > 0) links.unlabeled = try labels.remove(&app.db, app.arena, id, links.remove_labels.items, app.by);
         if (links.add_labels.items.len > 0) links.labeled = try labels.add(&app.db, app.arena, id, links.add_labels.items, app.by);
     }
@@ -365,10 +415,31 @@ pub const Links = struct {
         for (links.add_depends.items) |other| try app.print("#{d} depends on #{d}\n", .{ id, other });
         for (links.remove_related.items, links.is_unrelated) |other, removed| try item_cmd.printLink(app, false, id, other, removed);
         for (links.add_related.items) |other| try item_cmd.printLink(app, true, id, other, true);
+        for (links.remove_sub_issues.items, links.is_sub_issue_removed) |child, removed| {
+            if (!removed) {
+                try app.print("No change: #{d} is not under #{d}\n", .{ child, id });
+            } else try app.print("#{d} is no longer under #{d}\n", .{ child, id });
+        }
+        if (links.parent) |parent| try printParent(app, id, links.parent_before, parent);
+        for (links.add_sub_issues.items, links.sub_issue_parents) |child, before| try printParent(app, child, before, id);
         if (links.unlabeled.len > 0) try app.print("Unlabeled #{d}: {s}\n", .{ id, try joinNames(app, links.unlabeled) });
         if (links.labeled.len > 0) try app.print("Labeled #{d}: {s}\n", .{ id, try joinNames(app, links.labeled) });
     }
 };
+
+/// How the parent of `id` went from `before` to `after`.
+fn printParent(app: *App, id: u32, before: ?u32, after: ?u32) !void {
+    if (before == after) {
+        if (after) |parent| return app.print("No change: #{d} is under #{d} already\n", .{ id, parent });
+        return app.print("No change: #{d} has no parent\n", .{id});
+    }
+    const parent = after orelse {
+        if (before) |old| try app.print("#{d} is no longer under #{d}\n", .{ id, old });
+        return;
+    };
+    if (before) |old| return app.print("Moved #{d} from under #{d} to under #{d}\n", .{ id, old, parent });
+    try app.print("#{d} is under #{d}\n", .{ id, parent });
+}
 
 fn appendIds(app: *App, args: *Args, all: *std.ArrayList(u32), text: []const u8) !bool {
     const ids = try args_mod.parseIds(app.arena, text) orelse args.unexpected(text);
@@ -563,7 +634,7 @@ pub const Filter = struct {
     labels: []const []const u8 = &.{},
 };
 
-/// One "#1    open     Title  [bug]  {ui, 設計}  (waits for #3)" line per
+/// One "#1    open     Title  [bug]  {ui, 設計}  (under #2)  (waits for #3)" line per
 /// issue in `shown` that `filter` lets through.
 pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter, filter: Filter) !void {
     const all = try issues.list(&app.db, app.arena);
@@ -587,6 +658,7 @@ pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter, filter: Filter
         try w.print("#{d: <4} {s: <8} {s}", .{ issue.id, state, issue.title });
         if (issue.issue_type) |kind| try w.print("  [{t}]", .{kind});
         if (names.items.len > 0) try w.print("  {{{s}}}", .{try std.mem.join(app.arena, ", ", names.items)});
+        if (issue.parent_id) |parent| try w.print("  (under #{d})", .{parent});
         if (issue.state != .closed) try writeWaiting(app, w, issue.id);
         try w.writeAll("\n");
     }
@@ -620,9 +692,10 @@ test parseDraft {
     try testing.expectEqualStrings("Add login", draft.title);
     try testing.expectEqualStrings("Form and\nvalidation", draft.body);
     try testing.expect(draft.depends == null and draft.slug == null);
-    const meta = parseDraft("# メール\n\ntype: bug\ndepends: 3, 5\nslug: email-limit\n\nBody\ndepends: not meta\n").?;
+    const meta = parseDraft("# メール\n\ntype: bug\ndepends: 3, 5\nparent: #2\nslug: email-limit\n\nBody\ndepends: not meta\n").?;
     try testing.expectEqualStrings("bug", meta.type.?);
     try testing.expectEqualStrings("3, 5", meta.depends.?);
+    try testing.expectEqualStrings("#2", meta.parent.?);
     try testing.expectEqualStrings("email-limit", meta.slug.?);
     try testing.expectEqualStrings("Body\ndepends: not meta", meta.body);
     for ([_][]const u8{ "Title\nbody", "## Sub\n", "#  \n", "" }) |text| try testing.expect(parseDraft(text) == null);

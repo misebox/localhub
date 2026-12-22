@@ -57,6 +57,7 @@ export interface ItemRecord {
   dependsOn: number[];
   /** Either side may have the link. */
   related: number[];
+  parent: number | null;
   isDraft: boolean;
   branch: string | null;
   issues: number[];
@@ -106,6 +107,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   branches: [],
   dependsOn: [],
   related: [],
+  parent: null,
   isDraft: false,
   branch: null,
   issues: [],
@@ -203,6 +205,7 @@ const finishedItems = () =>
       issue(issueId, `Finished task ${i + 1}`, {
         state: "closed",
         branches: [`feature/issue-${issueId}`],
+        parent: issueId === 1 ? 111 : null,
         events: [newEvent("closed", minutesAfterStart(issueId * 600 + 80))],
       }),
       proposal(issueId + 1, `Finish task ${i + 1}`, {
@@ -311,6 +314,7 @@ export function createItems(): ItemRecord[] {
       labels: [login],
       body: "空のメールアドレスで送信できてしまう。",
       dependsOn: [111],
+      parent: 111,
       events: [
         newEvent("asked", minutesAfterStart(112 * 600 + 10), { detail: "この直し方でいいか見て" }),
         newEvent("seen", minutesAfterStart(112 * 600 + 11), { author: AGENT }),
@@ -364,6 +368,7 @@ export function createItems(): ItemRecord[] {
       issueType: "chore",
       blockedReason: "The certificate arrives on Monday",
       branches: ["feature/issue-115-certificate"],
+      parent: 111,
       author: AGENT,
     }),
     proposal(116, "Session storage: which store to use", {

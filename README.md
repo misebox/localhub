@@ -67,7 +67,9 @@ An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`
 
 Labels group issues your own way, any number per issue. `lh issue edit <id> --add-label <name>` adds one (a new name makes a label with one of 16 colors; repeat the option for more), `--remove-label <name>` takes one off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Settings > Labels rename, recolor and delete them.
 
-Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
+A large issue can be split into sub-issues: `lh issue edit <id> --parent 3` puts it under #3 (`""` for none), and `lh issue edit 3 --add-sub-issue 5,6` does the same from the parent's side. An issue has one parent; its page and `lh issue show` list the sub-issues with how many are closed. Nothing else follows from it, and a parent with sub-issues cannot be deleted.
+
+Issues can be written as Markdown files: the first line `# Title` is the title, optional `type: bug`, `depends: 3,5`, `parent: 3` and `slug: <name>` lines may follow it, and the rest is the body. `lh issue create --file <path>` creates one, `lh issue import <file>...` one per file (`--dry-run` shows the ids and branches first).
 
 ## Web pages
 
@@ -148,16 +150,17 @@ lh update [--name <name>] [--dry-run]        Bring .localhub/ up to date after u
 lh uninstall [--dry-run] [--purge] Take the project out of the global config (--purge: delete .localhub/ too)
 lh claude install [--global] [--dry-run]     Add the skills and hooks for Claude Code to .claude/ (--global: ~/.claude/)
 lh claude uninstall [--global] [--dry-run]   Remove what lh claude install added
-lh issue create <title> [--body <text>] [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
-lh issue create --file <path> [--depends <ids>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
+lh issue create <title> [--body <text>] [--depends <ids>] [--parent <id>] [--slug <slug>] [--type <type>] [--label <name>]...   Create issue (no branch)
+lh issue create --file <path> [--depends <ids>] [--parent <id>] [--slug <slug>] [--type <type>] [--label <name>]...           Create issue from "# Title" + body
 lh issue import [--dry-run] <file>...   Create one issue per Markdown file
 lh issue start <id> [--branch <name>] [--from <branch>] [--worktree]   Create a branch for the issue and switch to it
 lh issue link <id> <branch> [--base <branch>] / unlink <id> <branch>   Use an existing branch for the issue, or take it off
-lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open)
+lh issue list [--state open|closed|all] [--type <type>] [--label <name>]... [--json|--web]   List issues ("waits for #N" while a dependency is open, "under #N" for a sub-issue)
 lh issue block <id> <reason> / unblock <id>   Mark an open issue as blocked, or take the mark off
 lh issue show <id> [--json|--web]  Show an issue with its comments, branches and events
 lh issue edit <id> [--title <t>] [--body <text>] [--type <type>]   Change a text you wrote, or the type
 lh issue edit <id> [--add-depends|--remove-depends <ids>] [--add-related|--remove-related <ids>]   Add or remove dependencies and related issues
+lh issue edit <id> [--parent <id>] [--add-sub-issue|--remove-sub-issue <ids>]   Put the issue under another ("" for none), or others under it
 lh issue edit <id> [--add-label|--remove-label <name>]...   Add labels (a new name makes one), or take them off
 lh issue close <id> / reopen <id>  Close an issue, or open it again
 lh issue delete <id>               Delete an issue you wrote
