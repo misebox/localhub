@@ -10,15 +10,17 @@ const paths = @import("../lib/paths.zig");
 const refs = @import("../lib/refs.zig");
 
 const max_size = attachments.max_size;
-const webp_quality = "85";
+/// A PNG keeps every pixel, as a screenshot is sharper and smaller so; a JPEG stays lossy.
+const png_options: []const []const u8 = &.{"-lossless"};
+const jpeg_options: []const []const u8 = &.{ "-q", "85" };
 
 pub const usage =
     \\Usage: lh attach <id> <file>... [--original]
     \\       lh attach --delete <number>...
     \\
     \\Attach files to an issue or a proposal and print the Markdown that shows them.
-    \\A PNG or JPEG is stored as WebP if `cwebp` is installed and makes it smaller;
-    \\--original keeps it as it is. A file can be 100 MB at most.
+    \\A PNG or JPEG is stored as WebP if `cwebp` is installed and makes it smaller
+    \\(lossless for a PNG); --original keeps it as it is. A file can be 100 MB at most.
     \\
     \\--delete removes files you attached, for good. The number is the one in the
     \\file's address: 5 for /files/5/screen.png. `lh show <id>` lists them.
@@ -88,9 +90,15 @@ fn read(app: *App, path: []const u8) ![]const u8 {
 /// The image as WebP if that is smaller, else the file as it is.
 fn shrink(app: *App, path: []const u8, original: File) !File {
     const media_type = media_types.ofName(original.name);
-    if (!std.mem.eql(u8, media_type, "image/png") and !std.mem.eql(u8, media_type, "image/jpeg")) return original;
+    const options = if (std.mem.eql(u8, media_type, "image/png"))
+        png_options
+    else if (std.mem.eql(u8, media_type, "image/jpeg"))
+        jpeg_options
+    else
+        return original;
+    const argv = try std.mem.concat(app.arena, []const u8, &.{ &.{ "cwebp", "-quiet", "-metadata", "icc" }, options, &.{ "-o", "-", "--", path } });
     const result = std.process.run(app.arena, app.io, .{
-        .argv = &.{ "cwebp", "-quiet", "-metadata", "icc", "-q", webp_quality, "-o", "-", "--", path },
+        .argv = argv,
         .stdout_limit = .limited(max_size),
     }) catch return original;
     if (result.term != .exited or result.term.exited != 0) return original;

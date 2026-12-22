@@ -184,7 +184,8 @@ To attach files:
 It prints the Markdown that shows the file; paste it into a text. To show an
 image smaller, write it as `<img src="/files/5/a.webp" width="300">` (also
 `alt`, `height`, and `px` or `%`). A PNG or JPEG is stored as WebP if
-`cwebp` is installed and makes it smaller. `--original` keeps it as it is.
+`cwebp` is installed and makes it smaller (lossless for a PNG). `--original`
+keeps it as it is.
 
 `lh attach --delete 5` deletes `/files/5/a.webp` if you attached it. The file
 cannot be restored.
