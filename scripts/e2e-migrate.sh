@@ -197,7 +197,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "10"
+    has "11"
     clean
 else
     echo "skipped the upgrade of a database before triggers: no sqlite3"
@@ -254,9 +254,41 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "10"
+    has "11"
     clean
 else
     echo "skipped the upgrade of a database before marks: no sqlite3"
+fi
+
+# ── a database before parents ─────────────────────────────────────────
+# Version 10: issues have no parent yet, and the events stay.
+if command -v sqlite3 >/dev/null; then
+    new_repo old-parents
+    ok "$lh" init
+    [ ! -e .localhub/lh.db ] || mv .localhub/lh.db "$work/discarded-parents.db"
+    for version in 1 2 3 4 5 6 7 8 9 10; do cat "$root/src/lib/schema/$version.sql"; done | sqlite3 .localhub/lh.db
+    sqlite3 .localhub/lh.db <<'EOF'
+PRAGMA user_version = 10;
+INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES
+  ('issue', 'Big', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+  ('issue', 'Part', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO issues (item_id, state, slug, issue_type) VALUES (1, 'open', 'big', 'bug'), (2, 'open', 'part', NULL);
+INSERT INTO events (item_id, kind, detail, author_kind, author, created_at) VALUES
+  (1, 'typed', 'bug', 'human', 'user', '2026-01-01T00:00:00Z');
+EOF
+    ok "$lh" issue show 1
+    has "user set the type: bug"
+    lacks "Parent:"
+    ok "$lh" issue edit 2 --parent 1
+    has "#2 is under #1"
+    ok "$lh" issue show 1
+    has "Sub-issue: #2 Part (open)"
+    ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+    [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
+    ok sqlite3 .localhub/lh.db "PRAGMA user_version"
+    has "11"
+    clean
+else
+    echo "skipped the upgrade of a database before parents: no sqlite3"
 fi
 cd "$p1" || exit 1

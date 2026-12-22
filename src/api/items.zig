@@ -93,6 +93,8 @@ const IssuePart = struct {
     depends_on: []const items.Ref,
     dependents: []const items.Ref,
     related: []const items.Ref,
+    parent: ?items.Ref,
+    sub_issues: []const items.Ref,
 };
 
 fn issuePart(context: Context, id: u32) !IssuePart {
@@ -112,6 +114,8 @@ fn issuePart(context: Context, id: u32) !IssuePart {
         .depends_on = try issues.listDependencies(db, app.arena, id),
         .dependents = try issues.listDependents(db, app.arena, id),
         .related = try issues.listRelated(db, app.arena, id),
+        .parent = try issues.findParent(db, app.arena, id),
+        .sub_issues = try issues.listSubIssues(db, app.arena, id),
     };
 }
 

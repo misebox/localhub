@@ -195,6 +195,42 @@ test "related issues are linked both ways" {
     try testing.expectEqual(1, (try issues.listRelated(db, arena, b)).len);
 }
 
+test "an issue has one parent, not under itself, and a parent is not deleted while it has sub-issues" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const a = try f.addIssue("A", &.{});
+    const b = try issues.create(db, arena, .{ .title = "B", .slug = "b", .parent = a }, user);
+    const c = try f.addIssue("C", &.{});
+    const proposal = try f.addProposal("login", &.{});
+
+    try testing.expectEqual(null, try issues.setParent(db, arena, c, b, user));
+    try testing.expectError(error.InvalidRequest, issues.setParent(db, arena, a, a, user));
+    try testing.expectError(error.InvalidRequest, issues.setParent(db, arena, a, c, user));
+    try testing.expectEqualStrings("#3 is already under #1, directly or through other issues", db.refusal);
+    try testing.expectError(error.InvalidRequest, issues.setParent(db, arena, a, proposal, user));
+    try testing.expectError(error.NotFound, issues.setParent(db, arena, a, 99, user));
+    try testing.expectEqual(a, (try issues.findParent(db, arena, b)).?.id);
+    try testing.expectEqual(null, try issues.findParent(db, arena, a));
+
+    // Moving c under a: b keeps no sub-issue.
+    try testing.expectEqual(b, try issues.setParent(db, arena, c, a, user));
+    try items.close(db, arena, c, null, user);
+    const sub_issues = try issues.listSubIssues(db, arena, a);
+    try testing.expectEqual(2, sub_issues.len);
+    try testing.expectEqual(1, issues.countClosed(sub_issues));
+    try testing.expectEqual(0, (try issues.listSubIssues(db, arena, b)).len);
+
+    try testing.expect(!try issues.removeSubIssue(db, arena, b, c, user));
+    try testing.expectError(error.HasDependents, items.delete(db, arena, a, null, user));
+    try testing.expectEqualStrings("#1 has sub-issues: #2, #3", db.refusal);
+    try testing.expect(try issues.removeSubIssue(db, arena, a, c, user));
+    try testing.expectEqual(a, try issues.setParent(db, arena, b, null, user));
+    try items.delete(db, arena, a, null, user);
+    try testing.expectError(error.InvalidState, issues.setParent(db, arena, b, a, user));
+}
+
 test "anyone sets the type of an issue, and each change is an event" {
     var f: Fixture = try .init();
     defer f.deinit();

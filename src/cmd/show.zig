@@ -138,6 +138,10 @@ fn writeIssue(app: *App, w: *Writer, item: items.Item, blocked_by: []const u32) 
     try writeRefs(w, "Depends on", try issues.listDependencies(&app.db, app.arena, item.id));
     try writeRefs(w, "Needed by", try issues.listDependents(&app.db, app.arena, item.id));
     try writeRefs(w, "Related", try issues.listRelated(&app.db, app.arena, item.id));
+    if (try issues.findParent(&app.db, app.arena, item.id)) |parent| try writeRefs(w, "Parent", &.{parent});
+    const sub_issues = try issues.listSubIssues(&app.db, app.arena, item.id);
+    if (sub_issues.len > 0) try w.print("Sub-issues: {d}/{d} closed\n", .{ issues.countClosed(sub_issues), sub_issues.len });
+    try writeRefs(w, "Sub-issue", sub_issues);
     const edited_count = try issues.countEditedFiles(&app.db, app.arena, item.id);
     if (edited_count > 0) try w.print("Edited files: {d}\n", .{edited_count});
 }

@@ -370,6 +370,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
                 _ = try issues.removeDependency(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/related/#")) {
                 _ = try issues.unrelate(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/parent/#")) {
+                _ = try issues.removeSubIssue(db, arena, parts.number(3), id, by);
+            } else if (parts.match("items/#/sub-issues/#")) {
+                _ = try issues.removeSubIssue(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/issues/#")) {
                 _ = try proposals.unlink(db, arena, id, parts.number(3), by);
             } else return .unknown;
@@ -404,6 +408,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
                 try issues.addDependency(db, arena, id, parts.number(3), by);
             } else if (parts.match("items/#/related/#")) {
                 try issues.relate(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/parent/#")) {
+                _ = try issues.setParent(db, arena, id, parts.number(3), by);
+            } else if (parts.match("items/#/sub-issues/#")) {
+                _ = try issues.setParent(db, arena, parts.number(3), id, by);
             } else if (parts.match("items/#/issues/#")) {
                 try proposals.link(db, arena, id, parts.number(3), by);
             } else return .unknown;

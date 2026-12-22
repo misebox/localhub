@@ -236,6 +236,10 @@ export interface Issue extends ItemBase {
   dependents: ItemRef[];
   /** Linked issues without a dependency. */
   related: ItemRef[];
+  /** The issue it is under. */
+  parent: ItemRef | null;
+  /** Issues under it. */
+  subIssues: ItemRef[];
 }
 
 export interface Commit {

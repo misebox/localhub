@@ -514,6 +514,33 @@ export function createMockApi(
     return saved(item);
   }
 
+  /** Puts `child` under `parent`, or takes it from under `parent` with `isLinked` false. */
+  function setParent(child: ItemRecord, parent: ItemRecord, isLinked: boolean): void {
+    checkNotDeleted(child);
+    checkNotDeleted(parent);
+    for (const issue of [child, parent]) {
+      if (issue.kind !== "issue") {
+        throw new RequestError(400, "invalid_request", `#${issue.id} is not an issue`);
+      }
+    }
+    if (!isLinked) {
+      if (child.parent === parent.id) child.parent = null;
+      return;
+    }
+    if (isUnder(parent, child.id)) {
+      const message = `#${parent.id} is already under #${child.id}, directly or through other issues`;
+      throw new RequestError(400, "invalid_request", message);
+    }
+    child.parent = parent.id;
+  }
+
+  /** Whether `item` is `ancestor`, or under it directly or through others. */
+  function isUnder(item: ItemRecord, ancestor: number): boolean {
+    return (
+      item.id === ancestor || (item.parent !== null && isUnder(findItem(item.parent), ancestor))
+    );
+  }
+
   /** Whether `item` is `target`, or depends on it directly or through others. */
   function dependsOn(item: ItemRecord, target: number): boolean {
     return item.id === target || item.dependsOn.some((id) => dependsOn(findItem(id), target));
@@ -525,6 +552,11 @@ export function createMockApi(
     if (dependents.length > 0) {
       const ids = dependents.map((i) => `#${i.id}`).join(", ");
       throw new RequestError(409, "has_dependents", `${ids} depends on #${item.id}`);
+    }
+    const children = items.filter((i) => !i.isDeleted && i.parent === item.id);
+    if (children.length > 0) {
+      const ids = children.map((i) => `#${i.id}`).join(", ");
+      throw new RequestError(409, "has_dependents", `#${item.id} has sub-issues: ${ids}`);
     }
     item.revisions.push(snapshot(item, null));
     const wasOpen = isOpen(item);
@@ -1094,6 +1126,14 @@ export function createMockApi(
       case "PUT related :number":
       case "DELETE related :number":
         return setLink(item, "related", Number(number), request.method === "PUT");
+      case "PUT parent :number":
+      case "DELETE parent :number":
+        setParent(item, findItem(Number(number)), request.method === "PUT");
+        return saved(item);
+      case "PUT sub-issues :number":
+      case "DELETE sub-issues :number":
+        setParent(findItem(Number(number)), item, request.method === "PUT");
+        return saved(item);
       case "PUT issues :number":
       case "DELETE issues :number":
         return setLink(item, "issues", Number(number), request.method === "PUT");

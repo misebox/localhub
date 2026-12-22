@@ -13,6 +13,8 @@
 | mark | state に添える `blocked`、`draft`、`merged` |
 | type | issue の `issue_type`。下の 8 つのどれか、または未分類 |
 | label | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
+| parent | issue が属する、より大きな issue。1 つの issue に 1 つまで |
+| sub-issue | parent の下にある issue。1 つの parent に何個でも置ける |
 | comment | item に書き込む文章。proposal では、変更したファイルの行にも付けられる |
 | reply | comment への返事 |
 | resolve | comment の話が済んだと印を付けること。付けていないものが unresolved |
@@ -91,6 +93,17 @@ issue には label をいくつでも付けられる。proposal には付けな�
 - label を削除すると、付いていた issue から外れる。event は残る。
 - 一覧の絞り込みは、選んだ label をすべて持つ issue を出す（AND）。
 - AI は、頼まれない限り新しい label を作らず、あるものを使う。
+
+## parent と sub-issue
+
+大きな issue を、その下に置く小さな issue（sub-issue）に分けられる。順番を表す依存とは別のもの。
+
+- issue の parent は 1 つまで。parent の sub-issue の数に上限はない。
+- 自分自身と、自分の下にある issue（間に別の issue を挟んでも）は parent にできない。parent にできるのは削除していない issue だけ。closed の issue もなれる（依存先と同じ）。
+- `lh issue edit <id> --parent 3` で parent を決め、`--parent ""` で外す。parent の側からは `--add-sub-issue` と `--remove-sub-issue`。別の parent の下にある issue を足すと、こちらに移り、移ったと表示する。作るときは `--parent` か、ファイルの `parent:` 行。
+- issue の画面と `lh issue show` は、parent と、sub-issue を閉じた数と全体の数（`2/5`）と一緒に出す。`lh issue list` は `(under #3)` を付ける。
+- ほかには何も起きない。sub-issue がすべて閉じても parent は閉じず、blocked も伝わらない。event は残さない。
+- sub-issue がある issue は削除できない。
 
 ## proposal
 
@@ -285,7 +298,7 @@ issue、proposal、comment は、書いた人が編集と削除をできる。`a
 - **編集:** タイトルと本文を変えられる。前の文章と編集した人を履歴に残し、画面では `edited` を付ける。
 - **comment の削除:** 本文の代わりに `deleted` と表示する。reply は残る。削除した comment は unresolved に数えない。resolve と unresolve はできない。
 - **issue と proposal の削除:** 一覧と検索に出なくなる。`#13` を開くと、削除した人と時刻、履歴を表示する。open なら同時に閉じる。git のブランチは残す。
-- ほかの issue が依存している issue は削除できない。
+- ほかの issue が依存している issue と、sub-issue がある issue は削除できない。
 - 削除したものは編集できず、comment も付けられない。
 
 履歴は `edited` / `deleted` のクリックと `lh issue history` / `lh pr history` で見られる。編集前と削除前の文章を、編集か削除をした人と一緒にすべて表示する。
@@ -637,7 +650,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `--root` のパスも、コマンドに渡すファイルの相対パスも、lh を起動したフォルダから。
   - git は、起動したフォルダではなく `--root` のフォルダで動かす。
 - 一覧を受け取るオプション（`lh command edit` の `--env-file` と `--env`、`lh trigger edit` の `--on`、`--command`、`--branch`、`--path`、`lh trigger require`）は、一覧を置き換える。空にするオプションは別にある（`--no-env`、`--none` など）。
-- ない関連、リンク、reaction、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
+- ない関連、リンク、parent、sub-issue、reaction、label を外そうとしたときは、変更がなかったと表示して 0 で終わる。Updated は変えない。
 - `list`、`show`、`cancel`、`clean` は command の名前に使えない。
 - `lh status` は、`.localhub/worktrees/` と `.localhub/cache/` の大きさも出す。
 - `lh run <name>` は出力を端末にも出し、command の終了コードで終わる。
@@ -674,6 +687,7 @@ erDiagram
     issues ||--o{ issue_branches : ""
     issues ||--o{ issue_dependencies : ""
     issues ||--o{ issue_relations : ""
+    issues |o--o{ issues : "parent"
     issues ||--o{ issue_labels : ""
     labels ||--o{ issue_labels : ""
     issues ||--o{ edited_files : ""
@@ -696,6 +710,8 @@ erDiagram
   - `proposals.is_draft` は open のときだけ 1 にできる。`merge_commit` は closed のときだけ持てる。`finished_at` は closed のときだけ持つ。`branch` は draft でない open のとき必須。
   - 1 つのブランチの open の proposal は、部分インデックス（`WHERE state = 'open'`）で 1 つに限る。
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
+- `issues.parent_id` は parent の issue。なければ NULL。
+- `proposals.published_url` は、proposal を公開した pull request の URL。まだ使わない。`events` の `published` も同じ。
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue か label が消えると一緒に消える。
 
 - `items.updated_at` は、item、comment、event、attachment のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、reaction、AI への依頼では変わらない。
@@ -806,6 +822,8 @@ erDiagram
 | `DELETE /api/items/13/reactions/ok`、`DELETE /api/items/13/comments/2/reactions/ok` | 自分の reaction を外す |
 | `PUT /api/items/3/dependencies/2`、`DELETE /api/items/3/dependencies/2` | issue の依存先に #2 を足す、外す。循環する依存は 400 |
 | `PUT /api/items/3/related/4`、`DELETE /api/items/3/related/4` | issue どうしを関連付ける、外す。どちらの issue から見ても同じ |
+| `PUT /api/items/3/parent/2`、`DELETE /api/items/3/parent/2` | issue を #2 の下に置く（別の parent からは移す）、#2 の下から外す。循環は 400 |
+| `PUT /api/items/2/sub-issues/3`、`DELETE /api/items/2/sub-issues/3` | 同じことを parent の側から |
 | `PUT /api/items/13/issues/3`、`DELETE /api/items/13/issues/3` | proposal に issue をリンクする、外す |
 | `POST /api/items/13/ask` | `note` は空でもよい。待っている依頼があれば 409 `invalid_state` |
 | `DELETE /api/items/13/ask` | 待っている依頼を取り消す |
@@ -852,7 +870,7 @@ item（`GET /api/items/13`）:
 - `excerpt` は、comment を付けた commit での、その行までの 3 行。
 - commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
 - event の `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）。
-- issue の `dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。
+- issue の `dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。`parent` は parent（なければ `null`）、`subIssues` は sub-issue。
 
 解析済みの diff のファイル:
 

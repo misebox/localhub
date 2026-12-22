@@ -103,6 +103,8 @@ export function viewItem(
       dependsOn: refs((other) => item.dependsOn.includes(other.id)),
       dependents: refs((other) => other.dependsOn.includes(item.id)),
       related: refs((other) => item.related.includes(other.id) || other.related.includes(item.id)),
+      parent: refs((other) => other.id === item.parent)[0] ?? null,
+      subIssues: refs((other) => other.parent === item.id),
     };
   }
   return {

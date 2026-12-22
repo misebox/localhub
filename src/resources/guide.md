@@ -110,6 +110,20 @@ Labels are names of your own to group issues; an issue may have several.
 `lh issue edit 2 --add-related 4` links related issues. Both show the link,
 and neither waits for the other. `--remove-related 4` removes it.
 
+A large issue can be split into sub-issues that stay under it:
+
+- `lh issue create "Form" --parent 3` or `lh issue edit 5 --parent 3` puts
+  the issue under #3, and `--parent ""` takes it out. An issue has one parent.
+- `lh issue edit 3 --add-sub-issue 5,6` does the same from the parent's
+  side; an issue under another parent moves. `--remove-sub-issue 5` takes it
+  out.
+- `lh issue show 3` lists them with how many are closed ("2/5"), and
+  `lh issue list` shows "(under #3)".
+- Nothing else follows from it: closing all sub-issues does not close the
+  parent, and a blocked one does not block the other. A parent with
+  sub-issues cannot be deleted. A loop (#3 under its own sub-issue) is
+  refused.
+
 The branch name is made from the ASCII letters and digits of the title.
 
 - "Add login page" gives `feature/issue-1-add-login-page`.
@@ -127,7 +141,8 @@ To write issues in an editor, put each in a Markdown file:
     The body, as long as you like.
 
 - The first line `# Title` is the title.
-- `type:`, `depends:` and `slug:` lines right after it are optional.
+- `type:`, `depends:`, `parent:` and `slug:` lines right after it are
+  optional.
 - The rest is the body.
 
 Then create them:

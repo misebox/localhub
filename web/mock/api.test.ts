@@ -163,6 +163,22 @@ test("a dependency cannot go in a circle, and related issues show on both sides"
   expect(issue.related).toEqual([]);
 });
 
+test("an issue has one parent, not under itself, and a parent with sub-issues stays", async () => {
+  const handle = createMockApi();
+  const parent: Issue = (await send(handle, "GET", "items/111")).body;
+  expect(parent.subIssues.map(({ id }) => id)).toEqual([1, 112, 115]);
+  expect((await send(handle, "GET", "items/112")).body.parent).toMatchObject({ id: 111 });
+  expect((await send(handle, "PUT", "items/111/parent/112")).status).toBe(400);
+  const moved: Issue = (await send(handle, "PUT", "items/117/sub-issues/112")).body;
+  expect(moved.subIssues.map(({ id }) => id)).toEqual([112]);
+  const deletion = await send(handle, "DELETE", "items/117");
+  expect(deletion.body.error.message).toBe("#117 has sub-issues: #112");
+  await send(handle, "DELETE", "items/112/parent/111");
+  expect((await send(handle, "GET", "items/112")).body.parent).toMatchObject({ id: 117 });
+  const removed: Issue = (await send(handle, "DELETE", "items/112/parent/117")).body;
+  expect(removed.parent).toBeNull();
+});
+
 test("a deleted issue is closed, hidden in lists and keeps its history", async () => {
   const handle = createMockApi();
   const { body } = await send(handle, "DELETE", "items/112");

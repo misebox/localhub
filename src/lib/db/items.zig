@@ -251,15 +251,23 @@ pub fn delete(db: *Db, arena: Allocator, id: u32, commits: ?Commits, by: By) !vo
         \\SELECT d.issue_id FROM issue_dependencies d JOIN items i ON i.id = d.issue_id
         \\WHERE d.depends_on_id = ? AND i.is_deleted = 0 ORDER BY d.issue_id
     , .{id});
-    if (dependents.len > 0) {
-        var list: std.ArrayList(u8) = .empty;
-        for (dependents, 0..) |dependent, i| try list.print(arena, "{s}#{d}", .{ if (i > 0) ", " else "", dependent.id });
-        return db.refuse(error.HasDependents, "{s} depends on #{d}", .{ list.items, id });
-    }
+    if (dependents.len > 0) return db.refuse(error.HasDependents, "{s} depends on #{d}", .{ try joinIds(arena, dependents), id });
+    const children = try db.all(arena, Dependent,
+        \\SELECT s.item_id FROM issues s JOIN items i ON i.id = s.item_id
+        \\WHERE s.parent_id = ? AND i.is_deleted = 0 ORDER BY s.item_id
+    , .{id});
+    if (children.len > 0) return db.refuse(error.HasDependents, "#{d} has sub-issues: {s}", .{ id, try joinIds(arena, children) });
     try keepText(db, item, by);
     if (item.state == .open) try close(db, arena, id, commits, by);
     try db.run("UPDATE items SET is_deleted = 1, updated_at = ? WHERE id = ?", .{ by.at, id });
     try addEvent(db, id, .{ .kind = .deleted }, by);
+}
+
+/// "#3, #5"
+fn joinIds(arena: Allocator, rows: anytype) ![]const u8 {
+    var list: std.ArrayList(u8) = .empty;
+    for (rows, 0..) |row, i| try list.print(arena, "{s}#{d}", .{ if (i > 0) ", " else "", row.id });
+    return list.items;
 }
 
 /// The texts before each edit and before the deletion, oldest first.
