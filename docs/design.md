@@ -911,7 +911,8 @@ erDiagram
 | `GET /api/commits?ref=&page=&perPage=` | ブランチの commit を新しい順に返す。`ownCommits` はベースブランチにないものすべて、`sharedCommits` はあるものの 1 ページ分 |
 | `GET /api/commits/d4e5f6` | commit のメッセージと、最初の親からの解析済みの diff |
 | `GET /api/tree?at=` | ファイル一覧。`at` は `<ブランチか commit>/<パス>` |
-| `GET /api/blob?at=` | ファイルの中身。ハイライト済みの HTML を 1 行ずつ返す。Markdown のファイル（`.md`、`.markdown`）なら、整形した HTML も `html` に入れる。ほかは `null` |
+| `GET /api/blob?at=` | ファイルの中身。ハイライト済みの HTML を 1 行ずつ返す。Markdown のファイル（`.md`、`.markdown`）なら、整形した HTML も `html` に入れる。ほかは `null`。`mediaType` は拡張子から |
+| `GET /api/raw?at=` | ファイルそのもの。`Content-Type` は拡張子から。`Content-Security-Policy: sandbox` を付ける。画像の表示に使う |
 
 `at` は、実在するブランチ名か commit で始まる部分と、残りのパスに分ける。git では `a` と `a/b` の 2 つのブランチを同時に作れないので、分け方は 1 つに決まる。応答の `ref` と `path` に、分けた結果を入れる。
 
@@ -1015,7 +1016,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/13/commits` | proposal の commit 履歴 |
 | `/commits/<branch>` | ブランチの commit 履歴。ベースブランチにないものを先に分けて出す。ブランチ名のリンク先 |
 | `/commit/<hash>` | commit のメッセージと、展開した diff |
-| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目。Markdown のファイルは整形して出し、ソースに切り替えられる。フォルダに README があれば、ファイル一覧の下に出す |
+| `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目。Markdown のファイルは整形して出し、ソースに切り替えられる。画像（PNG、JPEG、GIF、WebP、SVG）は画像として出し、SVG はソースに切り替えられる。行へのリンクで開いたときはソースを出す。フォルダに README があれば、ファイル一覧の下に出す |
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 

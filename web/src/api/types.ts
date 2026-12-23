@@ -350,6 +350,8 @@ export interface FileContent {
   ref: string;
   path: string;
   size: number;
+  /** From the name, such as "image/png". */
+  mediaType: string;
   isBinary: boolean;
   /** The highlighted lines; empty for a binary file. */
   lines: string[];

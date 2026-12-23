@@ -9,7 +9,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { createTask } from "./createTask.ts";
 import { FileButton } from "./FileButton.tsx";
 import { useItem } from "./ItemContext.ts";
-import { previewKind } from "./previewKind.ts";
+import { previewKind, SVG } from "./previewKind.ts";
 
 export function Attachments() {
   const { item, attach } = useItem();
@@ -97,7 +97,11 @@ function Preview(props: { file: Attachment }) {
     <div class="preview">
       <Switch>
         <Match when={previewKind(props.file.mediaType) === "image"}>
-          <img src={props.file.url} alt={props.file.name} />
+          <img
+            class={{ svg: props.file.mediaType === SVG }}
+            src={props.file.url}
+            alt={props.file.name}
+          />
         </Match>
         <Match when={previewKind(props.file.mediaType) === "video"}>
           <video src={props.file.url} controls />

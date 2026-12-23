@@ -1,3 +1,6 @@
+/** Often has no size of its own, so the pages show it smaller than other images. */
+export const SVG = "image/svg+xml";
+
 export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text" | "none";
 
 const TEXT_TYPES: readonly string[] = [

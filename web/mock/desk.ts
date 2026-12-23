@@ -11,6 +11,10 @@ const MEDIA_TYPES: Record<string, string> = {
   log: "text/plain",
   svg: "image/svg+xml",
   png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
 };
 
 const PLAN = `# Search plan
@@ -224,7 +228,8 @@ function sizeOf(content: string): number {
   return new Blob([content]).size;
 }
 
-function mediaTypeOf(path: string): string {
+/** The media type of a file from its extension, as `lh serve` has it. */
+export function mediaTypeOf(path: string): string {
   return MEDIA_TYPES[path.split(".").at(-1)?.toLowerCase() ?? ""] ?? "application/octet-stream";
 }
 
