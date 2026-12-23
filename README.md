@@ -10,7 +10,18 @@ Before 1.0, commands, options and the data format may change in any version. A n
 
 ## Install
 
-Requires Zig 0.17.1 and [Bun](https://bun.sh), which builds the web pages. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
+Released binaries run on macOS (Apple silicon) and Linux (x86_64). They need neither Zig nor Bun:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/misebox/localhub/main/scripts/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/misebox/localhub/main/scripts/get.sh | sh -s -- --version v0.13.2 --prefix /usr/local
+```
+
+The script downloads the latest release (or `--version`), checks it against `SHA256SUMS`, installs `~/.local/bin/lh` (or `<prefix>/bin/lh`), prints `lh version`, and warns if `lh` on `PATH` is not the installed one. To update, run it again.
+
+### Build from source
+
+On other systems, or to build a checkout, run `scripts/install.sh`. It requires Zig 0.17.1 and [Bun](https://bun.sh), which builds the web pages. If the `zig` on `PATH` is another version and mise is installed, the script runs Zig 0.17.1 through mise.
 
 ```sh
 scripts/install.sh                 # installs ~/.local/bin/lh
