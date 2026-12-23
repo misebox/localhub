@@ -95,7 +95,7 @@ function renderBlock(block: string): string {
     const quoted = lines.map((line) => line.replace(/^> ?/, "")).join("\n");
     return `<blockquote>${renderBlocks(quoted)}</blockquote>`;
   }
-  const heading = /^(#{1,4}) (.+)$/.exec(block);
+  const heading = /^(#{1,6}) (.+)$/.exec(block);
   if (heading?.[1] && heading[2]) {
     const level = heading[1].length;
     return `<h${level}>${renderInline(heading[2])}</h${level}>`;
