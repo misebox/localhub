@@ -10,7 +10,7 @@
 ├── policy.md               rules for all work, given to each session by lh hook session-start
 ├── templates/proposal.md   the template that new proposals start from
 ├── memory/patterns.jsonl   learned patterns (JSONL)
-├── scratch/                files of the project that are not committed (lh scratch), made on the first write
+├── desk/                   files of the project that are not committed (lh desk), made on the first write
 ├── installed-files         SHA-256 of each file lh claude install last wrote, to detect user edits
 ├── permission.log          permission prompts, written by lh hook log-permission
 ├── logs/<name>/<run>.log   the last 1000 lines of each run; the newest 20 of a command
@@ -50,7 +50,7 @@ src/
 │   ├── memory.zig
 │   ├── policy.zig
 │   ├── template.zig    lh template: show or replace the proposal template
-│   ├── scratch.zig     lh scratch: list, show, add, edit, mkdir, mv, delete, search
+│   ├── desk.zig        lh desk: list, show, add, edit, mkdir, mv, delete, search
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
 │   ├── guide.zig       lh guide (text in resources/guide.md)
@@ -73,7 +73,7 @@ src/
 │   ├── conflicts.zig   showing and resolving conflicts
 │   ├── commands.zig    commands, runs and triggers
 │   ├── labels.zig      the labels of the project
-│   ├── scratch.zig     the scratch files, and refusals that name the path
+│   ├── desk.zig        the desk files, and refusals that name the path
 │   └── attachments.zig
 ├── lib/                shared utilities
 │   ├── app.zig         what item commands share: config, database, lock, author
@@ -92,7 +92,7 @@ src/
 │   ├── policy.zig      policy.md read/write
 │   ├── templates.zig   templates/<kind>.md: the default text and the file
 │   ├── text_file.zig   a Markdown file replaced as a whole under a lock, with a revision
-│   ├── scratch.zig     scratch/: path checks, list, atomic writes, move, delete, search
+│   ├── desk.zig        desk/: path checks, list, atomic writes, move, delete, search
 │   ├── patterns.zig    patterns.jsonl: read, add, edit and forget under a lock, for the CLI and the API
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
@@ -146,13 +146,13 @@ web/
 - One `.localhub/` per project. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `--root <path>` makes that folder both the project root and the directory git runs in
 - The only state outside projects is the global config `$XDG_CONFIG_HOME/localhub/config.json` (else `~/.config/localhub/`): the port and the registered projects (`src/lib/global_config.zig`). `lh init`, `lh update` and `lh uninstall` change it, and so do the dashboard and Global Settings. A change holds a nonblocking flock on `config.lock` beside it, reads, changes, and writes a temporary file that is renamed over the config; a held lock is an error, not a wait
 - config, policy.md, templates/ and patterns.jsonl are replaced atomically
-- A scratch path is refused when it is absolute or has an empty, `.` or `..` part or a NUL, and when the nearest part of it that exists resolves (symlinks followed) outside the real path of `.localhub/scratch/`. Files are written to a temporary file, then linked (a new file, never over another) or renamed (a replacement) into place; `mv` uses `renamePreserve`, which never moves over another
+- A desk path is refused when it is absolute or has an empty, `.` or `..` part or a NUL, and when the nearest part of it that exists resolves (symlinks followed) outside the real path of `.localhub/desk/`. Files are written to a temporary file, then linked (a new file, never over another) or renamed (a replacement) into place; `mv` uses `renamePreserve`, which never moves over another
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` and `lh claude install` plan every change before writing, so `--dry-run` prints the same plan
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh issue show` or `lh pr show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction
 - Commands on issues and proposals note the items they are about in `.localhub/tmp/ask-sessions/<session_id>`, with the id from `CLAUDE_CODE_SESSION_ID`. `lh hook ask-watch` gets the same id in the hook input, and notes there which requests it told the session about. It ignores its own errors
 - `lh agent wait` reads the database every second
-- `lh serve` has a watcher (`src/lib/watch.zig`: kqueue on macOS, inotify on Linux) on the global config, each project's `.localhub/` (the database, config, policy, `memory/`, the top of `scratch/`) and the branches in its git common dir (`refs/heads/` and the folders under it, `packed-refs`, `reftable/`). Each watch has a tag: the global config, or the data or the branches of one project. After a change it waits 0.2 seconds for more, then looks only at what changed: a change of branches compares the heads, starts triggers and watches new folders of branches; a change of data only hashes the files again. Either way it makes the revision anew. Only starting triggers holds the server's lock, as it goes into the project's folder; requests are answered meanwhile. At the start, when the global config changes, and every 60 seconds it watches everything again and looks at every project. It looks every 2 seconds at a project it cannot watch (another OS, the limit of open files)
+- `lh serve` has a watcher (`src/lib/watch.zig`: kqueue on macOS, inotify on Linux) on the global config, each project's `.localhub/` (the database, config, policy, `memory/`, the top of `desk/`) and the branches in its git common dir (`refs/heads/` and the folders under it, `packed-refs`, `reftable/`). Each watch has a tag: the global config, or the data or the branches of one project. After a change it waits 0.2 seconds for more, then looks only at what changed: a change of branches compares the heads, starts triggers and watches new folders of branches; a change of data only hashes the files again. Either way it makes the revision anew. Only starting triggers holds the server's lock, as it goes into the project's folder; requests are answered meanwhile. At the start, when the global config changes, and every 60 seconds it watches everything again and looks at every project. It looks every 2 seconds at a project it cannot watch (another OS, the limit of open files)
 - A look keeps the heads in `branch_heads`. A head that moved starts the triggers on `proposal` for the branch's open proposal, a draft or not. The first look, with no heads kept, only keeps them. A look that finds no moved head writes nothing, so it does not wake the watcher again. The other events start triggers where they happen: `lh pr` and the API
 - A trigger has one or more events (`trigger_events`); a job keeps the one event it ran on, and a proposal shows the newest job of each trigger and event
 - The triggers required to merge are chosen in the merge settings (`lh trigger require`, Settings > General) but kept as `is_required` on each trigger, so a rename keeps it; a trigger whose events lose `proposal` loses it

@@ -1981,10 +1981,10 @@ body:has(.floating-bar) .side {
   background: var(--soft);
   font-weight: 620;
 }
-.scratch .doc-list .is-directory {
+.desk .doc-list .is-directory {
   font-weight: 620;
 }
-.scratch-hits a {
+.desk-hits a {
   overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {

@@ -667,8 +667,8 @@ export interface TextSetting {
   revision: string;
 }
 
-/** A folder or a file in .localhub/scratch/: the files of the project that are not committed. */
-export interface ScratchEntry {
+/** A folder or a file in .localhub/desk/: the files of the project that are not committed. */
+export interface DeskEntry {
   name: string;
   kind: "directory" | "file";
   /** 0 for a folder. */
@@ -677,12 +677,12 @@ export interface ScratchEntry {
 }
 
 /** A folder: its folders, then its files. "" is the top one. */
-export interface ScratchList {
+export interface DeskList {
   path: string;
-  entries: ScratchEntry[];
+  entries: DeskEntry[];
 }
 
-export interface ScratchFile {
+export interface DeskFile {
   path: string;
   size: number;
   modifiedAt: string;
@@ -699,7 +699,7 @@ export interface ScratchFile {
 }
 
 /** A name that has the text (no line), or a line of a text file. */
-export interface ScratchHit {
+export interface DeskHit {
   path: string;
   line: number | null;
   text: string | null;

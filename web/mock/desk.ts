@@ -1,4 +1,4 @@
-import type { ScratchEntry, ScratchFile, ScratchHit, ScratchList } from "../src/api/types.ts";
+import type { DeskEntry, DeskFile, DeskHit, DeskList } from "../src/api/types.ts";
 import { fakeHash } from "./data.ts";
 import { RequestError } from "./errors.ts";
 import { highlight } from "./highlight.ts";
@@ -29,8 +29,8 @@ interface FileRecord {
   modifiedAt: string;
 }
 
-/** The files of .localhub/scratch/ as `lh scratch` keeps them, in memory. */
-export class Scratch {
+/** The files of .localhub/desk/ as `lh desk` keeps them, in memory. */
+export class Desk {
   private files = new Map<string, FileRecord>();
   private folders = new Set<string>();
   /** The time of every folder. */
@@ -49,12 +49,12 @@ export class Scratch {
     this.files.set("todo.txt", { content: "Ask about the label colors\n", modifiedAt: at });
   }
 
-  list(path: string): ScratchList {
+  list(path: string): DeskList {
     const folder = clean(path);
     if (folder !== "" && !this.folders.has(folder)) throw notFound(folder);
     const children = (all: Iterable<string>) =>
       [...all].filter((each) => parentOf(each) === folder).map(nameOf);
-    const entries: ScratchEntry[] = [
+    const entries: DeskEntry[] = [
       ...children(this.folders)
         .toSorted()
         .map((name) => ({ name, kind: "directory" as const, size: 0, modifiedAt: this.at })),
@@ -73,7 +73,7 @@ export class Scratch {
     return { path: folder, entries };
   }
 
-  view(path: string): ScratchFile {
+  view(path: string): DeskFile {
     const place = clean(path);
     const { content, modifiedAt } = this.find(place);
     const mediaType = mediaTypeOf(place);
@@ -151,12 +151,12 @@ export class Scratch {
     for (const each of this.folders) if (isInside(each, place)) this.folders.delete(each);
   }
 
-  search(text: string): { query: string; hits: ScratchHit[] } {
+  search(text: string): { query: string; hits: DeskHit[] } {
     if (text === "")
       throw new RequestError(400, "invalid_request", "the text to search for is missing");
     const wanted = text.toLowerCase();
     const has = (value: string) => value.toLowerCase().includes(wanted);
-    const hits: ScratchHit[] = [];
+    const hits: DeskHit[] = [];
     for (const path of [...this.folders, ...this.files.keys()].toSorted()) {
       if (has(nameOf(path))) hits.push({ path, line: null, text: null });
       const file = this.files.get(path);
@@ -198,7 +198,7 @@ function clean(path: string): string {
   if (path === "") return "";
   const parts = trimmed.split("/");
   if (trimmed.startsWith("/") || parts.some((part) => ["", ".", ".."].includes(part))) {
-    const message = `invalid path: ${path} (give one inside .localhub/scratch/, such as notes/plan.md)`;
+    const message = `invalid path: ${path} (give one inside .localhub/desk/, such as notes/plan.md)`;
     throw new RequestError(400, "invalid_request", message);
   }
   return trimmed;
@@ -229,7 +229,7 @@ function mediaTypeOf(path: string): string {
 }
 
 function notFound(path: string): RequestError {
-  return new RequestError(404, "not_found", `there is no ${path} in .localhub/scratch/`);
+  return new RequestError(404, "not_found", `there is no ${path} in .localhub/desk/`);
 }
 
 function exists(path: string): RequestError {
@@ -237,6 +237,6 @@ function exists(path: string): RequestError {
 }
 
 function topFolder(): RequestError {
-  const message = "give a path inside .localhub/scratch/, not the folder itself";
+  const message = "give a path inside .localhub/desk/, not the folder itself";
   return new RequestError(400, "invalid_request", message);
 }

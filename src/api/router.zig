@@ -18,7 +18,7 @@ const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
 const repository = @import("repository.zig");
-const scratch_api = @import("scratch.zig");
+const desk_api = @import("desk.zig");
 const templates = @import("../lib/templates.zig");
 const triggering = @import("../lib/triggering.zig");
 
@@ -169,29 +169,29 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("runs/#")) return try commands_api.viewRunWithLog(app, parts.number(1));
     if (parts.match("triggers")) return try commands_api.viewTriggers(app);
     if (parts.match("labels")) return try labels_api.list(app);
-    if (parts.match("scratch")) return try scratch_api.viewList(app, try query.get(&app.db, app.arena, "path") orelse "");
-    if (parts.match("scratch/file")) return try scratch_api.viewFile(app, try query.get(&app.db, app.arena, "path") orelse "");
-    if (parts.match("scratch/search")) return try scratch_api.viewSearch(app, try query.get(&app.db, app.arena, "q") orelse "");
+    if (parts.match("desk")) return try desk_api.viewList(app, try query.get(&app.db, app.arena, "path") orelse "");
+    if (parts.match("desk/file")) return try desk_api.viewFile(app, try query.get(&app.db, app.arena, "path") orelse "");
+    if (parts.match("desk/search")) return try desk_api.viewSearch(app, try query.get(&app.db, app.arena, "q") orelse "");
     return null;
 }
 
-/// PUT /api/scratch/file, POST /api/scratch/folder and DELETE /api/scratch take
-/// the path in the query; POST /api/scratch/move takes both in the body.
-fn changeScratch(context: Context, parts: Parts, request: Request) !?[]const u8 {
+/// PUT /api/desk/file, POST /api/desk/folder and DELETE /api/desk take
+/// the path in the query; POST /api/desk/move takes both in the body.
+fn changeDesk(context: Context, parts: Parts, request: Request) !?[]const u8 {
     const app = context.app;
     const method = request.method;
-    if (parts.count == 0 or !std.mem.eql(u8, parts.all[0], "scratch")) return null;
-    if (method == .POST and parts.match("scratch/move")) {
+    if (parts.count == 0 or !std.mem.eql(u8, parts.all[0], "desk")) return null;
+    if (method == .POST and parts.match("desk/move")) {
         const body = try parse(context, struct { from: []const u8, to: []const u8 }, request);
-        return try scratch_api.viewPath(app, try scratch_api.move(app, body.from, body.to));
+        return try desk_api.viewPath(app, try desk_api.move(app, body.from, body.to));
     }
     const path = try request.query.get(&app.db, app.arena, "path") orelse "";
-    if (method == .PUT and parts.match("scratch/file")) {
-        return try scratch_api.write(app, path, try parse(context, scratch_api.FileBody, request));
+    if (method == .PUT and parts.match("desk/file")) {
+        return try desk_api.write(app, path, try parse(context, desk_api.FileBody, request));
     }
-    if (method == .POST and parts.match("scratch/folder")) return try scratch_api.viewPath(app, try scratch_api.makeFolder(app, path));
-    if (method == .DELETE and parts.match("scratch")) {
-        return try scratch_api.viewPath(app, try scratch_api.delete(app, path, request.query.has("recursive")));
+    if (method == .POST and parts.match("desk/folder")) return try desk_api.viewPath(app, try desk_api.makeFolder(app, path));
+    if (method == .DELETE and parts.match("desk")) {
+        return try desk_api.viewPath(app, try desk_api.delete(app, path, request.query.has("recursive")));
     }
     return null;
 }
@@ -288,7 +288,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (request.method == .POST and parts.match("proposals")) return try createProposal(context, request);
     if (try changeCommands(context, parts, request)) |body| return body;
     if (try changeLabels(context, parts, request)) |body| return body;
-    if (try changeScratch(context, parts, request)) |body| return body;
+    if (try changeDesk(context, parts, request)) |body| return body;
     if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
     const id = parts.number(1);
 

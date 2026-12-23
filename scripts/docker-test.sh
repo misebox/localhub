@@ -128,7 +128,7 @@ step "Sending into it: the scripts of e2e.sh, the schemas the upgrade tests use 
 ctr mkdir -p "$dir"
 # Stream the files straight from where they are; no macOS metadata. Laid out as
 # in the repository, so e2e.sh finds src/lib/schema/ next to scripts/.
-e2e_scripts=(e2e.sh e2e-claude.sh e2e-projects.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh e2e-commands.sh e2e-ask.sh e2e-scratch.sh)
+e2e_scripts=(e2e.sh e2e-claude.sh e2e-projects.sh e2e-items.sh e2e-migrate.sh e2e-serve.sh e2e-commands.sh e2e-ask.sh e2e-desk.sh)
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - "${e2e_scripts[@]/#/scripts/}" src/lib/schema -C "$PWD/$out/bin" lh |
     ctr_stdin tar -xf - -C "$dir"
 

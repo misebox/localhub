@@ -35,8 +35,8 @@ const refs = @import("../lib/refs.zig");
 const json = @import("../lib/json.zig");
 const media_types = @import("../lib/media_types.zig");
 const router = @import("../api/router.zig");
-const scratch = @import("../lib/scratch.zig");
-const scratch_api = @import("../api/scratch.zig");
+const desk = @import("../lib/desk.zig");
+const desk_api = @import("../api/desk.zig");
 const self_update = @import("../lib/self_update.zig");
 const templates = @import("../lib/templates.zig");
 const version = @import("build_options").version;
@@ -627,7 +627,7 @@ const Server = struct {
             return .{ .clean = cleaning.plan(&app, body.cache) catch |err|
                 return apiRefusal(arena, .internal_server_error, "internal_error", app.db.explain(err) orelse @errorName(err)) };
         }
-        if (std.mem.eql(u8, at.rest, "/scratch/raw")) return sendScratchFile(&app, request);
+        if (std.mem.eql(u8, at.rest, "/desk/raw")) return sendDeskFile(&app, request);
         const context: Context = .{ .app = &app, .cache = try server.cacheOf(project.path) };
         const result = try router.answer(context, .{
             .method = request.method,
@@ -760,7 +760,7 @@ const data_files = [_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", conf
 /// The data of a project that the pages show.
 fn dataPaths(arena: Allocator, root: []const u8) ![]const []const u8 {
     var list: std.ArrayList([]const u8) = .empty;
-    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory", templates.dir, scratch.dir } ++ data_files) |path| {
+    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory", templates.dir, desk.dir } ++ data_files) |path| {
         try list.append(arena, try std.fs.path.join(arena, &.{ root, path }));
     }
     return list.items;
@@ -1070,14 +1070,14 @@ fn sendFile(app: *App, request: Request, path: []const u8, root: []const u8) !Re
     };
 }
 
-/// GET /api/projects/<name>/scratch/raw?path=: a scratch file as it is, such as an
+/// GET /api/projects/<name>/desk/raw?path=: a desk file as it is, such as an
 /// image for its page.
-fn sendScratchFile(app: *App, request: Request) !Reply {
+fn sendDeskFile(app: *App, request: Request) !Reply {
     const arena = app.arena;
-    if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "a scratch file is only read here");
-    const place = readScratchPlace(app, request) catch |err|
+    if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "a desk file is only read here");
+    const place = readDeskPlace(app, request) catch |err|
         return apiRefusal(arena, .bad_request, "invalid_request", app.db.explain(err) orelse return err);
-    const bytes = scratch_api.read(app, place) catch |err|
+    const bytes = desk_api.read(app, place) catch |err|
         return apiRefusal(arena, .not_found, "not_found", app.db.explain(err) orelse return err);
     const media_type = media_types.ofName(place.path);
     const is_text = std.mem.startsWith(u8, media_type, "text/");
@@ -1088,8 +1088,8 @@ fn sendScratchFile(app: *App, request: Request) !Reply {
     };
 }
 
-fn readScratchPlace(app: *App, request: Request) !scratch.Place {
-    return scratch_api.resolve(app, try request.query().get(&app.db, app.arena, "path") orelse "");
+fn readDeskPlace(app: *App, request: Request) !desk.Place {
+    return desk_api.resolve(app, try request.query().get(&app.db, app.arena, "path") orelse "");
 }
 
 /// Null for what cannot be answered with one part: the whole file is sent then.
