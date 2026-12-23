@@ -5,9 +5,53 @@ const IMG_TAG = /(<img(?:\s+(?:src|alt|width|height)=(?:"[^"]*"|'[^']*'))+\s*\/?
 const ATTRIBUTE = /(\w+)=(?:"([^"]*)"|'([^']*)')/g;
 const DIMENSION = /^(\d+)(?:px)?$|^\d+%$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const DETAILS_OPEN = /^ {0,3}<details( open)?>[ \t]*(?:<summary>(.*)<\/summary>)?\s*$/;
+const DETAILS_CLOSE = /^ {0,3}<\/details>\s*$/;
+const SUMMARY = /^\s*<summary>(.*)<\/summary>\s*$/;
 
-/** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images, rules. */
+/** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images, rules, details. */
 export function renderMarkdown(source: string): string {
+  const lines = source.split("\n");
+  let isCode = false;
+  for (const [i, line] of lines.entries()) {
+    if (line.trimStart().startsWith("```")) isCode = !isCode;
+    const open = isCode ? null : DETAILS_OPEN.exec(line);
+    if (open)
+      return renderPlain(lines.slice(0, i).join("\n")) + renderDetails(open, lines.slice(i + 1));
+  }
+  return renderPlain(source);
+}
+
+/** Up to the `</details>` that closes it, then the rest. */
+function renderDetails(open: RegExpExecArray, lines: string[]): string {
+  let depth = 0;
+  let isCode = false;
+  let end = lines.length;
+  for (const [i, line] of lines.entries()) {
+    if (line.trimStart().startsWith("```")) isCode = !isCode;
+    else if (isCode) continue;
+    else if (DETAILS_OPEN.test(line)) depth++;
+    else if (DETAILS_CLOSE.test(line) && depth-- === 0) {
+      end = i;
+      break;
+    }
+  }
+  let body = lines.slice(0, end);
+  let summary = open[2];
+  if (summary === undefined) {
+    const first = body.findIndex((line) => line.trim() !== "");
+    const match = SUMMARY.exec(body[first] ?? "");
+    if (match) {
+      summary = match[1] ?? "";
+      body = body.slice(first + 1);
+    }
+  }
+  const title = summary === undefined ? "" : `<summary>${renderInline(summary)}</summary>`;
+  const rest = renderMarkdown(lines.slice(end + 1).join("\n"));
+  return `<details${open[1] ?? ""}>${title}${renderMarkdown(body.join("\n"))}</details>${rest}`;
+}
+
+function renderPlain(source: string): string {
   return source
     .split(/(```[\s\S]*?```)/)
     .map((part) => (part.startsWith("```") ? renderFence(part) : renderBlocks(part)))
