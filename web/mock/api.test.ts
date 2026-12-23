@@ -269,6 +269,20 @@ test("a draft gets a branch that no open proposal has, and is ready after that",
   expect(ready.body.isDraft).toBe(false);
 });
 
+test("an open proposal takes another branch, but not its base or a missing one", async () => {
+  const handle = createMockApi();
+  const { branch, headCommit } = (await send(handle, "GET", "items/118")).body as Proposal;
+  const base = await send(handle, "PUT", "items/118/branch", { branch: "main" });
+  expect(base.body.error.message).toBe("#118 merges into main");
+  const missing = await send(handle, "PUT", "items/118/branch", { branch: "renamed" });
+  expect(missing.body.error.message).toBe("branch renamed does not exist");
+  const same = await send(handle, "PUT", "items/118/branch", { branch });
+  expect(same.body.error.code).toBe("invalid_state");
+  await send(handle, "POST", "branches", { name: "renamed", from: branch });
+  const { body } = await send(handle, "PUT", "items/118/branch", { branch: "renamed" });
+  expect(body).toMatchObject({ branch: "renamed", headCommit });
+});
+
 test("a new base branch takes back the verdict and is recorded", async () => {
   const handle = createMockApi();
   const list: ItemList<ProposalSummary> = (

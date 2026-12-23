@@ -517,6 +517,16 @@ http 409 PUT "$api/items/$draft/state" '{"state":"open"}'
 has "the branch idea is gone"
 git branch idea "$branch"
 http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
+# The page gives a renamed branch with the checks of `lh pr edit --branch`.
+http 400 PUT "$api/items/$draft/branch" '{"branch":"main"}'
+has "#$draft merges into main"
+http 409 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+has "nothing to change"
+git branch -m idea idea-renamed
+http 200 PUT "$api/items/$draft/branch" '{"branch":"idea-renamed"}'
+has '"branch":"idea-renamed"'
+ok "$lh" pr show "$draft"
+has "Branch: idea-renamed into main"
 git checkout -q main
 
 # ── project ───────────────────────────────────────────────────────────

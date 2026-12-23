@@ -267,7 +267,8 @@ On the issue branch, with the work committed:
   also before there is a branch. A draft cannot be approved or merged.
   `lh pr ready 2` takes the mark off, and `lh pr draft 2` puts it back.
 - `lh pr edit 2 --branch <name>` gives a draft its branch. Use it also after
-  `git branch -m`, because the proposal keeps the old name.
+  `git branch -m`, because the proposal keeps the old name. The proposal page
+  changes it under "Branch".
 - `lh pr edit 2 --base <branch>` makes it merge into another branch. The
   verdicts before no longer count, as the merge result changes. The
   conflicts and the diff follow the new base, and the triggers on proposal

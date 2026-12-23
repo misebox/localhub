@@ -4,6 +4,7 @@ import {
   canSquash,
   listApproveProblems,
   listBaseChoices,
+  listBranchChoices,
   listMergeProblems,
   listPublishProblems,
   stalenessOf,
@@ -117,6 +118,22 @@ test("squashing is offered only with two or more commits on the branch", () => {
   expect(canSquash({ commits: [...one, replaced] })).toBe(false);
   expect(canSquash({ commits: [...one, merge] })).toBe(false);
   expect(canSquash({ commits: [...one, testCommit("c", 2)] })).toBe(true);
+});
+
+test("a proposal can take any branch but its base and those of other open proposals", () => {
+  const branches = [
+    { name: "main", proposal: null },
+    { name: "login", proposal: 13 },
+    { name: "form", proposal: 14 },
+    { name: "idea", proposal: null },
+  ];
+  expect(listBranchChoices(proposal, branches)).toEqual(["login", "idea"]);
+  expect(listBranchChoices({ ...proposal, branch: "gone" }, branches)).toEqual([
+    "gone",
+    "login",
+    "idea",
+  ]);
+  expect(listBranchChoices({ ...proposal, branch: null }, branches)).toEqual(["login", "idea"]);
 });
 
 test("a proposal can merge into any branch but its own", () => {

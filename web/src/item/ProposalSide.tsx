@@ -10,16 +10,14 @@ import { Button, SelectInput, Skeleton } from "../ui";
 import { createTask } from "./createTask.ts";
 import { useItem } from "./ItemContext.ts";
 import { LinkedIssues } from "./LinkedIssues.tsx";
-import { isOnHead, listBaseChoices, stalenessOf } from "./proposal.ts";
+import { isOnHead, listBaseChoices, listBranchChoices, stalenessOf } from "./proposal.ts";
 import { Section } from "./SideParts.tsx";
 
 /** The sections of the side column of a proposal. */
 export function ProposalSide(props: { proposal: Proposal }) {
   return (
     <>
-      <Section title="Branch" isShown={props.proposal.branch !== null}>
-        <Show when={props.proposal.branch}>{(branch) => <BranchLink branch={branch()} />}</Show>
-      </Section>
+      <BranchSection proposal={props.proposal} />
       <BaseSection proposal={props.proposal} />
       <Section title="Pull request" isShown={props.proposal.publishedUrl !== null}>
         <Show when={props.proposal.publishedUrl}>{(url) => <PullRequestLink url={url()} />}</Show>
@@ -30,12 +28,60 @@ export function ProposalSide(props: { proposal: Proposal }) {
   );
 }
 
+const isEditable = (proposal: Proposal) => proposal.state === "open" && !proposal.isDeleted;
+
+/** Its branch. On an open proposal a choice is saved at once, also for a draft without one;
+ * anyone may change it. */
+function BranchSection(props: { proposal: Proposal }) {
+  return (
+    <Section title="Branch" isShown={props.proposal.branch !== null || isEditable(props.proposal)}>
+      <Show
+        when={isEditable(props.proposal)}
+        fallback={
+          <Show when={props.proposal.branch}>{(branch) => <BranchLink branch={branch()} />}</Show>
+        }
+      >
+        <Loading fallback={<Skeleton height="2rem" />}>
+          <BranchSelect proposal={props.proposal} />
+        </Loading>
+      </Show>
+    </Section>
+  );
+}
+
+function BranchSelect(props: { proposal: Proposal }) {
+  const session = useItem();
+  const list = createRemote<{ branches: Branch[] }>(() => "/api/branches");
+  const change = createTask();
+  const choose = (branch: string) =>
+    void change.run(() => session.send("PUT", "/branch", { branch }));
+  return (
+    <>
+      <SelectInput
+        aria-label="Branch"
+        size="sm"
+        value={props.proposal.branch ?? ""}
+        placeholder={props.proposal.branch === null ? "Choose a branch" : undefined}
+        options={listBranchChoices(props.proposal, list().branches).map((name) => ({
+          value: name,
+          label: name,
+        }))}
+        disabled={change.isBusy()}
+        onChange={choose}
+      />
+      <ErrorText message={change.error()} />
+    </>
+  );
+}
+
 /** The branch it merges into. On an open proposal a choice is saved at once; anyone may change it. */
 function BaseSection(props: { proposal: Proposal }) {
-  const isEditable = () => props.proposal.state === "open" && !props.proposal.isDeleted;
   return (
     <Section title="Merges into" isShown>
-      <Show when={isEditable()} fallback={<BranchLink branch={props.proposal.baseBranch} />}>
+      <Show
+        when={isEditable(props.proposal)}
+        fallback={<BranchLink branch={props.proposal.baseBranch} />}
+      >
         <Loading fallback={<Skeleton height="2rem" />}>
           <BaseSelect proposal={props.proposal} />
         </Loading>
