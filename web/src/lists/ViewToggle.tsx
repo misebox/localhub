@@ -4,7 +4,7 @@ import type { ListView } from "./listQuery.ts";
 
 const VIEWS: readonly { view: ListView; label: string; icon: string }[] = [
   { view: "list", label: "List", icon: "M2 4h12M2 8h12M2 12h12" },
-  { view: "tree", label: "Dependency tree", icon: "M2 3h6M4 3v10h4M4 8h4M10 8h4M10 13h4" },
+  { view: "tree", label: "Sub-issue tree", icon: "M2 3h6M4 3v10h4M4 8h4M10 8h4M10 13h4" },
 ];
 
 export function ViewToggle(props: { view: ListView; onChange: (view: ListView) => void }) {

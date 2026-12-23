@@ -1054,7 +1054,7 @@ issue と proposal は番号を共有する。`/3`、`/3/files` と、もう一�
 | approve 済み | Merge |
 | それ以外 | Review |
 
-- `/issues` は、一覧と依存関係のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その依存先を全件並べる。複数の issue から依存されていれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。一番上の段には、どの issue からも依存されていない issue を出す。絞り込みで依存元が隠れている issue も、一番上の段に出す。
+- `/issues` は、一覧と sub-issue のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その sub-issue を一覧の順に並べる。どの issue も 1 回だけ出す。一番上の段には、親のない issue を出す。親が絞り込みで隠れている issue も、一番上の段に出す。依存先は、ツリーでも一覧と同じく「waits for #n」で出す。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。ブランチが見つからないときは、Approve と Request changes も押せなくする。worktree の変更は `/api/revision` に出ないので、未 commit の変更で止まっているときは、ウィンドウに戻ったときに読み直す。
 - issue と proposal の右側（label、リンクなど）は、本文をスクロールしても画面に残る。画面より長ければ、右側だけでスクロールできる。幅が 900px 以下なら本文の下に全体を出す。
 - Files と commit のページは、`folded` のファイルを見出し、行数、理由（Generated file not shown、Large diff not shown など）で出す。`huge` 以外には Load diff ボタンを出し、押すと `?path=` でそのファイルを読む。

@@ -42,6 +42,8 @@ const IssueRow = struct {
     /// The blocked issues it waits for, directly or through others.
     blocked_by: []const u32,
     issue_type: ?issues.IssueType,
+    /// The issue it is a sub-issue of.
+    parent_id: ?u32,
     labels: []const items_view.LabelView,
     branches: []const []const u8,
     depends_on: []const u32,
@@ -121,6 +123,7 @@ pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {
             .blocked_reason = summary.blocked_reason,
             .blocked_by = try issues.blockersOf(arena, waits, summary.id),
             .issue_type = summary.issue_type,
+            .parent_id = summary.parent_id,
             .labels = labels.items,
             .branches = branches.items,
             .depends_on = depends_on.items,
@@ -354,6 +357,7 @@ test "issues by type" {
         .blocked_reason = null,
         .blocked_by = &.{},
         .issue_type = null,
+        .parent_id = null,
         .labels = &.{},
         .branches = &.{},
         .depends_on = &.{},
@@ -376,7 +380,9 @@ test "issues by type" {
         for (list.items, 0..) |item, i| try ids.print(arena.allocator(), "{s}{d}", .{ if (i > 0) " " else "", item.id });
         try testing.expectEqualStrings(case[1], ids.items);
     }
-    try testing.expect(std.mem.find(u8, try select(arena.allocator(), IssueRow, rows[1..2], .{}), "\"issueType\":null") != null);
+    try testing.expect(std.mem.find(u8, try select(arena.allocator(), IssueRow, rows[1..2], .{}), "\"issueType\":null,\"parentId\":null") != null);
+    rows[0].parent_id = 3;
+    try testing.expect(std.mem.find(u8, try select(arena.allocator(), IssueRow, rows[0..1], .{}), "\"parentId\":3") != null);
 }
 
 test hasAll {

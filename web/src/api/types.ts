@@ -81,6 +81,8 @@ export interface IssueSummary extends SummaryBase {
   blockedBy: number[];
   /** Null until it is classified. */
   issueType: IssueType | null;
+  /** The issue it is a sub-issue of. */
+  parentId: number | null;
   /** By name. */
   labels: Label[];
   branches: string[];

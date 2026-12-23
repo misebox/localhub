@@ -119,7 +119,8 @@ A large issue can be split into sub-issues that stay under it:
   side; an issue under another parent moves. `--remove-sub-issue 5` takes it
   out.
 - `lh issue show 3` lists them with how many are closed ("2/5"), and
-  `lh issue list` shows "(under #3)".
+  `lh issue list` shows "(under #3)". The sub-issue tree in `lh serve`
+  puts them under #3.
 - Nothing else follows from it: closing all sub-issues does not close the
   parent, and a blocked one does not block the other. A parent with
   sub-issues cannot be deleted. A loop (#3 under its own sub-issue) is
@@ -394,8 +395,7 @@ outside the repository gets "not a localhub project".
 - Label issues so a person sees the kinds of work at a glance:
   `lh issue edit 3 --add-label UI`. Use the labels in `lh label list`.
 - Give an issue the issues it needs: `lh issue edit 3 --add-depends 1,2`.
-  The list shows "waits for #1", and the dependency tree in `lh serve`
-  follows them.
+  The list shows "waits for #1".
 - Give every proposal a body that says what changed, why, and how it was
   checked: `lh pr create --body "..."`. Start from `lh template proposal`,
   and drop or add sections to fit the change.
