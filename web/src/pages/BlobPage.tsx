@@ -16,6 +16,7 @@ import { MARKDOWN_VIEWS } from "../components/markdownViews.ts";
 import { PathLinks } from "../components/PathLinks.tsx";
 import { RefHeader } from "../components/RefHeader.tsx";
 import { formatCount, formatSize } from "../format.ts";
+import { SVG } from "../item/previewKind.ts";
 import { apiPath } from "../project.ts";
 import { SegmentedControl, Skeleton } from "../ui";
 
@@ -71,7 +72,11 @@ export function BlobPage() {
       <Switch fallback={<Lines lines={file().lines} target={target()} />}>
         <Match when={isImage() && (file().isBinary || view() === "formatted")}>
           <p class="preview">
-            <img src={apiPath(`/api/raw?${query()}`)} alt={file().path} />
+            <img
+              class={{ svg: file().mediaType === SVG }}
+              src={apiPath(`/api/raw?${query()}`)}
+              alt={file().path}
+            />
           </p>
         </Match>
         <Match when={file().isBinary}>

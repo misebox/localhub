@@ -7,6 +7,7 @@ import { ErrorText } from "../components/ErrorText.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { TextSettingEditor } from "../components/TextSettingView.tsx";
 import { formatMinute, formatSize } from "../format.ts";
+import { SVG } from "../item/previewKind.ts";
 import { ConfirmDialog } from "../item/ConfirmDialog.tsx";
 import { createTask } from "../item/createTask.ts";
 import { apiPath, to } from "../project.ts";
@@ -239,7 +240,7 @@ function FileViewer(props: { path: string; onChange: () => void; reads: number }
           when={!isImage()}
           fallback={
             <p class="preview">
-              <img src={raw()} alt={props.path} />
+              <img class={{ svg: file().mediaType === SVG }} src={raw()} alt={props.path} />
             </p>
           }
         >
