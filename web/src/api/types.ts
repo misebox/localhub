@@ -667,6 +667,44 @@ export interface TextSetting {
   revision: string;
 }
 
+/** A folder or a file in .localhub/scratch/: the files of the project that are not committed. */
+export interface ScratchEntry {
+  name: string;
+  kind: "directory" | "file";
+  /** 0 for a folder. */
+  size: number;
+  modifiedAt: string;
+}
+
+/** A folder: its folders, then its files. "" is the top one. */
+export interface ScratchList {
+  path: string;
+  entries: ScratchEntry[];
+}
+
+export interface ScratchFile {
+  path: string;
+  size: number;
+  modifiedAt: string;
+  mediaType: string;
+  /** False for an image or other bytes: then the body and the lines are empty. */
+  isText: boolean;
+  body: string;
+  /** Changes with the content; a replacement sends the one it started from. */
+  revision: string;
+  /** The highlighted lines. */
+  lines: string[];
+  /** A Markdown file formatted as HTML; null for other files. */
+  bodyHtml: string | null;
+}
+
+/** A name that has the text (no line), or a line of a text file. */
+export interface ScratchHit {
+  path: string;
+  line: number | null;
+  text: string | null;
+}
+
 /** Something learned, recorded with `lh memory add`. */
 export interface Pattern {
   id: string;

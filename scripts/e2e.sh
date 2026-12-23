@@ -119,7 +119,7 @@ has "not a localhub project"
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue "issue show" "issue edit" "issue close" "issue reopen" "issue delete" "issue history" \
     pr "pr show" "pr edit" "pr close" comment "comment add" "comment reply" "comment edit" "comment delete" "comment resolve" \
-    "comment unresolve" "comment react" attach agent "agent ask" "agent wait" memory policy template label status settings config guide \
+    "comment unresolve" "comment react" attach agent "agent ask" "agent wait" memory policy template scratch label status settings config guide \
     claude "claude install" "claude uninstall" hook "hook generate" "hook safe-rm" "hook check-deny" "hook track" "hook flush" \
     "hook ask-watch" "hook session-start" "hook log-permission" "hook run-job" show edit delete history close reopen; do
     # shellcheck disable=SC2086 # a command and its verb
@@ -262,6 +262,7 @@ cp "$work/config" .localhub/config
 . "$scripts/e2e-serve.sh"
 . "$scripts/e2e-commands.sh"
 . "$scripts/e2e-ask.sh"
+. "$scripts/e2e-scratch.sh"
 
 # ── memory ────────────────────────────────────────────────────────────
 ok "$lh" memory add 'use "quotes" and \ backslash' --context zig

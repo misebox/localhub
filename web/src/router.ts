@@ -36,6 +36,7 @@ import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { OverviewPage } from "./pages/OverviewPage.tsx";
 import { PolicyPage } from "./pages/PolicyPage.tsx";
 import { ProposalsPage } from "./pages/ProposalsPage.tsx";
+import { ScratchPage } from "./pages/ScratchPage.tsx";
 import { GeneralPage } from "./pages/GeneralPage.tsx";
 import { TemplatesPage } from "./pages/TemplatesPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
@@ -60,6 +61,7 @@ export const Router = createRouter({
         { path: "/tree/*at", component: TreePage },
         { path: "/blob/*at", component: BlobPage },
         { path: "/docs", component: DocsPage },
+        { path: "/scratch", component: ScratchPage },
         { path: "/activity", component: ProjectActivityPage },
         { path: "/settings", component: PolicyPage },
         { path: "/settings/templates", component: TemplatesPage },

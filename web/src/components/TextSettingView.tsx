@@ -78,7 +78,8 @@ interface TextSettingEditorProps {
   onCancel: () => void;
 }
 
-function TextSettingEditor(props: TextSettingEditorProps) {
+/** A textarea for a whole text, saved with the button or with Ctrl/Cmd+Enter. */
+export function TextSettingEditor(props: TextSettingEditorProps) {
   const task = createTask();
   const save = () => void task.run(() => props.onSave());
   return (

@@ -557,6 +557,34 @@ deletes them.
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh hook session-start`.
 
+## scratch: files that are not committed
+
+`lh scratch` keeps the files of the project that are not committed: notes,
+logs, research, data. They are plain files and folders in
+`.localhub/scratch/`, which any editor opens too. The Scratch page of
+`lh serve` shows them (Markdown formatted, images shown) and makes, edits,
+moves, deletes and searches them.
+
+    lh scratch add notes/plan.md --body "# Plan"
+    lh scratch add logs/test.log --file test.log
+    lh scratch edit notes/plan.md --file plan.md
+    lh scratch list notes
+    lh scratch show notes/plan.md
+    lh scratch search plan
+    lh scratch mkdir research
+    lh scratch mv notes/plan.md research/plan.md
+    lh scratch delete research --recursive
+
+- Paths are inside `.localhub/scratch/`. Absolute paths, `..` and symlinks
+  that lead outside it are refused. Missing folders are made on the way.
+- `add` fails if the file exists, `mv` never moves over another one, and
+  `delete` deletes a folder only when it is empty unless `--recursive`.
+- search matches names, and lines of text files up to 1 MiB, ignoring case:
+  `notes/plan.md:3: the line`, or `notes/plan.md` for a name.
+- It is not a place for temporary files. Agents may keep logs and research
+  notes there, and do not delete what they did not make. Files for one
+  conversation go in Claude Code's own scratchpad.
+
 ## safety: commands Claude may not run
 
 A hook checks every Bash command Claude runs and denies destructive ones,
@@ -587,6 +615,7 @@ Everything is in `.localhub/` at the repository root:
     policy.md               rules for all work (see `policy`)
     templates/proposal.md   the proposal template (see `policy`)
     memory/patterns.jsonl   remembered patterns
+    scratch/                files that are not committed (see `scratch`)
     config                  settings (see `settings`)
     logs/                   the output of runs (see `commands`)
     worktrees/              worktrees made by `lh issue start --worktree`,

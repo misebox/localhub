@@ -1923,6 +1923,12 @@ body:has(.floating-bar) .side {
   background: var(--soft);
   font-weight: 620;
 }
+.scratch .doc-list .is-directory {
+  font-weight: 620;
+}
+.scratch-hits a {
+  overflow-wrap: anywhere;
+}
 @media (max-width: 760px) {
   .docs {
     grid-template-columns: minmax(0, 1fr);

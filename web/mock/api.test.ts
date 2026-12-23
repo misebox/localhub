@@ -11,6 +11,9 @@ import type {
   Proposal,
   ProposalDiff,
   ProposalSummary,
+  ScratchFile,
+  ScratchHit,
+  ScratchList,
   TextSetting,
 } from "../src/api/types.ts";
 import { createMockApi } from "./api.ts";
@@ -469,4 +472,32 @@ test("the proposal template is read and replaced", async () => {
   const stale = { body: "- Two", revision: shown.revision };
   expect((await send(handle, "PUT", "templates/proposal", stale)).status).toBe(409);
   expect((await send(handle, "GET", "templates/issue")).status).toBe(404);
+});
+
+test("scratch files are made, replaced, moved, found and deleted inside their folder", async () => {
+  const handle = createMockApi();
+  const top = (await send(handle, "GET", "scratch")).body as ScratchList;
+  expect(top.entries.map((entry) => entry.name)).toEqual(["logs", "notes", "todo.txt"]);
+  const made = await send(handle, "PUT", "scratch/file?path=research/a.md", { body: "# Cache\n" });
+  const file = made.body as ScratchFile;
+  expect(file.bodyHtml).toContain("<h1>Cache</h1>");
+  expect((await send(handle, "PUT", "scratch/file?path=research/a.md", { body: "x" })).status).toBe(
+    409,
+  );
+  const replaced = { body: "# Cache\nkeep it warm\n", revision: file.revision };
+  expect((await send(handle, "PUT", "scratch/file?path=research/a.md", replaced)).status).toBe(200);
+  expect((await send(handle, "PUT", "scratch/file?path=research/a.md", replaced)).status).toBe(409);
+  const moved = await send(handle, "POST", "scratch/move", {
+    from: "research",
+    to: "notes/research",
+  });
+  expect(moved.status).toBe(200);
+  const found = (await send(handle, "GET", "scratch/search?q=WARM")).body.hits as ScratchHit[];
+  expect(found).toEqual([{ path: "notes/research/a.md", line: 2, text: "keep it warm" }]);
+  expect((await send(handle, "DELETE", "scratch?path=notes")).status).toBe(409);
+  expect((await send(handle, "DELETE", "scratch?path=notes&recursive=1")).status).toBe(200);
+  for (const path of ["../a", "/etc/hosts", "a//b", "notes/./a"]) {
+    expect((await send(handle, "GET", `scratch/file?path=${path}`)).status).toBe(400);
+  }
+  expect((await send(handle, "DELETE", "scratch?path=")).status).toBe(400);
 });
