@@ -299,7 +299,14 @@ has '"html":null'
 http 200 GET $api/blob?at=main/notes.md
 has '"html":"<h1>Notes</h1>'
 has '<strong>bold</strong>'
+has '"mediaType":"text/markdown"'
 http 404 GET $api/blob?at=main/nope.ts
+http 200 GET $api/raw?at=main/notes.md
+has "content-type: text/markdown; charset=utf-8"
+has "content-security-policy: sandbox"
+has "x-content-type-options: nosniff"
+has "Some **bold** text."
+http 404 GET $api/raw?at=main/nope.ts
 http 404 GET $api/tree?at=--all
 
 # The base branch adds a line before the conflict: the line is the branch's.

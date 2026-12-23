@@ -10,6 +10,7 @@ const git = @import("../lib/git.zig");
 const highlight = @import("../lib/highlight.zig");
 const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
+const media_types = @import("../lib/media_types.zig");
 const query_mod = @import("query.zig");
 
 const Allocator = std.mem.Allocator;
@@ -160,10 +161,20 @@ pub fn viewFile(context: Context, query: query_mod.Query) ![]const u8 {
         .ref = place.ref,
         .path = place.path,
         .size = text.len,
+        .media_type = media_types.ofName(place.path),
         .is_binary = is_binary,
         .lines = try highlightLines(arena, if (is_binary) "" else text, highlight.languageOfPath(place.path)),
         .html = if (is_markdown) try markdown.render(arena, text, .{ .at = place.ref, .db = &context.app.db, .base = context.app.base }) else null,
     });
+}
+
+pub const RawFile = struct { path: []const u8, bytes: []const u8 };
+
+/// The bytes of the file at "<branch or commit>/<path>", for GET /api/raw.
+pub fn readRaw(context: Context, query: query_mod.Query) !RawFile {
+    const place = try splitPlace(context, query);
+    const bytes = try context.readFile(place.commit, place.path) orelse return refuseMissing(context, place);
+    return .{ .path = place.path, .bytes = bytes };
 }
 
 /// Whether the file at `path` is Markdown, which the pages show formatted.
