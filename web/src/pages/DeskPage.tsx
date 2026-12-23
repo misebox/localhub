@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router";
 import { createSignal, For, Loading, onCleanup, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { ScratchFile, ScratchHit, ScratchList } from "../api/types.ts";
+import type { DeskFile, DeskHit, DeskList } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { TextSettingEditor } from "../components/TextSettingView.tsx";
@@ -24,14 +24,14 @@ import {
   TextField,
 } from "../ui";
 
-const ABOUT = "Files of this project that are not committed. lh keeps them in .localhub/scratch/.";
+const ABOUT = "Files of this project that are not committed. lh keeps them in .localhub/desk/.";
 
 /** A page of this one: a folder, a file, or the hits of a search. */
-function scratchHref(place: { folder?: string; file?: string; q?: string }): string {
+function deskHref(place: { folder?: string; file?: string; q?: string }): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(place)) if (value) params.set(key, value);
   const query = params.toString();
-  return to(query === "" ? "/scratch" : `/scratch?${query}`);
+  return to(query === "" ? "/desk" : `/desk?${query}`);
 }
 
 function parentOf(path: string): string {
@@ -44,7 +44,7 @@ function join(folder: string, name: string): string {
 
 const withPath = (path: string) => new URLSearchParams({ path }).toString();
 
-export function ScratchPage() {
+export function DeskPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const params = () => new URLSearchParams(location.search);
@@ -64,18 +64,18 @@ export function ScratchPage() {
 
   return (
     <>
-      <PageTitle text="Scratch" />
+      <PageTitle text="Desk" />
       <p class="muted">{ABOUT}</p>
       <div class="listbar">
         <FolderLinks folder={folder()} />
         <div class="filters">
           <SearchField
-            aria-label="Search scratch files"
+            aria-label="Search desk files"
             placeholder="Search names and text"
             value={search()}
             onInput={setSearch}
-            onSearch={(text) => navigate(scratchHref({ q: text.trim() }))}
-            onClear={() => navigate(scratchHref({ folder: folder() }))}
+            onSearch={(text) => navigate(deskHref({ q: text.trim() }))}
+            onClear={() => navigate(deskHref({ folder: folder() }))}
           />
           <Button onClick={() => setIsAdding("file")}>New file</Button>
           <Button onClick={() => setIsAdding("folder")}>New folder</Button>
@@ -86,7 +86,7 @@ export function ScratchPage() {
         folder={folder()}
         onDone={(path) => {
           reread();
-          navigate(scratchHref({ file: path }));
+          navigate(deskHref({ file: path }));
         }}
         onClose={() => setIsAdding(null)}
       />
@@ -97,16 +97,16 @@ export function ScratchPage() {
         initial={folder() === "" ? "" : `${folder()}/`}
         submitLabel="Make folder"
         onSave={async (path) => {
-          await sendJson("POST", `/api/scratch/folder?${withPath(path)}`);
+          await sendJson("POST", `/api/desk/folder?${withPath(path)}`);
           reread();
-          navigate(scratchHref({ folder: path }));
+          navigate(deskHref({ folder: path }));
         }}
         onClose={() => setIsAdding(null)}
       />
       <Show
         when={query()}
         fallback={
-          <div class="docs scratch">
+          <div class="docs desk">
             <Loading fallback={<Skeleton height="8rem" />}>
               <FolderList folder={folder()} file={file()} reads={reads()} />
             </Loading>
@@ -138,15 +138,15 @@ function FolderLinks(props: { folder: string }) {
   };
   return (
     <p class="path-links">
-      <a href={scratchHref({})} aria-label="Top folder">
-        scratch
+      <a href={deskHref({})} aria-label="Top folder">
+        desk
       </a>{" "}
       /
       <For each={parents()}>
         {(parent) => (
           <>
             {" "}
-            <a href={scratchHref({ folder: parent.path })}>{parent.name}</a> /
+            <a href={deskHref({ folder: parent.path })}>{parent.name}</a> /
           </>
         )}
       </For>
@@ -155,17 +155,17 @@ function FolderLinks(props: { folder: string }) {
 }
 
 function FolderList(props: { folder: string; file: string | null; reads: number }) {
-  const list = createRemote<ScratchList>(
-    () => `/api/scratch?${withPath(props.folder)}&read=${props.reads}`,
+  const list = createRemote<DeskList>(
+    () => `/api/desk?${withPath(props.folder)}&read=${props.reads}`,
   );
   return (
     <Show
       when={list().entries.length > 0 || props.folder !== ""}
-      fallback={<EmptyState title="No scratch files yet" description={ABOUT} />}
+      fallback={<EmptyState title="No desk files yet" description={ABOUT} />}
     >
-      <nav class="doc-list" aria-label="Scratch files">
+      <nav class="doc-list" aria-label="Desk files">
         <Show when={props.folder !== ""}>
-          <a href={scratchHref({ folder: parentOf(props.folder) })}>../</a>
+          <a href={deskHref({ folder: parentOf(props.folder) })}>../</a>
         </Show>
         <For each={list().entries}>
           {(entry) => {
@@ -173,7 +173,7 @@ function FolderList(props: { folder: string; file: string | null; reads: number 
             const isFolder = () => entry.kind === "directory";
             return (
               <a
-                href={scratchHref(isFolder() ? { folder: path() } : { file: path() })}
+                href={deskHref(isFolder() ? { folder: path() } : { file: path() })}
                 class={{ "is-directory": isFolder() }}
                 aria-current={path() === props.file ? "page" : undefined}
                 title={`${isFolder() ? "" : `${formatSize(entry.size)}, `}${formatMinute(entry.modifiedAt, timeZone())}`}
@@ -202,16 +202,16 @@ function FolderPanel(props: { folder: string; onChange: () => void }) {
 }
 
 function FileViewer(props: { path: string; onChange: () => void; reads: number }) {
-  const file = createRemote<ScratchFile>(
-    () => `/api/scratch/file?${withPath(props.path)}&read=${props.reads}`,
+  const file = createRemote<DeskFile>(
+    () => `/api/desk/file?${withPath(props.path)}&read=${props.reads}`,
   );
   const [draft, setDraft] = createSignal<string | null>(null);
-  const raw = () => apiPath(`/api/scratch/raw?${withPath(props.path)}&read=${props.reads}`);
+  const raw = () => apiPath(`/api/desk/raw?${withPath(props.path)}&read=${props.reads}`);
   const isImage = () => file().mediaType.startsWith("image/");
 
   async function save(body: string): Promise<void> {
     const sent = { body, revision: file().revision };
-    await sendJson("PUT", `/api/scratch/file?${withPath(props.path)}`, sent);
+    await sendJson("PUT", `/api/desk/file?${withPath(props.path)}`, sent);
     setDraft(null);
     props.onChange();
   }
@@ -247,7 +247,7 @@ function FileViewer(props: { path: string; onChange: () => void; reads: number }
             when={file().isText}
             fallback={
               <p>
-                It is not text. <a href={raw()}>Open it</a>, or find it in .localhub/scratch/.
+                It is not text. <a href={raw()}>Open it</a>, or find it in .localhub/desk/.
               </p>
             }
           >
@@ -276,7 +276,7 @@ function MoveAndDelete(props: { path: string; isFolder: boolean; onChange: () =>
   const [isMoving, setIsMoving] = createSignal(false);
   const [isDeleting, setIsDeleting] = createSignal(false);
   const what = () => (props.isFolder ? "folder" : "file");
-  const hrefOf = (path: string) => scratchHref(props.isFolder ? { folder: path } : { file: path });
+  const hrefOf = (path: string) => deskHref(props.isFolder ? { folder: path } : { file: path });
   return (
     <>
       <Button onClick={() => setIsMoving(true)}>Rename or move</Button>
@@ -290,7 +290,7 @@ function MoveAndDelete(props: { path: string; isFolder: boolean; onChange: () =>
         initial={props.path}
         submitLabel="Move"
         onSave={async (path) => {
-          await sendJson("POST", "/api/scratch/move", { from: props.path, to: path });
+          await sendJson("POST", "/api/desk/move", { from: props.path, to: path });
           props.onChange();
           navigate(hrefOf(path));
         }}
@@ -303,9 +303,9 @@ function MoveAndDelete(props: { path: string; isFolder: boolean; onChange: () =>
         variant="danger"
         onConfirm={async () => {
           const recursive = props.isFolder ? "&recursive=1" : "";
-          await sendJson("DELETE", `/api/scratch?${withPath(props.path)}${recursive}`);
+          await sendJson("DELETE", `/api/desk?${withPath(props.path)}${recursive}`);
           props.onChange();
-          navigate(scratchHref({ folder: parentOf(props.path) }));
+          navigate(deskHref({ folder: parentOf(props.path) }));
         }}
         onClose={() => setIsDeleting(false)}
       >
@@ -320,19 +320,19 @@ function MoveAndDelete(props: { path: string; isFolder: boolean; onChange: () =>
 }
 
 function SearchResults(props: { query: string; reads: number }) {
-  const found = createRemote<{ hits: ScratchHit[] }>(
-    () => `/api/scratch/search?${new URLSearchParams({ q: props.query })}&read=${props.reads}`,
+  const found = createRemote<{ hits: DeskHit[] }>(
+    () => `/api/desk/search?${new URLSearchParams({ q: props.query })}&read=${props.reads}`,
   );
   return (
     <Show
       when={found().hits.length > 0}
       fallback={<EmptyState title={`Nothing has “${props.query}”`} />}
     >
-      <ul class="file-list scratch-hits" aria-label="Search results">
+      <ul class="file-list desk-hits" aria-label="Search results">
         <For each={found().hits}>
           {(hit) => (
             <li>
-              <a href={scratchHref({ file: hit.path })}>
+              <a href={deskHref({ file: hit.path })}>
                 <code>
                   {hit.path}
                   {hit.line === null ? "" : `:${hit.line}`}
@@ -358,7 +358,7 @@ interface PathDialogProps {
   onClose: () => void;
 }
 
-/** Asks for a path in .localhub/scratch/. Each opening starts from `initial`. */
+/** Asks for a path in .localhub/desk/. Each opening starts from `initial`. */
 function PathDialog(props: PathDialogProps) {
   const [path, setPath] = createSignal(() => props.initial);
   const isEmpty = () => path().trim() === "" || path().trim() === props.initial;
@@ -376,7 +376,7 @@ function PathDialog(props: PathDialogProps) {
     >
       <TextField
         label={props.label}
-        hint="Inside .localhub/scratch/; missing folders are made"
+        hint="Inside .localhub/desk/; missing folders are made"
         value={path()}
         onInput={setPath}
       />
@@ -413,7 +413,7 @@ function NewFileForm(props: {
     if (isEmpty()) return;
     const target = path().trim();
     const isDone = await task.run(() =>
-      sendJson("PUT", `/api/scratch/file?${withPath(target)}`, { body: body() }),
+      sendJson("PUT", `/api/desk/file?${withPath(target)}`, { body: body() }),
     );
     if (!isDone) return;
     props.onClose();

@@ -39,7 +39,7 @@ import { cleanName, Labels, sameName } from "./labels.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { Memory } from "./memory.ts";
-import { mediaTypeOf, Scratch } from "./scratch.ts";
+import { Desk, mediaTypeOf } from "./desk.ts";
 import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
 import { splitLines } from "./textDiff.ts";
 import { highlight } from "./highlight.ts";
@@ -70,7 +70,7 @@ export function createMockApi(
   const repository = new Repository(items);
   const labels = new Labels(items);
   const memory = new Memory(PATTERNS);
-  const scratch = new Scratch(now());
+  const desk = new Desk(now());
   checkConflicts();
   const commands = new Commands(options.clock ?? Date.now);
   seedCommands();
@@ -466,34 +466,34 @@ export function createMockApi(
     return null;
   }
 
-  /** `/api/scratch...`: the path is in the query, except for a move. */
-  async function answerScratch(request: Request, url: URL, part: string | undefined) {
+  /** `/api/desk...`: the path is in the query, except for a move. */
+  async function answerDesk(request: Request, url: URL, part: string | undefined) {
     const path = url.searchParams.get("path") ?? "";
     switch (`${request.method} ${part ?? ""}`) {
       case "GET ":
-        return Response.json(scratch.list(path));
+        return Response.json(desk.list(path));
       case "GET file":
-        return Response.json(scratch.view(path));
+        return Response.json(desk.view(path));
       case "GET raw":
-        return scratch.raw(path);
+        return desk.raw(path);
       case "GET search":
-        return Response.json(scratch.search(url.searchParams.get("q") ?? ""));
+        return Response.json(desk.search(url.searchParams.get("q") ?? ""));
       case "PUT file": {
         const body = (await request.json()) as Body;
         const seen = typeof body.revision === "string" ? body.revision : null;
-        scratch.write(path, String(body.body ?? ""), seen, now());
-        return changes(scratch.view(path));
+        desk.write(path, String(body.body ?? ""), seen, now());
+        return changes(desk.view(path));
       }
       case "POST folder":
-        scratch.makeFolder(path);
+        desk.makeFolder(path);
         return changes({ path });
       case "POST move": {
         const body = (await request.json()) as Body;
-        scratch.move(String(body.from ?? ""), String(body.to ?? ""));
+        desk.move(String(body.from ?? ""), String(body.to ?? ""));
         return changes({ path: body.to });
       }
       case "DELETE ":
-        scratch.delete(path, url.searchParams.has("recursive"));
+        desk.delete(path, url.searchParams.has("recursive"));
         return changes({ path });
     }
     throw noSuchPage(url);
@@ -1106,7 +1106,7 @@ export function createMockApi(
     if (root === "files" && request.method === "GET") return sendFile(Number(resource), url);
     const answer = await answerCommands(request, url.pathname.split("/").slice(2));
     if (answer) return answer;
-    if (resource === "scratch") return answerScratch(request, url, id);
+    if (resource === "desk") return answerDesk(request, url, id);
 
     switch (`${request.method} ${resource}`) {
       case "GET repository":

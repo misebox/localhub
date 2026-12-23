@@ -557,25 +557,25 @@ deletes them.
 - search matches any part of a pattern or its context, ignoring case.
 - Claude records and searches patterns as told by `lh hook session-start`.
 
-## scratch: files that are not committed
+## desk: files that are not committed
 
-`lh scratch` keeps the files of the project that are not committed: notes,
+`lh desk` keeps the files of the project that are not committed: notes,
 logs, research, data. They are plain files and folders in
-`.localhub/scratch/`, which any editor opens too. The Scratch page of
+`.localhub/desk/`, which any editor opens too. The Desk page of
 `lh serve` shows them (Markdown formatted, images shown) and makes, edits,
 moves, deletes and searches them.
 
-    lh scratch add notes/plan.md --body "# Plan"
-    lh scratch add logs/test.log --file test.log
-    lh scratch edit notes/plan.md --file plan.md
-    lh scratch list notes
-    lh scratch show notes/plan.md
-    lh scratch search plan
-    lh scratch mkdir research
-    lh scratch mv notes/plan.md research/plan.md
-    lh scratch delete research --recursive
+    lh desk add notes/plan.md --body "# Plan"
+    lh desk add logs/test.log --file test.log
+    lh desk edit notes/plan.md --file plan.md
+    lh desk list notes
+    lh desk show notes/plan.md
+    lh desk search plan
+    lh desk mkdir research
+    lh desk mv notes/plan.md research/plan.md
+    lh desk delete research --recursive
 
-- Paths are inside `.localhub/scratch/`. Absolute paths, `..` and symlinks
+- Paths are inside `.localhub/desk/`. Absolute paths, `..` and symlinks
   that lead outside it are refused. Missing folders are made on the way.
 - `add` fails if the file exists, `mv` never moves over another one, and
   `delete` deletes a folder only when it is empty unless `--recursive`.
@@ -615,7 +615,7 @@ Everything is in `.localhub/` at the repository root:
     policy.md               rules for all work (see `policy`)
     templates/proposal.md   the proposal template (see `policy`)
     memory/patterns.jsonl   remembered patterns
-    scratch/                files that are not committed (see `scratch`)
+    desk/                   files that are not committed (see `desk`)
     config                  settings (see `settings`)
     logs/                   the output of runs (see `commands`)
     worktrees/              worktrees made by `lh issue start --worktree`,
