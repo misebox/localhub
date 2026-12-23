@@ -43,7 +43,7 @@ pub fn show(arena: std.mem.Allocator, io: Io) !void {
     try cli.write(io, if (text.len > 0) text else "No policy. Write one with `lh policy set` or in the pages of `lh serve`.\n");
 }
 
-fn readText(arena: std.mem.Allocator, io: Io, path: []const u8) ![]const u8 {
+pub fn readText(arena: std.mem.Allocator, io: Io, path: []const u8) ![]const u8 {
     const full = try paths.fromInvocation(arena, path);
     return Io.Dir.cwd().readFileAlloc(io, full, arena, .limited(1 << 20)) catch |err|
         cli.fail(io, "cannot read {s}: {t}", .{ path, err });

@@ -8,6 +8,7 @@
 ├── lh.db                   issues, proposals, comments, events and attached files (tables in src/lib/schema/)
 ├── .gitignore              "*": keeps .localhub/ out of git
 ├── policy.md               rules for all work, given to each session by lh hook session-start
+├── templates/proposal.md   the template that new proposals start from
 ├── memory/patterns.jsonl   learned patterns (JSONL)
 ├── installed-files         SHA-256 of each file lh claude install last wrote, to detect user edits
 ├── permission.log          permission prompts, written by lh hook log-permission
@@ -47,6 +48,7 @@ src/
 │   ├── label.zig       lh label: rename, recolor and delete labels
 │   ├── memory.zig
 │   ├── policy.zig
+│   ├── template.zig    lh template: show or replace the proposal template
 │   ├── status.zig
 │   ├── config.zig      lh config get/set
 │   ├── guide.zig       lh guide (text in resources/guide.md)
@@ -64,7 +66,7 @@ src/
 │   ├── lists.zig       filtered, sorted lists in pages
 │   ├── diffs.zig       diffs with highlighted lines
 │   ├── repository.zig  commits, directories, files
-│   ├── project.zig     settings, branches, policy, patterns
+│   ├── project.zig     settings, branches, policy, templates, patterns
 │   ├── global.zig      the registered projects and the global settings, outside any project
 │   ├── conflicts.zig   showing and resolving conflicts
 │   ├── commands.zig    commands, runs and triggers
@@ -85,6 +87,8 @@ src/
 │   ├── cli.zig         stdout/stderr output, error exit
 │   ├── config.zig      key=value read/write, checked changes
 │   ├── policy.zig      policy.md read/write
+│   ├── templates.zig   templates/<kind>.md: the default text and the file
+│   ├── text_file.zig   a Markdown file replaced as a whole under a lock, with a revision
 │   ├── patterns.zig    patterns.jsonl: read, add, edit and forget under a lock, for the CLI and the API
 │   ├── date.zig        local date from /etc/localtime, UTC
 │   ├── db.zig          the database: open, transactions, queries
@@ -137,7 +141,7 @@ web/
 - `lh init` and `lh update` write only in `.localhub/`, whose `.gitignore` is `*`. lh writes no `.gitignore`, `.git/info/exclude` or git config
 - One `.localhub/` per project. Project commands change to the project root first, but git runs in the directory lh was started in, so in a git worktree inside the repository (one per agent, for example) branches and diffs are the worktree's while `.localhub/` is shared. `--root <path>` makes that folder both the project root and the directory git runs in
 - The only state outside projects is the global config `$XDG_CONFIG_HOME/localhub/config.json` (else `~/.config/localhub/`): the port and the registered projects (`src/lib/global_config.zig`). `lh init`, `lh update` and `lh uninstall` change it, and so do the dashboard and Global Settings. A change holds a nonblocking flock on `config.lock` beside it, reads, changes, and writes a temporary file that is renamed over the config; a held lock is an error, not a wait
-- config, policy.md and patterns.jsonl are replaced atomically
+- config, policy.md, templates/ and patterns.jsonl are replaced atomically
 - The version lives only in `build.zig.zon`; `build.zig` passes it to the code as `build_options.version`
 - `lh update` and `lh claude install` plan every change before writing, so `--dry-run` prints the same plan
 - A request to an agent is an `asked` event with no `ask_cancelled` or `seen` after it. `lh issue show` or `lh pr show` run by an agent adds `seen` and keeps the time in `visits`, in one transaction

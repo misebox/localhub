@@ -10,10 +10,10 @@ import type {
   FileContent,
   IssueType,
   ItemEvent,
-  Policy,
   Proposal,
   ProposalDiff,
   Repository as RepositoryView,
+  TextSetting,
   Tree,
   TriggerEvent,
   TriggerFields,
@@ -29,6 +29,7 @@ import {
   newEvent,
   newRecord,
   PATTERNS,
+  PROPOSAL_TEMPLATE,
   USER,
   type CommentRecord,
   type ItemRecord,
@@ -63,6 +64,7 @@ export function createMockApi(
   let { requireResolved = false } = options;
   let [projectName, baseBranch, deleteBranchOnMerge] = [options.name ?? "example", "", true];
   let policy = "- Write the tests with the change\n- Keep the dependencies few\n";
+  let proposalTemplate = PROPOSAL_TEMPLATE;
   const items = createItems();
   const repository = new Repository(items);
   const labels = new Labels(items);
@@ -462,19 +464,23 @@ export function createMockApi(
     return null;
   }
 
-  const viewPolicy = (): Policy => ({
-    body: policy,
-    bodyHtml: renderMarkdown(policy),
-    revision: fakeHash(policy),
-  });
+  /** The text that replaces `text`. `what`: such as "policy". */
+  function replaceText(text: string, body: Body, what: string): string {
+    if (body.revision !== fakeHash(text)) {
+      throw new RequestError(409, "edit_conflict", `the ${what} was changed after you opened it`);
+    }
+    revision++;
+    return typeof body.body === "string" ? body.body : text;
+  }
 
   function changePolicy(body: Body): Response {
-    if (body.revision !== viewPolicy().revision) {
-      throw new RequestError(409, "edit_conflict", "the policy was changed after you opened it");
-    }
-    policy = typeof body.body === "string" ? body.body : policy;
-    revision++;
-    return Response.json(viewPolicy());
+    policy = replaceText(policy, body, "policy");
+    return Response.json(viewText(policy));
+  }
+
+  function changeProposalTemplate(body: Body): Response {
+    proposalTemplate = replaceText(proposalTemplate, body, "template");
+    return Response.json(viewText(proposalTemplate));
   }
 
   function editItem(item: ItemRecord, body: Body): Response {
@@ -1056,9 +1062,15 @@ export function createMockApi(
       case "GET branches":
         return Response.json({ branches: listBranches() });
       case "GET policy":
-        return Response.json(viewPolicy());
+        return Response.json(viewText(policy));
       case "PUT policy":
         return changePolicy((await request.json()) as Body);
+      case "GET templates":
+        if (id !== "proposal") throw noSuchPage(url);
+        return Response.json(viewText(proposalTemplate));
+      case "PUT templates":
+        if (id !== "proposal") throw noSuchPage(url);
+        return changeProposalTemplate((await request.json()) as Body);
       case "GET patterns":
         return Response.json(memory.list());
       case "POST patterns":
@@ -1359,6 +1371,10 @@ function invalidState(item: ItemRecord, rule: string): RequestError {
   const mark = markOf(item);
   const state = mark === null ? item.state : `${item.state} (${mark})`;
   return new RequestError(409, "invalid_state", `#${item.id} is ${state}; ${rule}`);
+}
+
+function viewText(text: string): TextSetting {
+  return { body: text, bodyHtml: renderMarkdown(text), revision: fakeHash(text) };
 }
 
 function noSuchPage(url: URL): RequestError {

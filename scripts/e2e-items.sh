@@ -394,6 +394,7 @@ ok "$lh" pr close 6
 ok "$lh" pr reopen 6
 ok "$lh" pr show 6
 has "open (draft) proposal"
+lacks "## What"
 ok "$lh" pr list
 has "open (draft)    An idea"
 ok "$lh" pr delete 6

@@ -119,7 +119,7 @@ has "not a localhub project"
 # --help anywhere shows help and runs nothing.
 for cmd in init update uninstall issue "issue show" "issue edit" "issue close" "issue reopen" "issue delete" "issue history" \
     pr "pr show" "pr edit" "pr close" comment "comment add" "comment reply" "comment edit" "comment delete" "comment resolve" \
-    "comment unresolve" "comment react" attach agent "agent ask" "agent wait" memory policy label status settings config guide \
+    "comment unresolve" "comment react" attach agent "agent ask" "agent wait" memory policy template label status settings config guide \
     claude "claude install" "claude uninstall" hook "hook generate" "hook safe-rm" "hook check-deny" "hook track" "hook flush" \
     "hook ask-watch" "hook session-start" "hook log-permission" "hook run-job" show edit delete history close reopen; do
     # shellcheck disable=SC2086 # a command and its verb
@@ -163,6 +163,7 @@ ok "$lh" init --dry-run
 has "Dry run"
 has "create     .localhub/config"
 has "create     .localhub/.gitignore"
+has "create     .localhub/templates/proposal.md"
 absent .localhub
 ng "$lh" init a b
 absent .localhub
@@ -197,6 +198,35 @@ ok "$lh" update
 has "update     .localhub/.gitignore"
 [ "$(cat .localhub/.gitignore)" = "*" ] || fail "update did not write .localhub/.gitignore"
 clean
+
+# init writes the default proposal template; update writes it only when it is missing.
+contains .localhub/templates/proposal.md "## What"
+ok "$lh" template proposal
+has "## Tests"
+ok "$lh" template proposal --json
+has_json '"body":"## What\n'
+ok "$lh" template set proposal "## Summary"
+ok "$lh" update
+lacks "templates"
+ok "$lh" template proposal
+has "## Summary"
+lacks "## What"
+mv .localhub/templates/proposal.md "$work/proposal.md"
+ok "$lh" template proposal
+has "## What"
+ok "$lh" update --dry-run
+has "create     .localhub/templates/proposal.md"
+absent .localhub/templates/proposal.md
+ok "$lh" update
+contains .localhub/templates/proposal.md "## What"
+ok "$lh" template set proposal --file "$work/proposal.md"
+has "Saved the proposal template"
+contains .localhub/templates/proposal.md "## Summary"
+ng "$lh" template
+ng "$lh" template issue
+has "unknown template: issue"
+ng "$lh" template set proposal
+ng "$lh" template set proposal --file
 
 # update records the version of lh that ran it.
 cp .localhub/config "$work/config"
@@ -279,13 +309,14 @@ ok "$lh" policy set ""
 ok "$lh" policy --json
 has_json '{"body":"","bodyHtml":'
 ok "$lh" settings
-headings=$(grep -E '^(Policy|Memory|Commands|Triggers|Labels|General):$' "$out" | tr '\n' ' ')
-[ "$headings" = "Policy: Memory: Commands: Triggers: Labels: General: " ] || fail "settings headings: $headings"
+headings=$(grep -E '^(Policy|Proposal template|Memory|Commands|Triggers|Labels|General):$' "$out" | tr '\n' ' ')
+[ "$headings" = "Policy: Proposal template: Memory: Commands: Triggers: Labels: General: " ] || fail "settings headings: $headings"
 has "No policy."
 has "base_branch = main"
 ok "$lh" settings --json
 has_json '"memory":{"total":'
 has '"commands":{"commands":['
+has '"templates":{"proposal":{"body":'
 has '"config":{"repositoryName":'
 ng "$lh" settings extra
 

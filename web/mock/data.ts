@@ -73,6 +73,20 @@ export interface ItemRecord {
 
 type Draft = Partial<Omit<ItemRecord, "id" | "kind" | "title">>;
 
+/** As src/resources/proposal-template.md. */
+export const PROPOSAL_TEMPLATE = `## What
+
+What changes, in a few lines or a list.
+
+## Why
+
+The reason: the issue, a bug, a request.
+
+## Tests
+
+What was run and what was checked. For a change on screen, a screenshot.
+`;
+
 export const PATTERNS: readonly Pattern[] = [
   {
     id: "p002",

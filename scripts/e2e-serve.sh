@@ -484,6 +484,16 @@ http 200 GET $api/policy
 has '"body":"# Rules\n"'
 ng "$lh" policy set --file
 ng "$lh" policy nope
+
+http 200 GET $api/templates/proposal
+revision=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' "$out")
+http 200 PUT $api/templates/proposal "{\"body\":\"## Changes\",\"revision\":\"$revision\"}"
+has '"body":"## Changes\n"'
+http 409 PUT $api/templates/proposal "{\"body\":\"## Other\",\"revision\":\"$revision\"}"
+has '"code":"edit_conflict"'
+http 404 GET $api/templates/issue
+ok "$lh" template proposal
+has "## Changes"
 printf '{"cwd":"%s"}' "$PWD" | "$lh" hook session-start >"$out" || fail "session-start failed"
 has "# Rules"
 

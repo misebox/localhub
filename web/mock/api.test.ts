@@ -8,10 +8,10 @@ import type {
   Item,
   ItemList,
   Pattern,
-  Policy,
   Proposal,
   ProposalDiff,
   ProposalSummary,
+  TextSetting,
 } from "../src/api/types.ts";
 import { createMockApi } from "./api.ts";
 
@@ -452,7 +452,21 @@ test("a pattern is added first, edited and forgotten", async () => {
 
 test("a policy saved over a newer one is refused", async () => {
   const handle = createMockApi();
-  const { revision } = (await send(handle, "GET", "policy")).body as Policy;
+  const { revision } = (await send(handle, "GET", "policy")).body as TextSetting;
   expect((await send(handle, "PUT", "policy", { body: "- One", revision })).status).toBe(200);
   expect((await send(handle, "PUT", "policy", { body: "- Two", revision })).status).toBe(409);
+});
+
+test("the proposal template is read and replaced", async () => {
+  const handle = createMockApi();
+  const shown = (await send(handle, "GET", "templates/proposal")).body as TextSetting;
+  expect(shown.body).toContain("## What");
+  const saved = await send(handle, "PUT", "templates/proposal", {
+    body: "## Summary\n",
+    revision: shown.revision,
+  });
+  expect((saved.body as TextSetting).body).toBe("## Summary\n");
+  const stale = { body: "- Two", revision: shown.revision };
+  expect((await send(handle, "PUT", "templates/proposal", stale)).status).toBe(409);
+  expect((await send(handle, "GET", "templates/issue")).status).toBe(404);
 });

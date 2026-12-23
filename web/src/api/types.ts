@@ -647,8 +647,8 @@ export interface Triggers {
   maxCount: number;
 }
 
-/** The rules for all work in the project. */
-export interface Policy {
+/** A Markdown text of the project that is edited as a whole: the policy, or a template. */
+export interface TextSetting {
   body: string;
   bodyHtml: string;
   /** Changes with the text. */

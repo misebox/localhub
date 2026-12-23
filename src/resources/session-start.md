@@ -25,7 +25,7 @@
 
    ラベルはユーザーが自分の軸で issue をまとめるためのもの。付けるときは `lh label list` にあるものを使い、頼まれない限り新しいラベルを作らない。
 2. `lh issue start <id>` でブランチを作って切り替え、実装して commit する
-3. `lh pr create --body "何を、なぜ変え、どう確かめたか"` で proposal を作る（issue とタイトルは、ブランチから決まる）
+3. `lh pr create --body "何を、なぜ変え、どう確かめたか"` で proposal を作る（issue とタイトルは、ブランチから決まる）。本文は `lh template proposal` の雛形から書き始め、変更に合わせて節を削ったり足したりする
 4. `lh pr diff <id>` で変更を見直し、`lh comment add <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
 5. 直して commit し、`lh comment resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
 6. ユーザーの指示があれば `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）。指示なしで実行してよいのは、下の自律作業のときだけ

@@ -18,6 +18,7 @@ const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
 const repository = @import("repository.zig");
+const templates = @import("../lib/templates.zig");
 const triggering = @import("../lib/triggering.zig");
 
 const Allocator = std.mem.Allocator;
@@ -146,6 +147,9 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("repository")) return try project.viewRepository(app);
     if (parts.match("branches")) return try project.listBranches(app);
     if (parts.match("policy")) return try project.viewPolicy(app);
+    if (parts.match("templates/*")) {
+        return try project.viewTemplate(app, std.meta.stringToEnum(templates.Kind, parts.all[1]) orelse return null);
+    }
     if (parts.match("patterns")) return try project.listPatterns(app);
     if (parts.match("items")) return try lists.answer(context, query);
     if (parts.match("items/#")) return try items_view.view(context, parts.number(1), .{});
@@ -242,7 +246,11 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
         return try project.changeSettings(app, try parse(context, project.SettingsBody, request));
     }
     if (request.method == .PUT and parts.match("policy")) {
-        return try project.changePolicy(app, try parse(context, project.PolicyBody, request));
+        return try project.changePolicy(app, try parse(context, project.TextBody, request));
+    }
+    if (request.method == .PUT and parts.match("templates/*")) {
+        const kind = std.meta.stringToEnum(templates.Kind, parts.all[1]) orelse return null;
+        return try project.changeTemplate(app, kind, try parse(context, project.TextBody, request));
     }
     if (request.method == .POST and parts.match("patterns")) {
         return try project.addPattern(app, try parse(context, project.PatternBody, request));

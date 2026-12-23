@@ -2,7 +2,7 @@ import { useNavigate } from "@solidjs/router";
 import { createMemo, createSignal, Loading, untrack } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { Branch, ItemRef, Proposal } from "../api/types.ts";
+import type { Branch, ItemRef, Proposal, TextSetting } from "../api/types.ts";
 import { PageForm } from "../components/PageForm.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { IssueLinks } from "../item/LinkedIssues.tsx";
@@ -11,17 +11,18 @@ import { Checkbox, Select, Skeleton, TextArea, TextField } from "../ui";
 
 export function NewProposalPage() {
   const list = createRemote<{ branches: Branch[] }>(() => "/api/branches");
+  const template = createRemote<TextSetting>(() => "/api/templates/proposal");
   return (
     <>
       <PageTitle text="New proposal" />
       <Loading fallback={<Skeleton height="16rem" />}>
-        <ProposalForm branches={list().branches} />
+        <ProposalForm branches={list().branches} template={template().body} />
       </Loading>
     </>
   );
 }
 
-function ProposalForm(props: { branches: readonly Branch[] }) {
+function ProposalForm(props: { branches: readonly Branch[]; template: string }) {
   const navigate = useNavigate();
   const candidates = () =>
     props.branches.filter(({ name, baseBranch, proposal }) => name !== baseBranch && !proposal);
@@ -39,7 +40,8 @@ function ProposalForm(props: { branches: readonly Branch[] }) {
     return issue ? [issue] : [];
   });
   const [title, setTitle] = createSignal("");
-  const [body, setBody] = createSignal("");
+  // Starts from the template; a later change of the template keeps what is written.
+  const [body, setBody] = createSignal(untrack(() => props.template));
   const [isDraft, setIsDraft] = createSignal(false);
 
   const hasBranch = () => branchName() !== "";
