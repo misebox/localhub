@@ -1,4 +1,4 @@
-//! The scratch files of a project: plain files and folders in .localhub/scratch/,
+//! The desk of a project: plain files and folders in .localhub/desk/,
 //! which are not committed. Paths are relative to that folder; "" is the folder.
 
 const std = @import("std");
@@ -11,14 +11,14 @@ const text_file = @import("text_file.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-pub const dir = paths.localhub_dir ++ "/scratch";
+pub const dir = paths.localhub_dir ++ "/desk";
 /// The most a file can have to be written or read whole.
 pub const max_size = 16 << 20;
 /// Larger files are not searched.
 pub const max_search_size = 1 << 20;
 /// A file with a NUL byte in this many first bytes is not text.
 const binary_check_size = 8000;
-const lock_path = paths.localhub_dir ++ "/tmp/scratch.lock";
+const lock_path = paths.localhub_dir ++ "/tmp/desk.lock";
 
 /// A checked path: `path` as the user means it, `full` from the project's root.
 pub const Place = struct {
@@ -67,7 +67,7 @@ fn resolveIn(arena: Allocator, io: Io, folder: []const u8, path: []const u8) !Pl
             },
             else => return err,
         };
-        if (!isInside(real, top)) return error.OutsideScratch;
+        if (!isInside(real, top)) return error.OutsideDesk;
         return place;
     }
 }
@@ -258,10 +258,10 @@ test clean {
 }
 
 test isInside {
-    try testing.expect(isInside("/p/.localhub/scratch", "/p/.localhub/scratch"));
-    try testing.expect(isInside("/p/.localhub/scratch/a", "/p/.localhub/scratch"));
-    try testing.expect(!isInside("/p/.localhub/scratch2", "/p/.localhub/scratch"));
-    try testing.expect(!isInside("/p/.localhub", "/p/.localhub/scratch"));
+    try testing.expect(isInside("/p/.localhub/desk", "/p/.localhub/desk"));
+    try testing.expect(isInside("/p/.localhub/desk/a", "/p/.localhub/desk"));
+    try testing.expect(!isInside("/p/.localhub/desk2", "/p/.localhub/desk"));
+    try testing.expect(!isInside("/p/.localhub", "/p/.localhub/desk"));
 }
 
 test isText {
@@ -289,18 +289,18 @@ test "resolveIn refuses symlinks that lead outside, and list and search read the
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, "scratch/notes");
-    try tmp.dir.writeFile(io, .{ .sub_path = "scratch/notes/Plan.md", .data = "# Plan\nship the plan\n" });
-    try tmp.dir.writeFile(io, .{ .sub_path = "scratch/image.png", .data = "PNG\x00plan" });
+    try tmp.dir.createDirPath(io, "desk/notes");
+    try tmp.dir.writeFile(io, .{ .sub_path = "desk/notes/Plan.md", .data = "# Plan\nship the plan\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "desk/image.png", .data = "PNG\x00plan" });
     try tmp.dir.writeFile(io, .{ .sub_path = "secret", .data = "plan" });
-    try tmp.dir.symLink(io, "..", "scratch/out", .{ .is_directory = true });
-    try tmp.dir.symLink(io, "notes", "scratch/inside", .{ .is_directory = true });
-    const folder = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/scratch", .{tmp.sub_path});
+    try tmp.dir.symLink(io, "..", "desk/out", .{ .is_directory = true });
+    try tmp.dir.symLink(io, "notes", "desk/inside", .{ .is_directory = true });
+    const folder = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}/desk", .{tmp.sub_path});
 
     try testing.expectEqualStrings("notes/new/a.md", (try resolveIn(arena, io, folder, "notes/new/a.md")).path);
     try testing.expectEqualStrings("inside/Plan.md", (try resolveIn(arena, io, folder, "inside/Plan.md")).path);
     for ([_][]const u8{ "out", "out/secret", "out/new/a.md" }) |path| {
-        try testing.expectError(error.OutsideScratch, resolveIn(arena, io, folder, path));
+        try testing.expectError(error.OutsideDesk, resolveIn(arena, io, folder, path));
     }
     try testing.expectError(error.InvalidPath, resolveIn(arena, io, folder, "../secret"));
 
