@@ -247,7 +247,7 @@ const Reply = struct {
     headers: []const Header = &.{},
 };
 
-/// "/projects/x/3" is "x" and "/3".
+/// "/projects/x/issues/3" is "x" and "/issues/3".
 const ProjectPath = struct {
     url_name: []const u8,
     /// "" or "/..."
@@ -575,7 +575,8 @@ const Server = struct {
         if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "this page can only be read");
         for ([_][]const u8{ "/", "/settings", "/activity" }) |global| if (std.mem.eql(u8, path, global)) return page;
         const at = ProjectPath.of(path, "/projects/") orelse return redirect(arena, "/", null);
-        if (!std.mem.startsWith(u8, at.rest, "/files/") and !isOldPage(at.rest)) return page;
+        const item_page = ItemPage.of(at.rest);
+        if (!std.mem.startsWith(u8, at.rest, "/files/") and item_page == null) return page;
 
         const config = server.readConfig(arena) catch return page;
         const index = config.findByUrlName(at.url_name) orelse return page;
@@ -583,8 +584,8 @@ const Server = struct {
         var app = server.openProject(arena, &time, config.projects[index]) catch return page;
         defer app.close();
         if (std.mem.startsWith(u8, at.rest, "/files/")) return sendFile(&app, request, at.rest, config.projects[index].path);
-        const new = try oldPage(&app, at.rest) orelse return page;
-        return redirect(arena, try std.mem.concat(arena, u8, &.{ app.base, new }), null);
+        const new = try (item_page orelse return page).canonical(&app) orelse return page;
+        return redirect(arena, try std.mem.concat(arena, u8, &.{ app.base, new, request.target[path.len..] }), null);
     }
 
     fn replyToApi(server: *Server, arena: Allocator, request: Request) !Reply {
@@ -1022,22 +1023,45 @@ fn assetOf(path: []const u8) ?Reply {
     return null;
 }
 
-fn isOldPage(path: []const u8) bool {
-    return std.mem.startsWith(u8, path, "/issues/") or std.mem.startsWith(u8, path, "/reviews/");
-}
+/// A page of an item in a project by its number: "/issues/3", "/proposals/3/files",
+/// or "/3" and "/reviews/2" of an older lh.
+const ItemPage = struct {
+    under: Under,
+    number: u32,
+    /// "" or "/...", such as "/files".
+    rest: []const u8,
 
-/// Where a page of an older lh is now, in the project: "/issues/3" and "/reviews/2".
-fn oldPage(app: *App, path: []const u8) !?[]const u8 {
-    const slash = std.mem.findScalarLast(u8, path, '/') orelse return null;
-    const number = std.fmt.parseInt(u32, path[slash + 1 ..], 10) catch return null;
-    const id = if (std.mem.eql(u8, path[0..slash], "/issues"))
-        number
-    else if (std.mem.eql(u8, path[0..slash], "/reviews"))
-        try db_mod.proposals.findByReview(&app.db, app.arena, number) orelse return null
-    else
+    const Under = enum { issues, proposals, reviews, none };
+
+    fn of(path: []const u8) ?ItemPage {
+        inline for (.{ Under.issues, Under.proposals, Under.reviews, Under.none }) |under| {
+            const prefix = if (under == .none) "/" else "/" ++ @tagName(under) ++ "/";
+            if (std.mem.startsWith(u8, path, prefix)) {
+                const tail = path[prefix.len..];
+                const end = std.mem.findScalar(u8, tail, '/') orelse tail.len;
+                if (end == 0 or std.mem.findNone(u8, tail[0..end], "0123456789") != null) return null;
+                const number = std.fmt.parseInt(u32, tail[0..end], 10) catch return null;
+                return .{ .under = under, .number = number, .rest = tail[end..] };
+            }
+        }
         return null;
-    return try std.fmt.allocPrint(app.arena, "/{d}", .{id});
-}
+    }
+
+    /// The page of the item's kind, or null if it is this one or there is no such item.
+    fn canonical(at: ItemPage, app: *App) !?[]const u8 {
+        const id = if (at.under == .reviews)
+            try db_mod.proposals.findByReview(&app.db, app.arena, at.number) orelse return null
+        else
+            at.number;
+        const kind = try db_mod.items.findKind(&app.db, app.arena, id) orelse return null;
+        const is_same = switch (kind) {
+            .issue => at.under == .issues,
+            .proposal => at.under == .proposals,
+        };
+        if (is_same) return null;
+        return try std.fmt.allocPrint(app.arena, "/{t}s/{d}{s}", .{ kind, id, at.rest });
+    }
+};
 
 // ---- Attached files ----
 
@@ -1185,12 +1209,25 @@ test checkAccess {
 }
 
 test ProjectPath {
-    const at = ProjectPath.of("/projects/my-app/3", "/projects/") orelse return error.TestUnexpectedResult;
+    const at = ProjectPath.of("/projects/my-app/issues/3", "/projects/") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("my-app", at.url_name);
-    try testing.expectEqualStrings("/3", at.rest);
+    try testing.expectEqualStrings("/issues/3", at.rest);
     try testing.expectEqualStrings("", (ProjectPath.of("/projects/x", "/projects/") orelse return error.TestUnexpectedResult).rest);
     try testing.expectEqual(null, ProjectPath.of("/projects/", "/projects/"));
     try testing.expectEqual(null, ProjectPath.of("/issues", "/projects/"));
+}
+
+test ItemPage {
+    const tab = ItemPage.of("/proposals/12/files") orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(.proposals, tab.under);
+    try testing.expectEqual(12, tab.number);
+    try testing.expectEqualStrings("/files", tab.rest);
+    try testing.expectEqual(.none, (ItemPage.of("/3") orelse return error.TestUnexpectedResult).under);
+    try testing.expectEqual(.reviews, (ItemPage.of("/reviews/2") orelse return error.TestUnexpectedResult).under);
+    try testing.expectEqual(null, ItemPage.of("/issues/new"));
+    try testing.expectEqual(null, ItemPage.of("/issues"));
+    try testing.expectEqual(null, ItemPage.of("/files/5/a.webp"));
+    try testing.expectEqual(null, ItemPage.of("/+3"));
 }
 
 test parseRange {

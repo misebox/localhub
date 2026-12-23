@@ -135,7 +135,7 @@ function OpenPanel(props: OpenPanelProps) {
           </li>
           <Show when={unresolved() > 0}>
             <li>
-              <a href={itemHref(props.proposal.id, FIRST_UNRESOLVED)}>
+              <a href={itemHref("proposal", props.proposal.id, FIRST_UNRESOLVED)}>
                 {formatCount(unresolved(), "unresolved comment")}
               </a>
             </li>
@@ -143,7 +143,7 @@ function OpenPanel(props: OpenPanelProps) {
         </ul>
         <Show when={props.proposal.mergeability.status === "conflicting"}>
           <p>
-            <a href={itemHref(props.proposal.id, "/conflicts")}>Resolve conflicts</a>
+            <a href={itemHref("proposal", props.proposal.id, "/conflicts")}>Resolve conflicts</a>
           </p>
         </Show>
         <Show when={props.proposal.headCommit === null}>

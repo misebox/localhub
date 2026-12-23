@@ -122,7 +122,7 @@ http 400 GET $api/items
 http 400 GET "$api/items?kind=issue&page=x"
 http 400 GET "$api/items?kind=issue&state=blocked"
 http 200 GET $api/items/1
-has '"bodyHtml":"<p>See <code>code</code> and <a href=\"/projects/serve/2\">#2</a></p>"'
+has '"bodyHtml":"<p>See <code>code</code> and <a href=\"/projects/serve/issues/2\">#2</a></p>"'
 has '"dependents":[{"id":2,"title":"Second","state":"open","mark":null}]'
 http 404 GET $api/items/99
 has '{"error":{"code":"not_found","message":"there is no #99"}}'
@@ -137,7 +137,7 @@ has '"total":2,"counts":{"open":2,"closed":0,"all":2}'
 ok "$lh" pr list --state all --json
 has '"items":[]'
 ok "$lh" issue show 1 --web --no-open
-has "/auth/$token?next=/projects/serve/1"
+has "/auth/$token?next=/projects/serve/issues/1"
 ok "$lh" issue list --web --no-open
 has "next=/projects/serve/issues%3Fstate%3Dopen"
 ng "$lh" issue show 99 --web --no-open
@@ -528,6 +528,9 @@ has "content-security-policy: sandbox"
 http 400 GET "$api/desk/file?path=../config"
 has "invalid path"
 http 404 GET "$api/desk/file?path=notes/plan.md"
+# A reference goes to the page of the item's kind; an unknown number stays as it is.
+http 200 PUT "$api/desk/file?path=research/refs.md" "{\"body\":\"#1 #$id.2 #99\"}"
+has "<a href=\\\"/projects/serve/issues/1\\\">#1</a> <a href=\\\"/projects/serve/proposals/$id#2\\\">#$id.2</a> <a href=\\\"/projects/serve/99\\\">#99</a>"
 http 409 DELETE "$api/desk?path=research"
 http 200 DELETE "$api/desk?path=research&recursive=1"
 absent .localhub/desk/research
@@ -554,8 +557,23 @@ http 404 DELETE $api/patterns/p003
 
 # ── all projects ──────────────────────────────────────────────────────
 global="$XDG_CONFIG_HOME/localhub/config.json"
-http 303 GET /projects/serve/issues/1
-has "location: /projects/serve/1"
+# Item pages are by kind; "/1" and the other kind's page go to the page of the item's kind.
+http 200 GET /projects/serve/issues/1
+has '<div id="app">'
+http 200 GET "/projects/serve/proposals/$id/files"
+has '<div id="app">'
+http 303 GET /projects/serve/1
+has "location: /projects/serve/issues/1"$'\r'
+http 303 GET "/projects/serve/$id/files?from=a"
+has "location: /projects/serve/proposals/$id/files?from=a"$'\r'
+http 303 GET /projects/serve/proposals/1
+has "location: /projects/serve/issues/1"$'\r'
+http 303 GET "/projects/serve/issues/$id/commits"
+has "location: /projects/serve/proposals/$id/commits"$'\r'
+http 200 GET /projects/serve/issues/99
+has '<div id="app">'
+ok "$lh" pr show "$id" --web --no-open
+has "next=/projects/serve/proposals/$id"
 http 200 GET /api/projects
 has '{"name":"serve","urlName":"serve","path":"'
 has '"repositoryName":"New name","isVisible":true,"openIssues":3,"openProposals":2,"lastActivityAt":"'

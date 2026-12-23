@@ -246,8 +246,8 @@ fn show(app: *App, args: *Args) !void {
     }
     page.check(app.io);
     if (page.web) {
-        _ = try items.get(&app.db, app.arena, target.item);
-        return web.open(app, try std.fmt.allocPrint(app.arena, "/{d}", .{target.item}), page);
+        const item = try items.get(&app.db, app.arena, target.item);
+        return web.open(app, try std.fmt.allocPrint(app.arena, "/{t}s/{d}", .{ item.kind, item.id }), page);
     }
     const visit = try visit_mod.start(app, target.item);
     return if (is_json) print_json.item(app, target.item, visit) else show_mod.show(app, target.item, visit);

@@ -1,7 +1,7 @@
 import { createSignal, For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
 import { createRemote } from "../api/createRemote.ts";
-import type { Branch, Command, ItemRef } from "../api/types.ts";
+import type { Branch, Command, ItemKind, ItemRef } from "../api/types.ts";
 import { itemHref } from "../paths.ts";
 import { RunOnBranch } from "../commands/RunControls.tsx";
 import { Age } from "../components/Age.tsx";
@@ -61,9 +61,13 @@ export function BranchesPage() {
     {
       key: "proposals",
       header: "Proposals",
-      render: (_, branch) => <Refs items={branch.proposals} />,
+      render: (_, branch) => <Refs kind="proposal" items={branch.proposals} />,
     },
-    { key: "issues", header: "Issues", render: (_, branch) => <Refs items={branch.issues} /> },
+    {
+      key: "issues",
+      header: "Issues",
+      render: (_, branch) => <Refs kind="issue" items={branch.issues} />,
+    },
     {
       key: "run",
       header: "Run",
@@ -195,12 +199,12 @@ function AddBranchForm(props: AddBranchProps) {
   );
 }
 
-function Refs(props: { items: readonly ItemRef[] }) {
+function Refs(props: { kind: ItemKind; items: readonly ItemRef[] }) {
   return (
     <span class="ref-list">
       <For each={props.items}>
         {(item) => (
-          <a href={itemHref(item.id)} title={item.title}>
+          <a href={itemHref(props.kind, item.id)} title={item.title}>
             #{item.id} <ItemStateLabel state={item.state} mark={item.mark} />
           </a>
         )}

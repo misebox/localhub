@@ -146,6 +146,13 @@ pub fn find(db: *Db, arena: Allocator, id: u32) !?Item {
     , .{id});
 }
 
+/// Null if there is no such item.
+pub fn findKind(db: *Db, arena: Allocator, id: u32) !?Kind {
+    const Row = struct { kind: Kind };
+    const row = try db.first(arena, Row, "SELECT kind FROM items WHERE id = ?", .{id});
+    return if (row) |found| found.kind else null;
+}
+
 pub fn get(db: *Db, arena: Allocator, id: u32) !Item {
     return try find(db, arena, id) orelse db.refuse(error.NotFound, "there is no #{d}", .{id});
 }

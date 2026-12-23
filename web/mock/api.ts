@@ -82,6 +82,7 @@ export function createMockApi(
     if (!item) throw new RequestError(404, "not_found", `There is no #${id}`);
     return item;
   };
+  const kindOf = (id: number) => items.find((i) => i.id === id)?.kind;
 
   const findAttachment = (id: number) => {
     for (const item of items) {
@@ -931,7 +932,8 @@ export function createMockApi(
     const { ref, path, text, bytes, mediaType } = readFile(params);
     const isBinaryFile = isBinary(text);
     const lines = isBinaryFile ? [] : splitLines(text).map(highlight);
-    const html = !isBinaryFile && /\.(md|markdown)$/i.test(path) ? renderMarkdown(text) : null;
+    const html =
+      !isBinaryFile && /\.(md|markdown)$/i.test(path) ? renderMarkdown(text, kindOf) : null;
     const size = new Blob([bytes]).size;
     return { ref, path, size, mediaType, isBinary: isBinaryFile, lines, html };
   }
@@ -1083,7 +1085,7 @@ export function createMockApi(
     const isMarkdown = attachment.mediaType === "text/markdown";
     return Response.json({
       sourceHtml: escapeHtml(source),
-      bodyHtml: isMarkdown ? renderMarkdown(source) : null,
+      bodyHtml: isMarkdown ? renderMarkdown(source, kindOf) : null,
     });
   }
 

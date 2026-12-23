@@ -30,7 +30,7 @@ export function ItemHeader(props: { actions?: JSX.Element; tabs?: JSX.Element })
   const canEdit = () => !item.isDeleted && session.canEdit(item.author);
   const canDelete = () => !item.isDeleted && session.isOwn(item.author);
   const kindName = () => (item.kind === "proposal" ? "Proposal" : "Issue");
-  const bodyPage = () => itemHref(item.id);
+  const bodyPage = () => itemHref(item.kind, item.id);
   // The text, with the button to save, is only on one of the tabs.
   const shownDraft = () => (location.pathname === bodyPage() ? session.draft() : null);
 

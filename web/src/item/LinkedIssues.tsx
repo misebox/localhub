@@ -72,6 +72,7 @@ export function IssueLinks(props: IssueLinksProps) {
     >
       <Show when={props.issues.length > 0} fallback={<p class="muted">None</p>}>
         <ItemRefs
+          kind="issue"
           items={props.issues}
           opensTab={props.opensTab ?? false}
           action={(issue) => (

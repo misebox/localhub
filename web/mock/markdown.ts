@@ -1,3 +1,5 @@
+import type { ItemKind } from "../src/api/types.ts";
+
 const IMAGE = /!\[([^\]]*)\]\((\/files\/[^)\s]+)\)/g;
 const LINK = /(?<!!)\[([^\]]+)\]\((\/[^)\s]+|https?:\/\/[^)\s]+)\)/g;
 const ITEM = /(^|[\s(])#(\d+)(?:\.(\d+))?\b/g;
@@ -13,8 +15,25 @@ const EM = /(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])/g;
 const DEL = /~~(?=\S)(.+?)(?<=\S)~~/g;
 const TASK = /^\[([ xX])\] /;
 
-/** Enough Markdown for the mock data: paragraphs, lists, task lists, quotes, code, emphasis, links, images, rules, details. */
-export function renderMarkdown(source: string): string {
+/** Where a reference's path goes in an href, till its kind is known. */
+const REF = "\uE000";
+const REF_HREF = /\uE000(\d+)/g;
+
+/**
+ * Enough Markdown for the mock data: paragraphs, lists, task lists, quotes, code, emphasis, links, images, rules, details.
+ * "#3" goes to the page of its kind, or to "/3" if `kindOf` does not know it.
+ */
+export function renderMarkdown(
+  source: string,
+  kindOf: (id: number) => ItemKind | undefined = () => undefined,
+): string {
+  return renderSource(source).replace(REF_HREF, (_, id: string) => {
+    const kind = kindOf(Number(id));
+    return kind ? `/${kind}s/${id}` : `/${id}`;
+  });
+}
+
+function renderSource(source: string): string {
   const lines = source.split("\n");
   let isCode = false;
   for (const [i, line] of lines.entries()) {
@@ -51,8 +70,8 @@ function renderDetails(open: RegExpExecArray, lines: string[]): string {
     }
   }
   const title = summary === undefined ? "" : `<summary>${renderInline(summary)}</summary>`;
-  const rest = renderMarkdown(lines.slice(end + 1).join("\n"));
-  return `<details${open[1] ?? ""}>${title}${renderMarkdown(body.join("\n"))}</details>${rest}`;
+  const rest = renderSource(lines.slice(end + 1).join("\n"));
+  return `<details${open[1] ?? ""}>${title}${renderSource(body.join("\n"))}</details>${rest}`;
 }
 
 function renderPlain(source: string): string {
@@ -163,6 +182,6 @@ function renderImgTag(tag: string): string {
 
 function renderItemLink(_: string, before: string, id: string, comment?: string): string {
   const label = comment ? `#${id}.${comment}` : `#${id}`;
-  const href = comment ? `/${id}#${comment}` : `/${id}`;
+  const href = comment ? `${REF}${id}#${comment}` : `${REF}${id}`;
   return `${before}<a href="${href}">${label}</a>`;
 }

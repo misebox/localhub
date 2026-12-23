@@ -134,5 +134,5 @@ test "State.url" {
     defer arena.deinit();
     const state: State = .{ .port = 4000, .token = "abc", .auth = true };
     try std.testing.expectEqualStrings("http://127.0.0.1:4000/auth/abc", try state.url(arena.allocator(), "/"));
-    try std.testing.expectEqualStrings("http://127.0.0.1:4000/auth/abc?next=/3", try state.url(arena.allocator(), "/3"));
+    try std.testing.expectEqualStrings("http://127.0.0.1:4000/auth/abc?next=/issues/3", try state.url(arena.allocator(), "/issues/3"));
 }

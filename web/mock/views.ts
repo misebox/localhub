@@ -3,6 +3,7 @@ import type {
   CommentPosition,
   IssueSummary,
   Item,
+  ItemKind,
   ItemMark,
   ItemRef,
   ProposalSummary,
@@ -68,13 +69,14 @@ export function viewItem(
     all
       .filter((other) => !other.isDeleted && isIncluded(other))
       .map((other) => viewRef(other, all));
+  const kindOf = (id: number) => all.find((other) => other.id === id)?.kind;
   const base = {
     id: item.id,
     title: item.title,
     body: item.isDeleted ? null : item.body,
-    bodyHtml: item.isDeleted ? null : renderMarkdown(item.body),
+    bodyHtml: item.isDeleted ? null : renderMarkdown(item.body, kindOf),
     reactions: viewReactions(item, null),
-    comments: item.comments.map((comment) => viewComment(item, comment, repository)),
+    comments: item.comments.map((comment) => viewComment(item, comment, repository, kindOf)),
     events: item.events,
     attachments: item.attachments.map(({ id, name, mediaType, size, author }) => ({
       id,
@@ -167,11 +169,16 @@ export function headCommit(item: ItemRecord): string | null {
   return item.commits.at(-1)?.hash ?? null;
 }
 
-function viewComment(item: ItemRecord, comment: CommentRecord, repository: Repository): Comment {
+function viewComment(
+  item: ItemRecord,
+  comment: CommentRecord,
+  repository: Repository,
+  kindOf: (id: number) => ItemKind | undefined,
+): Comment {
   const reactions = viewReactions(item, comment.number);
   const position = viewPosition(item, comment, repository);
   if (comment.isDeleted) return { ...comment, position, reactions, body: null, bodyHtml: null };
-  return { ...comment, position, reactions, bodyHtml: renderMarkdown(comment.body) };
+  return { ...comment, position, reactions, bodyHtml: renderMarkdown(comment.body, kindOf) };
 }
 
 function viewPosition(
