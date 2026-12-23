@@ -678,8 +678,11 @@ export function createMockApi(
     const branch = requireText(body, "branch");
     if (!isOpen(item)) throw invalidState(item, "only an open proposal can get another branch");
     if (branch === item.branch) throw invalidState(item, "nothing to change");
-    if (branch === item.baseBranch || !repository.branches.has(branch)) {
-      throw new RequestError(400, "invalid_request", `${branch} cannot be merged`);
+    if (branch === item.baseBranch) {
+      throw new RequestError(400, "invalid_request", `#${item.id} merges into ${branch}`);
+    }
+    if (!repository.branches.has(branch)) {
+      throw new RequestError(400, "invalid_request", `branch ${branch} does not exist`);
     }
     const commits = viewNewCommits(branch, item.baseBranch);
     if (commits.length === 0 && !item.isDraft) {

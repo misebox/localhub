@@ -1,4 +1,4 @@
-import type { Job, Proposal } from "../api/types.ts";
+import type { Branch, Job, Proposal } from "../api/types.ts";
 import type { Staleness } from "../commands/JobSummary.tsx";
 import { formatCount } from "../format.ts";
 import { isUnresolved, listThreads } from "./timeline.ts";
@@ -40,6 +40,19 @@ export function listBaseChoices(
 ): string[] {
   const choices = branches.filter((name) => name !== proposal.branch);
   return choices.includes(proposal.baseBranch) ? choices : [proposal.baseBranch, ...choices];
+}
+
+/** The branches a proposal can take: those but its base without another open proposal,
+ * its own first if it is gone. */
+export function listBranchChoices(
+  proposal: Pick<Proposal, "id" | "branch" | "baseBranch">,
+  branches: readonly Pick<Branch, "name" | "proposal">[],
+): string[] {
+  const choices = branches
+    .filter((b) => b.name !== proposal.baseBranch && (b.proposal ?? proposal.id) === proposal.id)
+    .map((b) => b.name);
+  const own = proposal.branch;
+  return own === null || choices.includes(own) ? choices : [own, ...choices];
 }
 
 const describeUnresolved = (proposal: Proposal) =>
