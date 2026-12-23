@@ -514,6 +514,33 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
 }
 
+test "an approved proposal is published once, keeps open and is not a draft or merged here" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addProposal("login", &.{});
+    const url = "https://github.com/owner/repo/pull/12";
+
+    try testing.expectError(error.NotApproved, proposals.checkPublishable(db, arena, id, commits.head));
+    try proposals.judge(db, arena, id, .{ .verdict = .approved, .head = commits.head, .requires_resolved = false }, user);
+    try proposals.checkPublishable(db, arena, id, commits.head);
+    try proposals.checkNotPublished(db, arena, id);
+    try proposals.recordPublish(db, id, url, user);
+
+    try testing.expectEqualStrings("open (published)", try f.stateOf(id));
+    try testing.expectEqualStrings(url, (try proposals.get(db, arena, id)).published_url orelse "");
+    const events = try items.listEvents(db, arena, id);
+    try testing.expectEqual(.published, events[events.len - 1].kind);
+    try testing.expectEqualStrings(url, events[events.len - 1].detail orelse "");
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, id, commits.head));
+    try testing.expectError(error.InvalidState, proposals.checkNotPublished(db, arena, id));
+    try testing.expectError(error.InvalidState, proposals.setDraft(db, arena, id, true, user));
+
+    const draft = try f.addProposal(null, &.{});
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, draft, commits.head));
+}
+
 test "attachments with the same content share it until the last is deleted" {
     var f: Fixture = try .init();
     defer f.deinit();

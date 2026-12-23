@@ -32,6 +32,7 @@ pub fn merge(app: *App, id: u32, options: Options) !Result {
     const db = &app.db;
     const item = try items.getLiveOf(db, app.arena, id, .proposal);
     if (!proposals.isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft can be merged");
+    try proposals.checkNotPublished(db, app.arena, id);
     const proposal = try proposals.get(db, app.arena, id);
     const branch = proposal.branch orelse return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     const commits = try app.commitsOf(id) orelse return db.refuse(error.InvalidState, "the branch {s} is gone", .{branch});

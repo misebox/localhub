@@ -24,6 +24,15 @@ export function listMergeProblems(proposal: Proposal): string[] {
   return problems;
 }
 
+/** What stops publishing an open proposal that is not a draft; empty if nothing does. */
+export function listPublishProblems(
+  proposal: Pick<Proposal, "headCommit" | "verdict" | "publishedUrl">,
+): string[] {
+  if (proposal.publishedUrl !== null) return ["Published already"];
+  if (proposal.headCommit === null) return ["The branch was not found"];
+  return proposal.verdict === "approved" ? [] : ["Not approved"];
+}
+
 const describeUnresolved = (proposal: Proposal) =>
   `${formatCount(countUnresolved(proposal), "comment")} to resolve first`;
 

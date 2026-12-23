@@ -132,6 +132,8 @@ const MergeView = struct {
 const ProposalPart = struct {
     is_draft: bool,
     is_merged: bool,
+    /// The pull request it was published as.
+    published_url: ?[]const u8,
     branch: ?[]const u8,
     base_branch: []const u8,
     head_commit: ?[]const u8,
@@ -162,6 +164,7 @@ fn proposalPart(context: Context, item: items.Item, commits: ?items.Commits) !Pr
         .jobs = job_views,
         .is_draft = item.mark == .draft,
         .is_merged = item.mark == .merged,
+        .published_url = proposal.published_url,
         .branch = proposal.branch,
         .base_branch = proposal.base_branch,
         .head_commit = if (commits) |found| found.head else null,

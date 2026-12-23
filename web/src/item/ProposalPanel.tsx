@@ -12,7 +12,13 @@ import { FIRST_UNRESOLVED } from "./createCommentTarget.ts";
 import { createTask } from "./createTask.ts";
 import { useItem } from "./ItemContext.ts";
 import { MergeDialog } from "./MergeDialog.tsx";
-import { countUnresolved, listApproveProblems, listMergeProblems } from "./proposal.ts";
+import {
+  countUnresolved,
+  listApproveProblems,
+  listMergeProblems,
+  listPublishProblems,
+} from "./proposal.ts";
+import { PublishDialog } from "./PublishDialog.tsx";
 
 interface ProposalPanelProps {
   proposal: Proposal;
@@ -88,8 +94,10 @@ function OpenPanel(props: OpenPanelProps) {
   const session = useItem();
   const judgement = createTask();
   const [isMerging, setIsMerging] = createSignal(false);
+  const [isPublishing, setIsPublishing] = createSignal(false);
   const approveProblems = () => listApproveProblems(props.proposal);
   const mergeProblems = () => listMergeProblems(props.proposal);
+  const publishProblems = () => listPublishProblems(props.proposal);
   const unresolved = () => countUnresolved(props.proposal);
   const buttonSize = () => (props.isCompact ? "sm" : "md");
   /** False while the branch is not found: there is no commit to judge. */
@@ -167,24 +175,54 @@ function OpenPanel(props: OpenPanelProps) {
             Withdraw verdict
           </Button>
         </Show>
-        <Button
-          variant="primary"
-          size={buttonSize()}
-          disabled={mergeProblems().length > 0}
-          onClick={() => setIsMerging(true)}
+        <Show
+          when={props.proposal.publishedUrl}
+          fallback={
+            <>
+              <Button
+                variant="primary"
+                size={buttonSize()}
+                disabled={mergeProblems().length > 0}
+                onClick={() => setIsMerging(true)}
+              >
+                Merge
+              </Button>
+              <Button
+                size={buttonSize()}
+                disabled={publishProblems().length > 0}
+                onClick={() => setIsPublishing(true)}
+              >
+                Publish
+              </Button>
+            </>
+          }
         >
-          Merge
-        </Button>
+          {(url) => (
+            <a href={url()} target="_blank" rel="noreferrer">
+              Open pull request
+            </a>
+          )}
+        </Show>
       </div>
       <Show when={!props.isCompact}>
         <Problems title="Cannot approve yet:" problems={approveProblems()} />
       </Show>
-      <Problems title="Cannot merge yet:" problems={mergeProblems()} />
+      <Show when={props.proposal.publishedUrl === null}>
+        <Problems title="Cannot merge yet:" problems={mergeProblems()} />
+        <Show when={!props.isCompact}>
+          <Problems title="Cannot publish yet:" problems={publishProblems()} />
+        </Show>
+      </Show>
       <MergeDialog
         open={isMerging()}
         proposal={props.proposal}
         onMerged={props.onMerged}
         onClose={() => setIsMerging(false)}
+      />
+      <PublishDialog
+        open={isPublishing()}
+        proposal={props.proposal}
+        onClose={() => setIsPublishing(false)}
       />
     </section>
   );

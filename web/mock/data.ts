@@ -67,6 +67,8 @@ export interface ItemRecord {
   commits: Commit[];
   /** Set when it was merged. */
   mergeCommit: string | null;
+  /** Set when it was published as a pull request. */
+  publishedUrl: string | null;
 }
 
 type Draft = Partial<Omit<ItemRecord, "id" | "kind" | "title">>;
@@ -116,6 +118,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   conflictPaths: [],
   commits: [],
   mergeCommit: null,
+  publishedUrl: null,
   ...draft,
 });
 
@@ -362,7 +365,11 @@ export function createItems(): ItemRecord[] {
         newEvent("approved", minutesAfterStart(114 * 600 + 20), {
           commit: fakeHash("114 Add the login API"),
         }),
+        newEvent("published", minutesAfterStart(114 * 600 + 25), {
+          detail: "https://github.com/example/app/pull/12",
+        }),
       ],
+      publishedUrl: "https://github.com/example/app/pull/12",
     }),
     issue(115, "Wait for the new certificate", {
       issueType: "chore",

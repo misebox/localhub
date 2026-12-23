@@ -14,7 +14,7 @@ export function ProposalActions(props: { proposal: Proposal }) {
   return (
     <Show when={!props.proposal.isDeleted}>
       <ErrorText message={change.error()} />
-      <Show when={isOpen() && !props.proposal.isDraft}>
+      <Show when={isOpen() && !props.proposal.isDraft && props.proposal.publishedUrl === null}>
         <Button
           size="sm"
           loading={change.isBusy()}

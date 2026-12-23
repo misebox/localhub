@@ -153,6 +153,7 @@ fn writeRefs(w: *Writer, label: []const u8, refs: []const items.Ref) !void {
 fn writeProposal(app: *App, w: *Writer, item: items.Item, entries: *std.ArrayList(Entry)) !void {
     const proposal = try proposals.get(&app.db, app.arena, item.id);
     if (proposal.branch) |branch| try w.print("Branch: {s} into {s}\n", .{ branch, proposal.base_branch });
+    if (proposal.published_url) |url| try w.print("Pull request: {s}\n", .{url});
     try writeRefs(w, "Issue", try proposals.listIssues(&app.db, app.arena, item.id));
     const commits = try app.commitsOf(item.id) orelse {
         if (proposal.branch != null) try w.writeAll("Commits: the branch is gone\n");
@@ -239,12 +240,17 @@ fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
         .typed => if (event.detail == null) "cleared the type" else "set the type",
         .labeled => "added the label",
         .unlabeled => "took off the label",
+        .published => "published it as",
         else => @tagName(event.kind),
     };
     try w.print("  {s}  {s} {s}", .{ &localTime(app, event.created_at), event.author.name, text });
     if (event.comment) |number| try w.print(" #{d}.{d}", .{ id, number });
     if (event.commit) |commit| try w.print(" at {s}", .{commit[0..@min(commit.len, short_hash)]});
-    if (event.detail) |detail| if (event.kind != .closed) try w.print(": {s}", .{detail});
+    if (event.detail) |detail| switch (event.kind) {
+        .closed => {},
+        .published => try w.print(" {s}", .{detail}),
+        else => try w.print(": {s}", .{detail}),
+    };
     try w.writeAll("\n");
 }
 

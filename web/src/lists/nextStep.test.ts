@@ -9,6 +9,7 @@ const proposal: ProposalSummary = {
   state: "open",
   isDraft: false,
   isMerged: false,
+  publishedUrl: null,
   branch: "login",
   issues: [],
   verdict: null,
@@ -24,6 +25,14 @@ test("an open proposal goes from review to merge", () => {
   expect(labelOf({})).toBe("Review");
   expect(labelOf({ unresolvedCount: 1 })).toBe("Resolve 1 comment");
   expect(labelOf({ verdict: "approved" })).toBe("Merge");
+});
+
+test("a published proposal is merged on GitHub", () => {
+  const publishedUrl = "https://github.com/o/r/pull/12";
+  expect(nextStep({ ...proposal, verdict: "approved", publishedUrl })).toEqual({
+    label: "Merge on GitHub",
+    href: null,
+  });
 });
 
 test("conflicts come before comments, as solving them makes a new commit", () => {

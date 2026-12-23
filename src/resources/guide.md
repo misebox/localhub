@@ -310,6 +310,21 @@ Then decide, and merge:
 - It stops without changing anything on a conflict, or when one of the two
   branches has uncommitted changes.
 
+When the base branch is merged on GitHub, publish the proposal there instead
+of merging it. Push the branch first:
+
+    git push -u origin feature/issue-1-add-login
+    lh pr publish 2
+
+- It takes an open proposal that is approved at its newest commit, as merge
+  does, and runs `gh pr create` with its title and text. Attachments are not
+  sent. If gh fails, its error is shown and nothing changes.
+- The proposal stays open and is shown as `open (published)`, with the link to
+  the pull request. It is published once, and `lh pr merge` refuses it: merge
+  it on GitHub.
+- The Publish button on the proposal's page does the same, after a
+  confirmation.
+
 On a conflict, run this where the branch is checked out:
 
     lh pr update 2

@@ -212,6 +212,25 @@ test("a merge needs an approval of the newest commit, then closes the issue", as
   ]);
 });
 
+test("an approved proposal is published once, and then not merged here", async () => {
+  const handle = createMockApi();
+  const { headCommit: commit } = (await send(handle, "GET", "items/118")).body;
+  const early = await send(handle, "POST", "proposals/118/publish", { commit });
+  expect(early.body.error.code).toBe("not_approved");
+  await send(handle, "POST", "proposals/118/verdicts", { verdict: "approved", commit });
+  const { body } = await send(handle, "POST", "proposals/118/publish", { commit });
+  const publishedUrl = "https://github.com/example/app/pull/218";
+  expect(body).toMatchObject({ state: "open", publishedUrl });
+  expect((body as Proposal).events.at(-1)).toMatchObject({
+    kind: "published",
+    detail: publishedUrl,
+  });
+  const again = await send(handle, "POST", "proposals/118/publish", { commit });
+  expect(again.body.error.code).toBe("invalid_state");
+  const merge = await send(handle, "POST", "proposals/118/merge", { commit });
+  expect(merge.body.error.message).toContain("merge it on GitHub");
+});
+
 test("unresolved comments stop an approval only if the project asks for it", async () => {
   const handle = createMockApi({ requireResolved: true });
   const { headCommit: commit, approveBlockers } = (await send(handle, "GET", "items/113")).body;

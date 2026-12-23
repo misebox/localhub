@@ -199,6 +199,10 @@ export const ACTIVE_PROPOSAL_COLUMNS: readonly Column<ProposalSummary>[] = [
           {" "}
           <StateLabel state="draft" />
         </Show>
+        <Show when={proposal.publishedUrl !== null}>
+          {" "}
+          <StateLabel state="published" />
+        </Show>
       </>
     ),
   },

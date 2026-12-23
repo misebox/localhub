@@ -1,7 +1,8 @@
 export type ItemKind = "issue" | "proposal";
 export type ItemState = "open" | "closed";
-/** What an item is besides its state: blocked and draft are open, merged is closed. */
-export type ItemMark = "blocked" | "draft" | "merged";
+/** What an item is besides its state: blocked and draft are open, merged is closed,
+ * published is open until it is closed. */
+export type ItemMark = "blocked" | "draft" | "merged" | "published";
 export type Verdict = "approved" | "changes_requested";
 export type Mergeability = "mergeable" | "conflicting" | "unknown";
 
@@ -92,6 +93,8 @@ export interface ProposalSummary extends SummaryBase {
   state: ItemState;
   isDraft: boolean;
   isMerged: boolean;
+  /** The pull request it was published as. */
+  publishedUrl: string | null;
   branch: string | null;
   issues: number[];
   /** The last verdict, or null if there is none for the newest commit. */
@@ -167,6 +170,8 @@ export type ItemEventKind =
   | "readied"
   | "drafted"
   | "merged"
+  /** The detail is the URL of the pull request. */
+  | "published"
   | "branch_started"
   | "branch_deleted"
   | "deleted"
@@ -257,6 +262,8 @@ export interface Proposal extends ItemBase {
   state: ItemState;
   isDraft: boolean;
   isMerged: boolean;
+  /** The pull request it was published as; it is merged there. */
+  publishedUrl: string | null;
   branch: string | null;
   baseBranch: string;
   headCommit: string | null;

@@ -28,6 +28,7 @@
 4. `lh pr diff <id>` で変更を見直し、`lh comment add <id> "指摘" --at <ファイル>:<行> --category security` で指摘を付ける
 5. 直して commit し、`lh comment resolve <id>.<n> --note "どう直したか"` で指摘を解決済みにする
 6. ユーザーの指示があれば `lh pr approve <id>` と `lh pr merge <id>` を実行する（ブランチを base にマージし、issue を close する）。指示なしで実行してよいのは、下の自律作業のときだけ
+7. `lh pr publish <id>` は、approve 済みの proposal を `gh pr create` で GitHub の pull request にする（ブランチは先に push しておく）。ユーザーの GitHub アカウントで出すので、ユーザーの指示があるときだけ実行する。publish した proposal は `lh pr merge` できず、GitHub でマージする
 
 ## 自律作業サイクル
 `/lh-work` などで、ユーザーが issue の処理を任せたときの流れ。

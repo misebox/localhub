@@ -4,6 +4,7 @@ import type { Proposal } from "../api/types.ts";
 import { JobSummary } from "../commands/JobSummary.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
+import { PullRequestLink } from "../components/PullRequestLink.tsx";
 import { Button } from "../ui";
 import { createTask } from "./createTask.ts";
 import { LinkedIssues } from "./LinkedIssues.tsx";
@@ -19,6 +20,9 @@ export function ProposalSide(props: { proposal: Proposal }) {
       </Section>
       <Section title="Merges into" isShown>
         <BranchLink branch={props.proposal.baseBranch} />
+      </Section>
+      <Section title="Pull request" isShown={props.proposal.publishedUrl !== null}>
+        <Show when={props.proposal.publishedUrl}>{(url) => <PullRequestLink url={url()} />}</Show>
       </Section>
       <LinkedIssues title="Issues" issues={props.proposal.issues} path="issues" />
       <TriggerSection proposal={props.proposal} />

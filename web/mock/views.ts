@@ -50,6 +50,7 @@ export function viewSummary(
     state: item.state,
     isDraft: item.isDraft,
     isMerged: isMerged(item),
+    publishedUrl: item.publishedUrl,
     branch: item.branch,
     issues: item.issues,
     verdict: item.verdict,
@@ -113,6 +114,7 @@ export function viewItem(
     state: item.state,
     isDraft: item.isDraft,
     isMerged: isMerged(item),
+    publishedUrl: item.publishedUrl,
     branch: item.branch,
     baseBranch: "main",
     headCommit: headCommit(item),
@@ -138,7 +140,8 @@ export function isMerged(item: ItemRecord): boolean {
 export function markOf(item: ItemRecord): ItemMark | null {
   if (item.blockedReason !== null) return "blocked";
   if (item.isDraft) return "draft";
-  return isMerged(item) ? "merged" : null;
+  if (isMerged(item)) return "merged";
+  return item.publishedUrl === null ? null : "published";
 }
 
 /** The blocked issues that an open issue waits for, directly or through other open ones. */

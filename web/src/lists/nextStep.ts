@@ -23,6 +23,7 @@ export function nextStep(proposal: ProposalSummary): NextStep {
     };
   }
   if (isDraft) return { label: "Finish the draft", href: `/${id}` };
+  if (proposal.publishedUrl !== null) return { label: "Merge on GitHub", href: null };
   return verdict === "approved"
     ? { label: "Merge", href: `/${id}` }
     : { label: "Review", href: `/${id}/files` };
