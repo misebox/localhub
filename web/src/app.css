@@ -1434,6 +1434,56 @@ body:has(.floating-bar) .side {
 .prose blockquote > :last-child {
   margin-bottom: 0;
 }
+/* GitHub's alerts: a quote that starts with [!NOTE] and the like. */
+.prose .alert {
+  --alert: var(--ansi-4);
+  margin: 12px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--alert);
+}
+.prose .alert-tip {
+  --alert: var(--open);
+}
+.prose .alert-important {
+  --alert: var(--closed);
+}
+.prose .alert-warning {
+  --alert: var(--ansi-3);
+}
+.prose .alert-caution {
+  --alert: var(--danger);
+}
+.prose .alert-title {
+  margin-bottom: 4px;
+  color: var(--alert);
+  font-weight: 600;
+}
+.prose .alert-title + * {
+  margin-top: 0;
+}
+.prose .alert > :first-child {
+  margin-top: 0;
+}
+.prose .alert > :last-child {
+  margin-bottom: 0;
+}
+.prose del {
+  color: var(--muted);
+}
+.prose li > :is(ul, ol) {
+  margin: 4px 0;
+}
+.prose li > p {
+  margin: 8px 0;
+}
+/* The checkbox stands where the bullet would; other items keep theirs. */
+.prose .task {
+  list-style: none;
+}
+.prose .task > input {
+  margin: 0 0.3em 0 -1.4em;
+  vertical-align: -0.1em;
+}
 /* A wide table scrolls sideways; a cell breaks only between words. */
 .prose table {
   display: block;
@@ -1491,6 +1541,14 @@ body:has(.floating-bar) .side {
 /* Narrowed to the text, an image with a width and a height keeps its shape. */
 .prose img[width][height] {
   height: auto;
+}
+/* A ```svg block, as wide as its width or viewBox says, within these limits. */
+.prose img.svg {
+  display: block;
+  height: auto;
+  max-width: min(100%, 640px);
+  max-height: 480px;
+  border: 0;
 }
 .prose img,
 .preview img {

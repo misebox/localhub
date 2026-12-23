@@ -8,8 +8,12 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const DETAILS_OPEN = /^ {0,3}<details( open)?>[ \t]*(?:<summary>(.*)<\/summary>)?\s*$/;
 const DETAILS_CLOSE = /^ {0,3}<\/details>\s*$/;
 const SUMMARY = /^\s*<summary>(.*)<\/summary>\s*$/;
+const STRONG = /(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g;
+const EM = /(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])/g;
+const DEL = /~~(?=\S)(.+?)(?<=\S)~~/g;
+const TASK = /^\[([ xX])\] /;
 
-/** Enough Markdown for the mock data: paragraphs, lists, quotes, code, links, images, rules, details. */
+/** Enough Markdown for the mock data: paragraphs, lists, task lists, quotes, code, emphasis, links, images, rules, details. */
 export function renderMarkdown(source: string): string {
   const lines = source.split("\n");
   let isCode = false;
@@ -89,7 +93,9 @@ function renderBlock(block: string): string {
     return `${before}<hr>${renderBlocks(lines.slice(rule + 1).join("\n"))}`;
   }
   if (lines.every((line) => line.startsWith("- "))) {
-    return `<ul>${lines.map((line) => `<li>${renderInline(line.slice(2))}</li>`).join("")}</ul>`;
+    const items = lines.map((line) => line.slice(2));
+    const open = items.some((item) => TASK.test(item)) ? '<ul class="contains-task-list">' : "<ul>";
+    return `${open}${items.map(renderItem).join("")}</ul>`;
   }
   if (lines.every((line) => line.startsWith(">"))) {
     const quoted = lines.map((line) => line.replace(/^> ?/, "")).join("\n");
@@ -101,6 +107,14 @@ function renderBlock(block: string): string {
     return `<h${level}>${renderInline(heading[2])}</h${level}>`;
   }
   return `<p>${lines.map(renderInline).join("<br>")}</p>`;
+}
+
+function renderItem(text: string): string {
+  const task = TASK.exec(text);
+  if (!task) return `<li>${renderInline(text)}</li>`;
+  const checked = task[1] === " " ? "" : " checked";
+  const rest = renderInline(text.slice(task[0].length));
+  return `<li class="task"><input type="checkbox" disabled${checked}> ${rest}</li>`;
 }
 
 function renderInline(text: string): string {
@@ -121,7 +135,10 @@ function renderText(text: string): string {
   return escapeHtml(text)
     .replace(IMAGE, '<img src="$2" alt="$1">')
     .replace(LINK, '<a href="$2">$1</a>')
-    .replace(ITEM, renderItemLink);
+    .replace(ITEM, renderItemLink)
+    .replace(STRONG, "<strong>$2</strong>")
+    .replace(EM, "<em>$2</em>")
+    .replace(DEL, "<del>$1</del>");
 }
 
 /** `<img>` of an attached file with alt, width and height, each once; otherwise text. */
