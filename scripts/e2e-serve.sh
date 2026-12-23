@@ -386,6 +386,56 @@ http 200 GET "$api/proposals/$id/diff"
 has '"path":"renamed.ts"'
 clean
 
+# ── updating ──────────────────────────────────────────────────────────
+# An update merges the base branch into the branch, with or without its worktree.
+# It refuses uncommitted changes and changes nothing when they conflict.
+upd="$work/serve-update"
+git worktree add -q -b update "$upd"
+printf 'update\n' >"$upd/update.txt"
+git -C "$upd" add update.txt && git -C "$upd" commit -qm "Add update.txt"
+ok "$lh" pr create --title Update --branch update
+uid=$("$lh" pr list | sed -n 's/^#\([0-9]*\).*Update.*/\1/p')
+update_branch() { http "$1" POST "$api/proposals/$uid/update" "{\"commit\":\"$(git rev-parse update)\"}"; }
+update_branch 200
+has '"outcome":"up_to_date","commit":null,"paths":[]'
+http 409 POST "$api/proposals/$uid/update" '{"commit":"0000000"}'
+has '"code":"stale_commit"'
+printf 'main\n' >main.txt && git add main.txt && git commit -qm "Add main.txt"
+http 200 GET "$api/items/$uid"
+has '"isBehindBase":true'
+echo dirty >>"$upd/update.txt"
+before=$(git rev-parse update)
+update_branch 409
+has '"code":"uncommitted_changes"'
+[ "$(git rev-parse update)" = "$before" ] || fail "a refused update changed the branch"
+printf 'update\n' >"$upd/update.txt"
+update_branch 200
+has '"outcome":"merged","commit":"'"$(git rev-parse update)"'"'
+[ "$(git rev-parse update^2)" = "$(git rev-parse main)" ] || fail "the update is not a merge of main"
+[ -f "$upd/main.txt" ] || fail "the update did not change the files of the worktree"
+[ -z "$(git -C "$upd" status --porcelain)" ] || fail "the update left changes in the worktree"
+http 200 GET "$api/items/$uid"
+has '"isBehindBase":false'
+update_branch 200
+has '"outcome":"up_to_date"'
+git worktree remove "$upd"
+printf 'more\n' >more.txt && git add more.txt && git commit -qm "Add more.txt"
+update_branch 200
+has '"outcome":"merged"'
+[ "$(git rev-parse update^2)" = "$(git rev-parse main)" ] || fail "the update without a worktree is not a merge of main"
+git worktree add -q "$upd" update
+printf 'MAIN\n' >>list.txt && git commit -qam "Change the list again on main"
+printf 'UPDATE\n' >>"$upd/list.txt" && git -C "$upd" commit -qam "Change the list on update"
+before=$(git rev-parse update)
+update_branch 200
+has '"outcome":"conflicts","commit":null,"paths":["list.txt"]'
+[ "$(git rev-parse update)" = "$before" ] || fail "an update with conflicts changed the branch"
+git -C "$upd" rev-parse -q --verify MERGE_HEAD >/dev/null && fail "an update with conflicts left a merge"
+[ -z "$(git -C "$upd" status --porcelain)" ] || fail "an update with conflicts changed the files"
+ok "$lh" pr close "$uid"
+git worktree remove "$upd"
+clean
+
 # ── creating ──────────────────────────────────────────────────────────
 http 200 POST $api/issues '{"title":"Add a form","body":"**Text**","dependsOn":[2],"related":[1]}'
 has '"state":"open"'

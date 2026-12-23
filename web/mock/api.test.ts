@@ -417,7 +417,7 @@ test("a branch splits into its own commits and those of the base branch", async 
   const ref = encodeURIComponent("feature/issue-111-login");
   const own: BranchCommits = (await send(handle, "GET", `commits?ref=${ref}`)).body;
   expect(own.ownCommits.map((c) => c.subject)).toEqual(["Check the input", "Add the login form"]);
-  expect(own.sharedCommits[0]?.subject).toBe("Redraw the logo");
+  expect(own.sharedCommits[0]?.subject).toBe("Merge feature/issue-107");
   expect((await send(handle, "GET", "commits?ref=main")).body.ownCommits).toEqual([]);
 });
 
@@ -462,6 +462,32 @@ test("settled conflicts make a merge commit that needs a new verdict", async () 
   expect(body.isBehindBase).toBe(false);
   const again = await send(handle, "POST", "proposals/114/conflicts/resolution", resolution);
   expect(again.body.error.code).toBe("stale_commit");
+});
+
+test("an update merges the base branch unless they conflict", async () => {
+  const handle = createMockApi();
+  const before: Proposal = (await send(handle, "GET", "items/113")).body;
+  expect(before.isBehindBase).toBe(true);
+  const update = (id: number, commit: string | null) =>
+    send(handle, "POST", `proposals/${id}/update`, { commit });
+  const stale = await update(113, "0000000");
+  expect(stale.body.error.code).toBe("stale_commit");
+  const merged = await update(113, before.headCommit);
+  expect(merged.body).toMatchObject({ outcome: "merged", paths: [] });
+  const after: Proposal = (await send(handle, "GET", "items/113")).body;
+  expect(after).toMatchObject({ isBehindBase: false, headCommit: merged.body.commit });
+  expect(after.commits.at(-1)?.subject).toBe("Merge main into feature/issue-111-login");
+  expect((await update(113, after.headCommit)).body).toMatchObject({ outcome: "up_to_date" });
+
+  const conflicting: Proposal = (await send(handle, "GET", "items/114")).body;
+  const conflicts = await update(114, conflicting.headCommit);
+  expect(conflicts.body).toEqual({
+    outcome: "conflicts",
+    commit: null,
+    paths: ["assets/logo.png", "docs/old-api.md", "src/api/session.ts"],
+  });
+  const unchanged: Proposal = (await send(handle, "GET", "items/114")).body;
+  expect(unchanged).toMatchObject({ headCommit: conflicting.headCommit, isBehindBase: true });
 });
 
 test("one request to an agent waits at a time, and it can be cancelled", async () => {

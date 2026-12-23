@@ -346,12 +346,19 @@ After the pull request is merged or closed on GitHub, bring the result back:
 - It runs only when you call it. If gh fails for one proposal, its error is
   shown, the others go on, and lh sync ends with an error.
 
-On a conflict, run this where the branch is checked out:
+To bring the newest commits of the base branch into the branch:
 
     lh pr update 2
 
-It merges the base branch into the branch and names the files with
-conflicts. Edit them, `git add` them and run `git commit`.
+- It merges the base branch into the branch, also when the branch has no
+  worktree. It refuses while the worktree has uncommitted changes.
+- On a conflict, it leaves the conflicts in the files of the worktree and
+  names them. Edit them, `git add` them and run `git commit`. Without a
+  worktree, it changes nothing.
+- The Update branch button on the proposal's page, shown while the base branch
+  has commits that the branch does not, does the same, but on a conflict it
+  changes nothing and links to the Conflicts tab, where they can be resolved.
+- The new commit starts the triggers on proposal, as other new commits do.
 
 To look at proposals:
 
