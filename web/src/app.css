@@ -1025,6 +1025,9 @@ h1 .title-field {
 .type-research {
   --badge: light-dark(#8f5b00, #f2c14e);
 }
+.type-appearance {
+  --badge: light-dark(#c2410c, #ffa066);
+}
 .label-chip {
   display: inline-flex;
   align-items: center;

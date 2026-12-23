@@ -197,7 +197,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "11"
+    has "12"
     clean
 else
     echo "skipped the upgrade of a database before triggers: no sqlite3"
@@ -254,7 +254,7 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "11"
+    has "12"
     clean
 else
     echo "skipped the upgrade of a database before marks: no sqlite3"
@@ -286,9 +286,43 @@ EOF
     ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
     [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
     ok sqlite3 .localhub/lh.db "PRAGMA user_version"
-    has "11"
+    has "12"
     clean
 else
     echo "skipped the upgrade of a database before parents: no sqlite3"
+fi
+
+# ── a database before appearance ──────────────────────────────────────
+# Version 11: the issues are made again with the type appearance, and keep
+# their types and parents.
+if command -v sqlite3 >/dev/null; then
+    new_repo old-appearance
+    ok "$lh" init
+    [ ! -e .localhub/lh.db ] || mv .localhub/lh.db "$work/discarded-appearance.db"
+    for version in 1 2 3 4 5 6 7 8 9 10 11; do cat "$root/src/lib/schema/$version.sql"; done | sqlite3 .localhub/lh.db
+    sqlite3 .localhub/lh.db <<'EOF'
+PRAGMA user_version = 11;
+INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES
+  ('issue', 'Big', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+  ('issue', 'Part', 'human', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO issues (item_id, state, slug, issue_type, parent_id) VALUES (1, 'open', 'big', 'bug', NULL), (2, 'open', 'part', 'feature', 1);
+EOF
+    ok "$lh" issue show 1
+    has "Type: bug"
+    has "Sub-issue: #2 Part (open)"
+    ok "$lh" issue show 2
+    has "Type: feature"
+    ok "$lh" issue edit 2 --type appearance
+    ok "$lh" issue show 2
+    has "Type: appearance"
+    ok sqlite3 .localhub/lh.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+    [ "$(cat "$out")" = ok ] || fail "the upgraded database is not sound"
+    ok sqlite3 .localhub/lh.db "PRAGMA user_version"
+    has "12"
+    ok sqlite3 .localhub/lh.db "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'issues'"
+    has "issues_parent_id"
+    clean
+else
+    echo "skipped the upgrade of a database before appearance: no sqlite3"
 fi
 cd "$p1" || exit 1

@@ -27,8 +27,10 @@ pub const IssueType = enum {
     chore,
     /// Gathering information. Finding the cause of a bug is a bug.
     research,
+    /// Only how it looks changes, not what it does.
+    appearance,
 
-    pub const names = "bug, feature, refactor, docs, design, test, chore, research";
+    pub const names = "bug, feature, refactor, docs, design, test, chore, research, appearance";
 
     /// Null for "", which means no type; error.InvalidRequest for an unknown name.
     pub fn parse(db: *Db, name: []const u8) !?IssueType {

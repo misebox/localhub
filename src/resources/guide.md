@@ -81,6 +81,7 @@ git's `user.name`. What Claude Code writes is signed `claude-code`; set
 - test: adding or fixing tests.
 - chore: dependencies, CI, build scripts, the environment.
 - research: gathering information.
+- appearance: only how it looks changes, not what it does: colors, spacing, layout, CSS.
 
 `lh issue edit 2 --type bug` changes it later, and `--type ""` removes it. Anyone
 may change it. `lh issue list --type bug` lists one type; `--type none`

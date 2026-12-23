@@ -10,6 +10,7 @@ export const ISSUE_TYPE_HINTS: Readonly<Record<IssueType, string>> = {
   test: "Adding or fixing tests",
   chore: "Dependencies, CI, build scripts, the environment",
   research: "Gathering information",
+  appearance: "Only how it looks changes, not what it does",
 };
 
 /** For a select: no type first. */
