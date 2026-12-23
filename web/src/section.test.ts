@@ -8,6 +8,7 @@ test("a page belongs to the section of its path", () => {
   expect(sectionOf("/commits/main", null)).toBe("Branches");
   expect(sectionOf("/blob/main/a.txt", null)).toBe("Branches");
   expect(sectionOf("/docs", null)).toBe("Docs");
+  expect(sectionOf("/activity", null)).toBe("Activity");
   expect(sectionOf("/settings/memory", null)).toBe("Settings");
   expect(sectionOf("/settings", null)).toBe("Settings");
 });

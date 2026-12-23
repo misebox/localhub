@@ -412,6 +412,14 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 - command の実行と worktree も、`name` から引いた登録フォルダと、その `.localhub/` の下で行う。
 - プロジェクトの DB のスキーマが新しすぎるなど、開けないプロジェクトは、ダッシュボードに理由を出し、ほかのプロジェクトは使える。
 
+#### ログ
+
+- GET と HEAD 以外のリクエストと、status が 400 以上のリクエストごとに、標準出力に 1 行出す: ローカル時刻、メソッド、パス、status、かかった時間（`16:05:12 PUT /api/projects/localhub/items/12/state 200 8ms`）。成功した GET は、画面がよく読むので出さない。
+- パスにクエリは付けない（token が入ることがある）。`/auth/<token>` は `/auth/…` と出す。本文、cookie、token は出さない。
+- 1 行を 1 回の write で出すので、同時に答えたリクエストの行は混ざらない。
+- `--quiet` で出さない。
+- 同じものを新しい 1000 件までメモリに持ち、Activity のページに出す。`--quiet` でも持つ。`lh serve` を止めると消える。
+
 #### 変更の見張り
 
 - serve のプロセスの中で、見張り役が OS のファイルの変更の通知を待つ。macOS は kqueue、Linux は inotify。待っている間は何もしない。
@@ -432,7 +440,7 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 
 - どの起動方法でも、同じ形の URL を使う。
 - プロジェクトのページは `/projects/<name>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
-- `/` はダッシュボード、`/settings` は Global Settings。どちらもプロジェクトの外。
+- `/` はダッシュボード、`/settings` は Global Settings、`/activity` はすべてのプロジェクトの Activity。どれもプロジェクトの外。
 - `lh issue show 13 --web` などが開く URL も、`/projects/<name>/13` の形。
 - プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
 
@@ -763,6 +771,8 @@ erDiagram
 | `POST /api/update` | `project` があればそのプロジェクトだけ、なければ古いプロジェクトすべてで `lh update` を実行する。インストールされた lh のほうが新しく、失敗がなければ、応答のあとに `lh serve` を起動し直す。未登録の `project` は 404、インストールされた lh を実行できなければ 409 `lh_not_runnable` |
 | `PATCH /api/projects/<name>/registration` | `name` と `isVisible`。変えるものだけを送る。URL での形が重なれば 409 `name_taken` |
 | `DELETE /api/projects/<name>/registration` | 登録を外す。フォルダがあれば 409 `invalid_state`。応答は `GET /api/projects` と同じ |
+| `GET /api/activity` | `lh serve` のログ（「ログ」）。新しい順。`at` は UTC の時刻、`project` はパスのプロジェクトの URL での名前で、なければ `null`。それ自体はログに入らない |
+| `GET /api/projects/<name>/activity` | そのプロジェクトのログ。形は `GET /api/activity` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
 | `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
@@ -941,7 +951,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 
 `web/` に置く。Bun、TypeScript、Solid 2、soluid、Vite を使う。
 
-下の表は、1 つのプロジェクトのページ。パスは `/projects/<name>` の下からのもの。`/` のダッシュボードと `/settings` の Global Settings は「複数のプロジェクト」を見る。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
+下の表は、1 つのプロジェクトのページ。パスは `/projects/<name>` の下からのもの。`/` のダッシュボードと `/settings` の Global Settings は「複数のプロジェクト」を見る。`/activity` はすべてのプロジェクトのログで、ダッシュボードの「Activity」から開く。上部のバーには、プロジェクトを選ぶメニューと、Global Settings の歯車を置く。
 
 | パス | 画面 |
 |---|---|
@@ -950,6 +960,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/issues/new`、`/proposals/new` | 作成 |
 | `/branches` | ブランチの一覧と作成、削除 |
 | `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイル。`file` がなければ最初のもの（README があれば README） |
+| `/activity` | このプロジェクトのログ（「ログ」）。時刻、メソッド、パス、status（400 以上は赤）、かかった時間。2 秒ごとに読み直す |
 | `/settings` | Settings の Policy タブ。policy の表示と編集 |
 | `/settings/memory` | Memory タブ。memory の一覧と検索、追加、編集、削除 |
 | `/settings/commands` | Commands タブ。command の一覧と登録 |
@@ -972,7 +983,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
+- 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Activity、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
 - Edit と Delete は、「編集と削除」で許される人にだけ出す。本文と comment は Markdown のまま、表示している場所で編集する。
 - `/proposals/new` は、最後に commit した、proposal のないブランチを選んで開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、`lh pr create` と同じ規則で決める。
 - comment は Prev / Next で移動する。resolve すると次の unresolved の comment に移る。resolve 済みのスレッドは折りたたむ。
