@@ -351,6 +351,22 @@ test("a diff names renamed files and can start at any commit", async () => {
   expect(later.files.map((f) => f.path)).toEqual(["src/login.ts"]);
 });
 
+test("large and generated files come folded, and whole when asked for by path", async () => {
+  const handle = createMockApi();
+  const diff: ProposalDiff = (await send(handle, "GET", "proposals/114/diff")).body;
+  const folded = diff.files.filter((f) => f.folded !== null);
+  expect(folded.map((f) => [f.path, f.folded, f.hunks.length, f.addedCount])).toEqual([
+    ["docs/api-reference.md", "large", 0, 1200],
+    ["src/__generated__/graphql.ts", "generated", 0, 40],
+  ]);
+  const path = encodeURIComponent("src/__generated__/graphql.ts");
+  const one: ProposalDiff = (await send(handle, "GET", `proposals/114/diff?path=${path}`)).body;
+  expect(one.files.map((f) => [f.path, f.folded, f.hunks.length > 0])).toEqual([
+    ["src/__generated__/graphql.ts", null, true],
+  ]);
+  expect((await send(handle, "GET", "proposals/114/diff?path=nothing")).status).toBe(404);
+});
+
 test("a merge of the base branch into a proposal is marked", async () => {
   const handle = createMockApi();
   const { commits, headCommit }: Proposal = (await send(handle, "GET", "items/118")).body;

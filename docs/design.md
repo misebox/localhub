@@ -901,7 +901,7 @@ erDiagram
 | `GET /api/attachments/5/preview` | コードとテキストのハイライト済みの HTML。Markdown は `bodyHtml` に整形した HTML を入れる |
 | `DELETE /api/attachments/5` | 削除 |
 | `GET /files/5/login.webp` | attachment の本体。`?download` でダウンロード |
-| `GET /api/proposals/13/diff?from=&to=` | 解析済みの diff。省くと、`from` はベースブランチとの merge-base、`to` は先頭 commit |
+| `GET /api/proposals/13/diff?from=&to=&path=` | 解析済みの diff。省くと、`from` はベースブランチとの merge-base、`to` は先頭 commit。`path` を付けると、そのファイルだけを `folded` の上限なしで返す（`huge` を除く）。diff にないファイルなら 404 |
 | `POST /api/proposals/13/verdicts` | verdict と、見ていた commit。verdict が `null` なら取り消す。取り消す verdict がなければ 409 `invalid_state` |
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
 | `POST /api/proposals/13/conflicts/preview` | `resolution` と同じ内容を送る。解決後のファイルとブランチの先頭との diff を返す。何も変えない |
@@ -909,7 +909,7 @@ erDiagram
 | `POST /api/proposals/13/merge` | 応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null`。publish した proposal は断る |
 | `POST /api/proposals/13/publish` | 見た `commit` を送り、`lh pr publish` と同じく pull request にする。応答は item。gh が失敗したら 502 と `publish_failed`、`message` に gh の stderr |
 | `GET /api/commits?ref=&page=&perPage=` | ブランチの commit を新しい順に返す。`ownCommits` はベースブランチにないものすべて、`sharedCommits` はあるものの 1 ページ分 |
-| `GET /api/commits/d4e5f6` | commit のメッセージと、最初の親からの解析済みの diff |
+| `GET /api/commits/d4e5f6?path=` | commit のメッセージと、最初の親からの解析済みの diff。`path` は proposal の diff と同じ |
 | `GET /api/tree?at=` | ファイル一覧。`at` は `<ブランチか commit>/<パス>` |
 | `GET /api/blob?at=` | ファイルの中身。ハイライト済みの HTML を 1 行ずつ返す。Markdown のファイル（`.md`、`.markdown`）なら、整形した HTML も `html` に入れる。ほかは `null`。`mediaType` は拡張子から |
 | `GET /api/raw?at=` | ファイルそのもの。`Content-Type` は拡張子から。`Content-Security-Policy: sandbox` を付ける。画像の表示に使う |
@@ -948,6 +948,12 @@ item（`GET /api/items/13`）:
 
 - `change` は `added`、`modified`、`deleted`、`renamed`。`oldPath` は `renamed` のときだけ。
 - `blob` は変更後のファイルの git のハッシュ。`deleted` では `null`。
+- `folded` は、`hunks` を省いた理由。省いていなければ `null`。ファイルの一覧と `addedCount`、`removedCount` は省かない。
+  - `generated`: 生成物、vendor、lock ファイル。パス（`__generated__/`、`dist/`、`vendor/`、`node_modules/`、`*.lock`、`package-lock.json`、`pnpm-lock.yaml`、`go.sum`、`*_pb.js`、`*_pb.d.ts`、`*.pb.go`、`*.min.js`、`*.min.css`、`*.map`）と、`to` の一番上の `.gitattributes` の `linguist-generated` で決める。
+  - `large`: 追加と削除が 1000 行を超えるか、行のテキストが 100 KB を超える。
+  - `total`: 前のファイルと合わせて表示する行が 20,000 行を超える。
+  - `huge`: 表示する行が 20,000 行を超えるか、テキストが 2 MB を超える。`path` を付けても省く。
+  - 省いたファイルは、ハイライトもしない。conflicts の preview は `huge` だけを省く。
 - `html` は、トークンを `<span class="hl-keyword">` のように囲む。種類は `keyword`、`string`、`number`、`comment`。
 
 コンフリクト（`GET /api/proposals/13/conflicts`）:
@@ -1051,6 +1057,8 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 - `/issues` は、一覧と依存関係のツリーを切り替えられる（`?view=tree`）。ツリーでは、issue の下に、その依存先を全件並べる。複数の issue から依存されていれば、それぞれの下に出す。2 回目からは `shown above` と付け、その下は省く。一番上の段には、どの issue からも依存されていない issue を出す。絞り込みで依存元が隠れている issue も、一番上の段に出す。
 - proposal は、見出しに approve できない理由を出し、条件が揃うまで Approve ボタンを押せなくする。Merge ボタンも同じように、マージの条件が揃うまで押せなくする。ブランチが見つからないときは、Approve と Request changes も押せなくする。worktree の変更は `/api/revision` に出ないので、未 commit の変更で止まっているときは、ウィンドウに戻ったときに読み直す。
 - issue と proposal の右側（label、リンクなど）は、本文をスクロールしても画面に残る。画面より長ければ、右側だけでスクロールできる。幅が 900px 以下なら本文の下に全体を出す。
+- Files と commit のページは、`folded` のファイルを見出し、行数、理由（Generated file not shown、Large diff not shown など）で出す。`huge` 以外には Load diff ボタンを出し、押すと `?path=` でそのファイルを読む。
+- diff のファイルの行は、ファイルが画面に近づいてから作る。それまでは行数から見積もった高さの空きを置く。ファイル一覧からのジャンプでも、画面に入ったファイルの行を作る。行 comment のあるファイルは最初から作る。
 - Files では、先頭 commit までの diff を見ているときだけ、行番号を押してその行に comment できる。
 - Files での comment の位置は、今の行の下。行が diff になければファイルの先頭。diff にないファイルの comment と item 全体への comment は出さず、unresolved の件数を Conversation へのリンクで出す。
 - 行 comment のファイル名は、comment を付けた commit のファイルのその行にリンクする。

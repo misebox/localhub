@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router";
 import { createMemo, createProjection, createSignal, For, Loading, Show } from "solid-js";
 import { createRemote } from "../api/createRemote.ts";
 import type { Proposal, ProposalDiff } from "../api/types.ts";
+import { createLoadedFiles } from "../diff/createLoadedFiles.ts";
 import { createViewedFiles } from "../diff/createViewedFiles.ts";
 import { DiffView, type LinePlace } from "../diff/DiffView.tsx";
 import { itemHref } from "../paths.ts";
@@ -59,6 +60,10 @@ export function ProposalFiles(props: { proposal: Proposal }) {
 function ProposalChanges(props: { proposal: Proposal; path: string }) {
   const session = useItem();
   const diff = createRemote<ProposalDiff>(() => props.path);
+  const loaded = createLoadedFiles(
+    () => props.path,
+    () => diff().files,
+  );
   const viewed = createViewedFiles(() => `${session.repository.name}:${props.proposal.id}`);
   const [writingAt, setWritingAt] = createSignal<LinePlace | null>(() => {
     void props.path;
@@ -67,7 +72,7 @@ function ProposalChanges(props: { proposal: Proposal; path: string }) {
 
   const isNewest = () => diff().to === props.proposal.headCommit;
   const places = createMemo(() =>
-    placeThreads(listThreads(props.proposal), isNewest() ? diff().files : []),
+    placeThreads(listThreads(props.proposal), isNewest() ? loaded.files() : []),
   );
   const { target, goTo, goToNextUnresolved } = createCommentTarget(() => places().shown);
   const isWritingAt = ({ path, line }: LinePlace) =>
@@ -91,9 +96,11 @@ function ProposalChanges(props: { proposal: Proposal; path: string }) {
   return (
     <>
       <DiffView
-        files={diff().files}
+        files={loaded.files()}
         commit={diff().to}
         viewed={viewed}
+        onLoad={loaded.load}
+        isEager={(path) => places().filesWithLineThreads.has(path)}
         onPickLine={!props.proposal.isDeleted && isNewest() ? setWritingAt : undefined}
         top={(path) => (
           <Show when={places().onFile.get(path)}>

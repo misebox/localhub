@@ -6,15 +6,16 @@ import { CommitLink } from "../components/CommitLink.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { PageTitle } from "../components/PageTitle.tsx";
 import { Time } from "../components/Time.tsx";
+import { createLoadedFiles } from "../diff/createLoadedFiles.ts";
 import { DiffView } from "../diff/DiffView.tsx";
 import { treeHref } from "../paths.ts";
 import { Skeleton } from "../ui";
 
 export function CommitPage() {
   const params = useParams<{ hash: string }>();
-  const commit = createRemote<CommitDetail>(
-    () => `/api/commits/${encodeURIComponent(params.hash ?? "")}`,
-  );
+  const path = () => `/api/commits/${encodeURIComponent(params.hash ?? "")}`;
+  const commit = createRemote<CommitDetail>(path);
+  const loaded = createLoadedFiles(path, () => commit().files);
   return (
     <Loading fallback={<Skeleton height="16rem" />}>
       <header class="item-header">
@@ -47,7 +48,7 @@ export function CommitPage() {
       <Show when={commit().body !== ""}>
         <p class="commit-body">{commit().body}</p>
       </Show>
-      <DiffView files={commit().files} commit={commit().hash} />
+      <DiffView files={loaded.files()} commit={commit().hash} onLoad={loaded.load} />
     </Loading>
   );
 }

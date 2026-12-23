@@ -64,7 +64,7 @@ pub fn preview(context: Context, id: u32, body: Body) ![]const u8 {
     for (try diffs.read(context, sides.head, tree, &.{})) |file| {
         if (isIn(found, file.path) or isIn(found, file.old_path orelse "")) try changed.append(app.arena, file);
     }
-    return json.text(app.arena, .{ .files = try diffs.view(context, changed.items, tree) });
+    return json.text(app.arena, .{ .files = try diffs.viewLoaded(context, changed.items, tree) });
 }
 
 /// Adds the merge commit to the branch. Belongs in a transaction.

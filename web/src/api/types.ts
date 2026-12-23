@@ -309,8 +309,16 @@ export interface FileDiff {
   isBinary: boolean;
   addedCount: number;
   removedCount: number;
+  /** Why the hunks are left out; null if they are there. */
+  folded: DiffFold | null;
   hunks: DiffHunk[];
 }
+
+/**
+ * generated: a generated, vendored or lock file. large: over the limits of one file.
+ * total: over the limit of the whole diff. huge: too large even when asked for by its path.
+ */
+export type DiffFold = "generated" | "large" | "total" | "huge";
 
 export interface ProposalDiff {
   from: string;

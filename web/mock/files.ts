@@ -32,6 +32,10 @@ export function readConfig(text: string): Config {
 }
 `;
 
+/** `count` lines made by `line`, numbered from 1. */
+const numbered = (count: number, line: (n: number) => string) =>
+  Array.from({ length: count }, (_, i) => `${line(i + 1)}\n`).join("");
+
 /** Text with a NUL byte, which makes it a binary file as in git. */
 const logo = (version: number) => `PNG\0${version}`;
 
@@ -84,6 +88,12 @@ export const CHANGES: Record<string, Changes> = {
       'import { createSession } from "./session";\n\nexport function login(email: string) {\n  return createSession(email);\n}\n',
     "docs/old-api.md": "# Old API\n\n- GET /user\n- POST /user\n- POST /login\n",
     "assets/logo.png": logo(3),
+    // Folded in the diff: one as generated, one as large.
+    "src/__generated__/graphql.ts": numbered(
+      40,
+      (n) => `export type Field${n} = { id: string; value${n}: number };`,
+    ),
+    "docs/api-reference.md": numbered(1200, (n) => `- \`GET /items/${n}\`: item ${n}`),
   },
   "Add the form": { "src/login.ts": "export async function signIn() {}\n" },
   "Add the login form": {
