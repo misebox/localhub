@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/misebox/localhub/main/scripts/get.s
 curl -fsSL https://raw.githubusercontent.com/misebox/localhub/main/scripts/get.sh | sh -s -- --version v0.13.2 --prefix /usr/local
 ```
 
-The script downloads the latest release (or `--version`), checks it against `SHA256SUMS`, installs `~/.local/bin/lh` (or `<prefix>/bin/lh`), prints `lh version`, and warns if `lh` on `PATH` is not the installed one. To update, run it again.
+The script downloads the latest release (or `--version`), checks it against `SHA256SUMS`, installs `~/.local/bin/lh` (or `<prefix>/bin/lh`), prints `lh version`, and warns if `lh` on `PATH` is not the installed one. To update, run it again. To uninstall, delete the binary. The Claude Code hooks run `lh` from `PATH`, so install it before `lh claude install`.
 
 ### Build from source
 
