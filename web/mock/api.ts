@@ -39,7 +39,7 @@ import { cleanName, Labels, sameName } from "./labels.ts";
 import { listItems } from "./list.ts";
 import { escapeHtml, renderMarkdown } from "./markdown.ts";
 import { Memory } from "./memory.ts";
-import { Scratch } from "./scratch.ts";
+import { mediaTypeOf, Scratch } from "./scratch.ts";
 import { BASE_BRANCH, isBinary, Repository, toCommit, type CommitRecord } from "./repository.ts";
 import { splitLines } from "./textDiff.ts";
 import { highlight } from "./highlight.ts";
@@ -918,14 +918,32 @@ export function createMockApi(
     };
   }
 
-  function viewFile(params: URLSearchParams): FileContent {
+  function readFile(params: URLSearchParams) {
     const { ref, commit, path } = splitPlace(params);
     const text = commit.files.get(path);
     if (text === undefined) throw new RequestError(404, "not_found", `${ref} has no ${path}`);
+    // A binary file keeps one byte in each character.
+    const bytes = isBinary(text) ? Uint8Array.from(text, (c) => c.charCodeAt(0)) : text;
+    return { ref, path, text, bytes, mediaType: mediaTypeOf(path) };
+  }
+
+  function viewFile(params: URLSearchParams): FileContent {
+    const { ref, path, text, bytes, mediaType } = readFile(params);
     const isBinaryFile = isBinary(text);
     const lines = isBinaryFile ? [] : splitLines(text).map(highlight);
     const html = !isBinaryFile && /\.(md|markdown)$/i.test(path) ? renderMarkdown(text) : null;
-    return { ref, path, size: new Blob([text]).size, isBinary: isBinaryFile, lines, html };
+    const size = new Blob([bytes]).size;
+    return { ref, path, size, mediaType, isBinary: isBinaryFile, lines, html };
+  }
+
+  function sendRaw(params: URLSearchParams): Response {
+    const { bytes, mediaType } = readFile(params);
+    const headers = {
+      "Content-Type": mediaType,
+      "Content-Security-Policy": "sandbox",
+      "X-Content-Type-Options": "nosniff",
+    };
+    return new Response(bytes, { headers });
   }
 
   function viewConflicts(item: ItemRecord) {
@@ -1142,6 +1160,7 @@ export function createMockApi(
     }
     if (resource === "tree") return Response.json(viewTree(url.searchParams));
     if (resource === "blob") return Response.json(viewFile(url.searchParams));
+    if (resource === "raw") return sendRaw(url.searchParams);
     if (resource === "proposals" && request.method === "GET") {
       const item = findItem(Number(id));
       if (part === "diff") return Response.json(viewDiff(item, url.searchParams));

@@ -32,6 +32,7 @@ const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
 const Query = @import("../api/query.zig").Query;
 const refs = @import("../lib/refs.zig");
+const repository = @import("../api/repository.zig");
 const json = @import("../lib/json.zig");
 const media_types = @import("../lib/media_types.zig");
 const router = @import("../api/router.zig");
@@ -629,6 +630,7 @@ const Server = struct {
         }
         if (std.mem.eql(u8, at.rest, "/scratch/raw")) return sendScratchFile(&app, request);
         const context: Context = .{ .app = &app, .cache = try server.cacheOf(project.path) };
+        if (std.mem.eql(u8, at.rest, "/raw")) return sendRawFile(context, request);
         const result = try router.answer(context, .{
             .method = request.method,
             .path = try std.mem.concat(arena, u8, &.{ "/api", at.rest }),
@@ -1057,10 +1059,9 @@ fn sendFile(app: *App, request: Request, path: []const u8, root: []const u8) !Re
             try headers.append(app.arena, .{ .name = "content-range", .value = text });
         }
     }
-    const is_text = std.mem.startsWith(u8, attachment.media_type, "text/");
     return .{
         .status = status,
-        .content_type = if (is_text) try std.fmt.allocPrint(app.arena, "{s}; charset=utf-8", .{attachment.media_type}) else attachment.media_type,
+        .content_type = try contentTypeOf(app.arena, attachment.media_type),
         .file = .{
             .attachment = attachment,
             .range = range,
@@ -1079,13 +1080,33 @@ fn sendScratchFile(app: *App, request: Request) !Reply {
         return apiRefusal(arena, .bad_request, "invalid_request", app.db.explain(err) orelse return err);
     const bytes = scratch_api.read(app, place) catch |err|
         return apiRefusal(arena, .not_found, "not_found", app.db.explain(err) orelse return err);
-    const media_type = media_types.ofName(place.path);
-    const is_text = std.mem.startsWith(u8, media_type, "text/");
+    return sendBytes(arena, place.path, bytes);
+}
+
+/// GET /api/projects/<name>/raw?at=: a file of a branch or commit as it is, such
+/// as an image for the Files page.
+fn sendRawFile(context: Context, request: Request) !Reply {
+    const arena = context.app.arena;
+    if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "a file is only read here");
+    const file = repository.readRaw(context, request.query()) catch |err|
+        return apiRefusal(arena, .not_found, "not_found", context.app.db.explain(err) orelse return err);
+    return sendBytes(arena, file.path, file.bytes);
+}
+
+/// The bytes of the file `name`, typed by its name; the sandbox keeps an SVG or
+/// an HTML file from running code.
+fn sendBytes(arena: Allocator, name: []const u8, bytes: []const u8) !Reply {
     return .{
-        .content_type = if (is_text) try std.fmt.allocPrint(arena, "{s}; charset=utf-8", .{media_type}) else media_type,
+        .content_type = try contentTypeOf(arena, media_types.ofName(name)),
         .body = bytes,
         .headers = &.{.{ .name = "content-security-policy", .value = "sandbox" }},
     };
+}
+
+/// Text is sent in UTF-8.
+fn contentTypeOf(arena: Allocator, media_type: []const u8) ![]const u8 {
+    if (!std.mem.startsWith(u8, media_type, "text/")) return media_type;
+    return std.fmt.allocPrint(arena, "{s}; charset=utf-8", .{media_type});
 }
 
 fn readScratchPlace(app: *App, request: Request) !scratch.Place {
@@ -1166,4 +1187,13 @@ test parseRange {
     try testing.expectEqualDeep(Range{ .start = 8, .end = 10 }, parseRange("bytes=8-99", 10));
     try testing.expectEqual(null, parseRange("bytes=10-", 10));
     try testing.expectEqual(null, parseRange("bytes=0-1,3-4", 10));
+}
+
+test contentTypeOf {
+    const reply = try sendBytes(testing.allocator, "logo.svg", "<svg/>");
+    try testing.expectEqualStrings("image/svg+xml", reply.content_type);
+    try testing.expectEqualStrings("sandbox", reply.headers[0].value);
+    const text = try contentTypeOf(testing.allocator, "text/markdown");
+    defer testing.allocator.free(text);
+    try testing.expectEqualStrings("text/markdown; charset=utf-8", text);
 }

@@ -3,6 +3,7 @@ import type {
   Branch,
   BranchCommits,
   Conflicts,
+  FileContent,
   Issue,
   IssueSummary,
   Item,
@@ -372,6 +373,18 @@ test("a place splits into a branch with slashes and a path", async () => {
   const { body } = await send(createMockApi(), "GET", `tree?at=${at}`);
   expect(body).toMatchObject({ ref: "feature/issue-111-login", path: "src" });
   expect(body.entries[0]).toEqual({ name: "api", kind: "directory" });
+});
+
+test("an image file has its media type, and its bytes as they are", async () => {
+  const handle = createMockApi();
+  const file: FileContent = (await send(handle, "GET", "blob?at=main/assets/icon.png")).body;
+  expect(file).toMatchObject({ mediaType: "image/png", isBinary: true, lines: [] });
+  const raw = await handle(new Request("http://localhost/api/raw?at=main/assets/icon.png"));
+  expect(raw.headers.get("Content-Type")).toBe("image/png");
+  expect(raw.headers.get("Content-Security-Policy")).toBe("sandbox");
+  const bytes = new Uint8Array(await raw.arrayBuffer());
+  expect(bytes.length).toBe(file.size);
+  expect(bytes.slice(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
 });
 
 test("settled conflicts make a merge commit that needs a new verdict", async () => {
