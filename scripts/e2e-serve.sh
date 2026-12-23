@@ -266,7 +266,9 @@ http 404 GET /projects/serve/files/1/a%20b.md
 git checkout -q -b work
 printf 'one\nBRANCH\nthree\nfour\nfive\nsix\n' >list.txt
 git commit -qam "Change the list"
-git mv code.ts renamed.ts && git commit -qm "Rename"
+git mv code.ts renamed.ts
+mkdir __generated__ && printf 'export type A = 1;\n' >__generated__/schema.ts
+git add __generated__ && git commit -qm "Rename"
 ok "$lh" pr create --title "Work"
 id=$("$lh" pr list | sed -n 's/.*#\([0-9]*\).*/\1/p' | head -n 1)
 head=$(git rev-parse work)
@@ -280,6 +282,11 @@ has '"mergeability":{"status":"mergeable","paths":[]}'
 http 200 GET "$api/proposals/$id/diff"
 has '"path":"renamed.ts","oldPath":"code.ts","change":"renamed"'
 has '"addedCount":2,"removedCount":1'
+has '"addedCount":1,"removedCount":0,"folded":"generated","hunks":[]'
+http 200 GET "$api/proposals/$id/diff?path=__generated__%2Fschema.ts"
+has '"files":[{"path":"__generated__/schema.ts"'
+has '"folded":null,"hunks":[{'
+http 404 GET "$api/proposals/$id/diff?path=nothing"
 http 200 POST "$api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":4}}"
 has '"currentLine":4,"isOutdated":false,"excerpt":[{"number":2,"html":"BRANCH"}'
 http 400 POST "$api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":40}}"

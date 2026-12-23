@@ -12,6 +12,7 @@ const file = (path: string, newNumbers: number[], oldPath: string | null = null)
   isBinary: false,
   addedCount: 0,
   removedCount: 0,
+  folded: null,
   hunks: [
     {
       lines: newNumbers.map((newNumber) => ({
@@ -48,6 +49,7 @@ test("threads stand under their line, or on top of their file if it is not shown
   expect(numbers(places.onLine.get(lineKey("a.ts", 3)))).toEqual([2]);
   expect(numbers(places.onFile.get("a.ts"))).toEqual([3]);
   expect(numbers(places.onFile.get("b.ts"))).toEqual([4]);
+  expect([...places.filesWithLineThreads]).toEqual(["a.ts", "b.ts"]);
 });
 
 test("unresolved threads outside the diff are counted apart", () => {

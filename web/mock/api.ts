@@ -20,6 +20,7 @@ import type {
 } from "../src/api/types.ts";
 import { ISSUE_TYPES } from "../src/api/types.ts";
 import { Commands, type Occasion } from "./commands.ts";
+import { foldFiles } from "./diffLimits.ts";
 import { RequestError } from "./errors.ts";
 import { findAgentRequest } from "../src/item/agentRequest.ts";
 import { REACTIONS } from "../src/item/reactions.ts";
@@ -860,14 +861,15 @@ export function createMockApi(
     const from = params.has("from")
       ? findCommit(params.get("from"))
       : repository.mergeBase(to, item.mergeCommit ? findCommit(base.parents[0] ?? null) : base);
-    return { from: from.hash, to: to.hash, files: repository.diff(from.files, to.files) };
+    const files = foldFiles(repository.diff(from.files, to.files), params.get("path"));
+    return { from: from.hash, to: to.hash, files };
   }
 
-  function viewCommit(ref: string): CommitDetail {
+  function viewCommit(ref: string, params: URLSearchParams): CommitDetail {
     const commit = findCommit(ref);
     const { body, author, parents } = commit;
     const before = parents[0] ? findCommit(parents[0]).files : new Map<string, string>();
-    const files = repository.diff(before, commit.files);
+    const files = foldFiles(repository.diff(before, commit.files), params.get("path"));
     return { ...toCommit(commit), body, author, parents, files };
   }
 
@@ -1158,7 +1160,7 @@ export function createMockApi(
         return detach(Number(id));
     }
     if (resource === "commits" && request.method === "GET") {
-      return Response.json(id ? viewCommit(id) : listCommits(url.searchParams));
+      return Response.json(id ? viewCommit(id, url.searchParams) : listCommits(url.searchParams));
     }
     if (resource === "tree") return Response.json(viewTree(url.searchParams));
     if (resource === "blob") return Response.json(viewFile(url.searchParams));

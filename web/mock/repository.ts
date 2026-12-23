@@ -287,6 +287,7 @@ function diffFile(oldPath: string | null, path: string, before: string, after: s
     isBinary: isBinaryFile,
     addedCount: count("added"),
     removedCount: count("removed"),
+    folded: null,
     hunks,
   };
 }

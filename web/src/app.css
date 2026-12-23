@@ -2157,6 +2157,20 @@ body:has(.floating-bar) .side {
 .diff-file > p {
   margin: 12px 14px;
 }
+/* As tall as the lines of .code-table it stands for. */
+.diff-placeholder {
+  height: calc(var(--lines) * 12.5px * 1.65);
+}
+.diff-folded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 14px;
+}
+.diff-folded .error-text {
+  margin: 0;
+}
 .diff-path {
   font-weight: 560;
   overflow-wrap: anywhere;
