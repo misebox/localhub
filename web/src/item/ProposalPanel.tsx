@@ -19,6 +19,7 @@ import {
   listPublishProblems,
 } from "./proposal.ts";
 import { PublishDialog } from "./PublishDialog.tsx";
+import { UpdateBranch } from "./UpdateBranch.tsx";
 
 interface ProposalPanelProps {
   proposal: Proposal;
@@ -68,6 +69,7 @@ function DraftPanel(props: { proposal: Proposal }) {
       <Show when={props.proposal.headCommit === null}>
         <BranchPicker proposal={props.proposal} />
       </Show>
+      <UpdateBranch proposal={props.proposal} />
       <ErrorText message={change.error()} />
       <Show when={props.proposal.branch !== null}>
         <div class="panel-buttons">
@@ -149,6 +151,7 @@ function OpenPanel(props: OpenPanelProps) {
         <Show when={props.proposal.headCommit === null}>
           <BranchPicker proposal={props.proposal} />
         </Show>
+        <UpdateBranch proposal={props.proposal} />
       </Show>
       <ErrorText message={judgement.error()} />
       <div class="panel-buttons">

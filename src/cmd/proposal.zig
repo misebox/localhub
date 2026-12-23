@@ -14,6 +14,7 @@ const print_json = @import("print_json.zig");
 const publishing = @import("../lib/publishing.zig");
 const show_mod = @import("show.zig");
 const triggering = @import("../lib/triggering.zig");
+const updating = @import("../lib/updating.zig");
 const web = @import("../lib/web.zig");
 
 const Args = args_mod.Args;
@@ -44,8 +45,8 @@ pub const usage =
     \\  request-changes <id>
     \\                       Say that it needs changes first
     \\  withdraw <id>        Take back the verdict on the newest commit
-    \\  update <id>          Merge the base branch into the branch, in its worktree.
-    \\                       Conflicts are left in the files for you to solve
+    \\  update <id>          Merge the base branch into the branch. Conflicts are
+    \\                       left in the files of its worktree for you to solve
     \\  merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]
     \\                       Merge an approved proposal into its base branch and
     \\                       close its issues. --squash: one commit without the
@@ -366,18 +367,28 @@ fn link(app: *App, args: *Args, is_linked: bool) !void {
 // ---- Update and merge ----
 
 fn update(app: *App, id: u32) !void {
-    _ = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    const proposal = try proposals.get(&app.db, app.arena, id);
-    const branch = proposal.branch orelse app.fail("#{d} has no branch", .{id});
-    const worktree = try git.worktreeOf(app.arena, app.io, branch) orelse
-        app.fail("run `git switch {s}` first: the merge needs its files", .{branch});
-    if (try branches.dirtyWorktree(app.arena, app.io, branch) != null) app.fail("commit or stash the changes in {s} first", .{worktree});
-    const result = try git.runIn(app.arena, app.io, worktree, &.{ "merge", "--no-edit", proposal.base_branch });
-    if (result.success()) return app.print("{s} has everything of {s}\n", .{ branch, proposal.base_branch });
-
-    const unmerged = try git.runIn(app.arena, app.io, worktree, &.{ "diff", "--name-only", "--diff-filter=U" });
-    if (unmerged.stdout.len == 0) app.fail("git merge failed: {s}", .{std.mem.trim(u8, result.stderr, " \r\n")});
-    try app.print("Conflicts in {s}. Edit these files, `git add` them and run `git commit`:\n{s}", .{ worktree, unmerged.stdout });
+    try app.begin();
+    const result = try updating.update(app, id, null);
+    try app.commit();
+    const branch = result.branch;
+    switch (result.outcome) {
+        .up_to_date => try app.print("{s} has everything of {s}\n", .{ branch, result.base_branch }),
+        .merged => |commit| {
+            try app.print("Merged {s} into {s} ({s})\n", .{ result.base_branch, branch, commit[0..10] });
+            startTriggers(app, id, .proposal, null);
+        },
+        .conflicts => |files| {
+            // Solving them needs the files: the merge leaves conflict markers there.
+            const worktree = try git.worktreeOf(app.arena, app.io, branch) orelse app.fail(
+                "{s} conflicts with {s} in {s}: run `git switch {s}` and `lh pr update {d}` again, or resolve them on the Conflicts tab of `lh pr show {d} --web`",
+                .{ branch, result.base_branch, try std.mem.join(app.arena, ", ", files), branch, id, id },
+            );
+            const merge_result = try git.runIn(app.arena, app.io, worktree, &.{ "merge", "--no-edit", result.base_branch });
+            const unmerged = try git.runIn(app.arena, app.io, worktree, &.{ "diff", "--name-only", "--diff-filter=U" });
+            if (merge_result.success() or unmerged.stdout.len == 0) app.fail("git merge failed: {s}", .{std.mem.trim(u8, merge_result.stderr, " \r\n")});
+            try app.print("Conflicts in {s}. Edit these files, `git add` them and run `git commit`:\n{s}", .{ worktree, unmerged.stdout });
+        },
+    }
 }
 
 fn merge(app: *App, args: *Args) !void {

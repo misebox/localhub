@@ -43,7 +43,7 @@ export class Repository {
     for (const [i, subject] of subjects.entries()) this.addToBase(subject, 111 * 600 + i * 30);
 
     for (const item of items.filter((i) => !finished.includes(i))) {
-      this.addProposal(item, [114, 118].includes(item.id) ? fork : this.head(BASE_BRANCH));
+      this.addProposal(item, [113, 114, 118].includes(item.id) ? fork : this.head(BASE_BRANCH));
     }
     for (const name of items.flatMap((item) => item.branches)) {
       const isGone = finished.some((item) => item.mergeCommit !== null && item.branch === name);

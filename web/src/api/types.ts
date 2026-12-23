@@ -292,6 +292,16 @@ export interface Proposal extends ItemBase {
   jobs: Job[];
 }
 
+/** What merging the base branch into the branch of a proposal did. */
+export interface BranchUpdate {
+  /** `conflicts` changed nothing. */
+  outcome: "merged" | "up_to_date" | "conflicts";
+  /** The new tip of the branch after `merged`. */
+  commit: string | null;
+  /** The files with conflicts. */
+  paths: string[];
+}
+
 export interface DiffLine {
   kind: "context" | "added" | "removed";
   oldNumber: number | null;

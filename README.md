@@ -191,7 +191,7 @@ lh pr edit <id> --base <branch>    Merge an open proposal into another branch; i
 lh pr diff <id> [--from <commit>] [--to <commit>]   Show the changes
 lh pr approve <id> / request-changes <id>   Give a verdict on the newest commit
 lh pr withdraw <id>                Take back the verdict on the newest commit
-lh pr update <id>                  Merge the base branch into the branch, to solve conflicts
+lh pr update <id>                  Merge the base branch into the branch; conflicts are left in its worktree
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr publish <id>                 Make an approved proposal a GitHub pull request with `gh`, to merge it there
 lh sync                            Close the published proposals merged or closed on GitHub, and the issues they finish

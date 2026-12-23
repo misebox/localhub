@@ -2,6 +2,7 @@ import type {
   Author,
   Branch,
   BranchCommits,
+  BranchUpdate,
   CommandFields,
   Commit,
   CommitDetail,
@@ -1019,6 +1020,34 @@ export function createMockApi(
     return saved(item);
   }
 
+  /** Merges the base branch into the branch, as `lh pr update`; changes nothing on conflicts. */
+  function update(item: ItemRecord, body: Body): Response {
+    if (!isOpen(item)) throw invalidState(item, "only an open proposal can be updated");
+    if (item.branch === null) {
+      throw new RequestError(409, "invalid_state", `#${item.id} has no branch`);
+    }
+    checkCommit(item, body);
+    const [head, base] = [findCommit(headCommit(item)), repository.head(item.baseBranch)];
+    if (repository.mergeBase(head, base).hash === base.hash) return answerUpdate("up_to_date");
+    const { files, conflicts } = repository.merge(head, base);
+    if (conflicts.length > 0) {
+      return answerUpdate("conflicts", { paths: conflicts.map((file) => file.path) });
+    }
+    const commit = describeCommit(
+      fakeHash(`update ${head.hash} ${base.hash}`),
+      `Merge ${item.baseBranch} into ${item.branch}`,
+      true,
+    );
+    repository.addMerge(item.branch, commit, [head, base], files);
+    item.commits.push(commit);
+    item.verdict = null;
+    item.updatedAt = now();
+    revision++;
+    checkConflicts();
+    startTriggers(item, "proposal");
+    return answerUpdate("merged", { commit: commit.hash });
+  }
+
   function editComment(item: ItemRecord, comment: CommentRecord, body: Body): Response {
     checkEditable(item, comment.author, comment.isDeleted);
     checkRevision(item, comment, body);
@@ -1211,6 +1240,7 @@ export function createMockApi(
       const body = (await request.json()) as Body;
       if (part === "verdicts") return judge(item, body);
       if (part === "merge") return merge(item, body);
+      if (part === "update") return update(item, body);
       if (part === "publish") return publish(item, body);
     }
     if (resource !== "items") throw noSuchPage(url);
@@ -1356,6 +1386,13 @@ function close(item: ItemRecord): void {
 
 function describeCommit(hash: string, subject: string, isMerge: boolean): Commit {
   return { hash, subject, committedAt: now(), isReplaced: false, isMerge };
+}
+
+function answerUpdate(
+  outcome: BranchUpdate["outcome"],
+  fields: Partial<BranchUpdate> = {},
+): Response {
+  return Response.json({ outcome, commit: null, paths: [], ...fields } satisfies BranchUpdate);
 }
 
 function isOpen(item: ItemRecord): boolean {

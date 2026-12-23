@@ -21,6 +21,7 @@ const repository = @import("repository.zig");
 const desk_api = @import("desk.zig");
 const templates = @import("../lib/templates.zig");
 const triggering = @import("../lib/triggering.zig");
+const updating = @import("../lib/updating.zig");
 
 const Allocator = std.mem.Allocator;
 const App = @import("../lib/app.zig").App;
@@ -305,6 +306,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
         startTriggers(app, id, .merged, result.commit);
         return try items_view.view(context, id, .{ .kept_branch_reason = result.kept_branch_reason });
     }
+    if (request.method == .POST and parts.match("proposals/#/update")) return try update(context, id, request);
     const event = if (std.mem.eql(u8, parts.all[0], "items"))
         try changeItem(context, id, parts, request)
     else if (std.mem.eql(u8, parts.all[0], "proposals"))
@@ -563,6 +565,28 @@ fn merge(context: Context, id: u32, request: Request) !merging.Result {
         .is_squash = body.squash,
         .keeps_issues = body.keepOpen,
         .deletes_branch = body.deleteBranch,
+    });
+}
+
+/// Merges the base branch into the branch, unless they conflict. Commits the
+/// transaction.
+fn update(context: Context, id: u32, request: Request) ![]const u8 {
+    const app = context.app;
+    const body = try parse(context, struct { commit: []const u8 }, request);
+    const result = try updating.update(app, id, body.commit);
+    try app.commit();
+    const commit: ?[]const u8 = switch (result.outcome) {
+        .merged => |new| new,
+        else => null,
+    };
+    if (commit != null) startTriggers(app, id, .proposal, null);
+    return json.text(app.arena, .{
+        .outcome = std.meta.activeTag(result.outcome),
+        .commit = commit,
+        .paths = switch (result.outcome) {
+            .conflicts => |paths| paths,
+            else => &.{},
+        },
     });
 }
 
