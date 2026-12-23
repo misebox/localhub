@@ -11,6 +11,7 @@ function issue(id: number, title: string): IssueSummary {
     blockedReason: null,
     blockedBy: [],
     issueType: null,
+    parentId: null,
     labels: [],
     branches: [],
     dependsOn: [],

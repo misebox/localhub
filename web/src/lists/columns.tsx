@@ -147,10 +147,6 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
               waits for <IssueLinks ids={issue.waitsFor} />
             </span>
           </Show>
-          <Show when={issue.place?.isRepeated}>
-            {" "}
-            <span class="tag">shown above</span>
-          </Show>
         </div>
       </div>
     ),

@@ -172,6 +172,9 @@ test("an issue has one parent, not under itself, and a parent with sub-issues st
   const parent: Issue = (await send(handle, "GET", "items/111")).body;
   expect(parent.subIssues.map(({ id }) => id)).toEqual([1, 112, 115]);
   expect((await send(handle, "GET", "items/112")).body.parent).toMatchObject({ id: 111 });
+  const list: ItemList<IssueSummary> = (await send(handle, "GET", "items?kind=issue&perPage=all"))
+    .body;
+  expect(list.items.find(({ id }) => id === 112)?.parentId).toBe(111);
   expect((await send(handle, "PUT", "items/111/parent/112")).status).toBe(400);
   const moved: Issue = (await send(handle, "PUT", "items/117/sub-issues/112")).body;
   expect(moved.subIssues.map(({ id }) => id)).toEqual([112]);

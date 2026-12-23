@@ -1,7 +1,7 @@
 import { ISSUE_TYPES, type ItemKind } from "../api/types.ts";
 
 export type SortDirection = "asc" | "desc";
-/** `tree` is only for issues: by dependency, all on one page. */
+/** `tree` is only for issues: by parent, all on one page. */
 export type ListView = "list" | "tree";
 
 export interface ListQuery {

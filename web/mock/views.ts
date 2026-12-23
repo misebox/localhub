@@ -39,6 +39,7 @@ export function viewSummary(
       blockedReason: item.blockedReason,
       blockedBy: blockersOf(item, all),
       issueType: item.issueType,
+      parentId: item.parent,
       labels: sortLabels(item.labels).map(({ name, color }) => ({ name, color })),
       branches: item.branches,
       dependsOn: item.dependsOn,
