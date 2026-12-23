@@ -397,7 +397,8 @@ outside the repository gets "not a localhub project".
   The list shows "waits for #1", and the dependency tree in `lh serve`
   follows them.
 - Give every proposal a body that says what changed, why, and how it was
-  checked: `lh pr create --body "..."`.
+  checked: `lh pr create --body "..."`. Start from `lh template proposal`,
+  and drop or add sections to fit the change.
 - When someone else uses the main checkout, work in a worktree:
   `lh issue start 3 --worktree`.
 - When a change alters how the pages look, attach screenshots:
@@ -480,8 +481,8 @@ shows the last job of each on the base branch.
 ## settings: change settings
 
 `lh settings` shows every setting at once, in the order of the Settings
-tabs: the policy, the newest patterns of memory, the commands, the triggers,
-the labels and the config.
+tabs: the policy, the proposal template, the newest patterns of memory, the
+commands, the triggers, the labels and the config.
 
 Settings > General in `lh serve` changes these settings, and the triggers
 required to merge (see `commands`).
@@ -509,7 +510,7 @@ The other keys:
 Use `lh config set` rather than editing `.localhub/config`.
 `lh config --help` lists every key.
 
-## policy: rules for all work
+## policy: rules for all work, and the proposal template
 
 Settings > Policy in `lh serve` shows and edits the policy.
 
@@ -525,6 +526,20 @@ The policy is Markdown with the rules that every issue and proposal follows.
 - Claude changes it only when you ask.
 - Keep it short: all of it is read each time. What was learned along the way
   goes to `lh memory` (see `remember`).
+
+Settings > Templates in `lh serve` shows and edits the proposal template.
+
+    lh template proposal
+    lh template set proposal --file proposal.md
+
+The proposal template is Markdown that the body of a new proposal starts
+from: in the New proposal page of `lh serve`, and for Claude, which drops or
+adds sections to fit the change. A proposal does not have to follow it.
+
+- `lh init` and `lh update` write the default to
+  `.localhub/templates/proposal.md` when the file is missing, and never
+  overwrite it.
+- `lh pr create` without `--body` or `--file` leaves the body empty.
 
 ## remember: keep what you learned
 
@@ -570,6 +585,7 @@ Everything is in `.localhub/` at the repository root:
     lh.db                   issues, proposals, comments and attached files
                             (SQLite 3 format)
     policy.md               rules for all work (see `policy`)
+    templates/proposal.md   the proposal template (see `policy`)
     memory/patterns.jsonl   remembered patterns
     config                  settings (see `settings`)
     logs/                   the output of runs (see `commands`)

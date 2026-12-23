@@ -35,6 +35,7 @@ const refs = @import("../lib/refs.zig");
 const json = @import("../lib/json.zig");
 const router = @import("../api/router.zig");
 const self_update = @import("../lib/self_update.zig");
+const templates = @import("../lib/templates.zig");
 const version = @import("build_options").version;
 const triggering = @import("../lib/triggering.zig");
 const watching = @import("../lib/watch.zig");
@@ -750,12 +751,12 @@ fn isMarked(changed: []const bool, tag: usize) bool {
     return tag < changed.len and changed[tag];
 }
 
-const data_files = [_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, patterns.path };
+const data_files = [_][]const u8{ db_mod.db_path, db_mod.db_path ++ "-wal", config_mod.path, policy.path, templates.fileOf(.proposal).path, patterns.path };
 
 /// The data of a project that the pages show.
 fn dataPaths(arena: Allocator, root: []const u8) ![]const []const u8 {
     var list: std.ArrayList([]const u8) = .empty;
-    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory" } ++ data_files) |path| {
+    for ([_][]const u8{ paths.localhub_dir, paths.localhub_dir ++ "/memory", templates.dir } ++ data_files) |path| {
         try list.append(arena, try std.fs.path.join(arena, &.{ root, path }));
     }
     return list.items;

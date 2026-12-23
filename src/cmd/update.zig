@@ -10,6 +10,7 @@ const db_path = @import("../lib/db.zig").db_path;
 const legacy = @import("legacy.zig");
 const lock_mod = @import("../lib/lock.zig");
 const migrate = @import("../lib/migrate.zig");
+const templates = @import("../lib/templates.zig");
 const version = @import("build_options").version;
 
 const Allocator = std.mem.Allocator;
@@ -87,6 +88,15 @@ pub fn apply(allocator: std.mem.Allocator, io: Io, dry_run: bool) !void {
     if (!std.mem.eql(u8, current orelse "", gitignore)) {
         try report(io, if (current == null) .create else .update, gitignore_path, "keeps .localhub/ out of git");
         if (!dry_run) try files.writeAtomic(io, gitignore_path, gitignore);
+    }
+
+    for (std.enums.values(templates.Kind)) |kind| {
+        const file = templates.fileOf(kind);
+        if (files.exists(io, file.path)) continue;
+        try report(io, .create, file.path, "the default template, yours to change");
+        if (dry_run) continue;
+        try Io.Dir.cwd().createDirPath(io, templates.dir);
+        try files.writeAtomic(io, file.path, file.missing);
     }
 
     try updateConfig(allocator, io, dry_run);

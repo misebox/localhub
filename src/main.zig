@@ -10,6 +10,7 @@ const attach_cmd = @import("cmd/attach.zig");
 const proposal_cmd = @import("cmd/proposal.zig");
 const memory_cmd = @import("cmd/memory.zig");
 const policy_cmd = @import("cmd/policy.zig");
+const template_cmd = @import("cmd/template.zig");
 const status_cmd = @import("cmd/status.zig");
 const sync_cmd = @import("cmd/sync.zig");
 const settings_cmd = @import("cmd/settings.zig");
@@ -48,6 +49,7 @@ const Command = enum {
     attach,
     memory,
     policy,
+    template,
     command,
     run,
     trigger,
@@ -149,6 +151,7 @@ const usage =
     \\  settings   Every setting at once: policy, memory, commands, triggers,
     \\             labels and config
     \\  policy     Show or replace the rules for all work in the project
+    \\  template   Show or replace the template that new proposals start from
     \\  memory     add, edit, search, list, forget learned patterns
     \\  command    list, show, add, edit, remove commands such as tests and builds
     \\  run        Run a command here; list, show and cancel runs; clean
@@ -274,6 +277,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .show, .edit, .close, .reopen, .delete, .history => unreachable, // writeUsage
         .memory => memory_cmd.usage,
         .policy => policy_cmd.usage,
+        .template => template_cmd.usage,
         .command => command_cmd.usage,
         .run => run_cmd.usage,
         .trigger => trigger_cmd.usage,
@@ -490,6 +494,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         },
         .memory => try memory_cmd.run(gpa, io, sub_args),
         .policy => try app.run(init, sub_args, policy_cmd.run),
+        .template => try app.run(init, sub_args, template_cmd.run),
         .command => try app.run(init, sub_args, command_cmd.run),
         .run => try app.run(init, sub_args, run_cmd.run),
         .trigger => try app.run(init, sub_args, trigger_cmd.run),
@@ -536,6 +541,7 @@ test {
     _ = @import("lib/commits.zig");
     _ = @import("lib/creating.zig");
     _ = @import("lib/patterns.zig");
+    _ = @import("lib/templates.zig");
     _ = @import("lib/conflicts.zig");
     _ = @import("lib/highlight.zig");
     _ = @import("lib/json.zig");

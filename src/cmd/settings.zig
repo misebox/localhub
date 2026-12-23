@@ -15,6 +15,7 @@ const config_cmd = @import("config.zig");
 const label_cmd = @import("label.zig");
 const memory_cmd = @import("memory.zig");
 const policy_cmd = @import("policy.zig");
+const templates = @import("../lib/templates.zig");
 const trigger_cmd = @import("trigger.zig");
 
 /// The patterns of memory it shows, the newest.
@@ -24,11 +25,12 @@ pub const usage =
     \\Usage: lh settings [--json]
     \\
     \\Show every setting of the project at once, as the Settings tabs of `lh serve`
-    \\do: the policy, the newest 10 patterns of memory, the commands, the triggers,
-    \\the labels and the config.
+    \\do: the policy, the proposal template, the newest 10 patterns of memory, the
+    \\commands, the triggers, the labels and the config.
     \\
-    \\--json: one object with the keys policy, memory, commands, triggers, labels
-    \\and config, each as the --json of its own command; memory is
+    \\--json: one object with the keys policy, templates, memory, commands, triggers,
+    \\labels and config, each as the --json of its own command; templates is
+    \\{"proposal": <the template>}; memory is
     \\{"total": <number of patterns>, "patterns": [the newest 10]}.
     \\
 ;
@@ -44,6 +46,7 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
         try config_cmd.writeJson(&config.writer, app.config, null);
         return print_json.answer(app, try json.text(app.arena, .{
             .policy = json.Raw{ .json = try project.viewPolicy(app) },
+            .templates = .{ .proposal = json.Raw{ .json = try project.viewTemplate(app, .proposal) } },
             .memory = try memory_cmd.viewNewest(app.arena, found, shown_patterns),
             .commands = json.Raw{ .json = try commands_api.list(app) },
             .triggers = json.Raw{ .json = try commands_api.viewTriggers(app) },
@@ -54,6 +57,8 @@ pub fn run(app: *App, args: []const [:0]const u8) anyerror!void {
 
     try app.print("Policy:\n", .{});
     try policy_cmd.show(app.arena, app.io);
+    try app.print("\nProposal template:\n", .{});
+    try cli.write(app.io, try templates.fileOf(.proposal).read(app.arena, app.io));
 
     try app.print("\nMemory:\n", .{});
     var buffer: [4096]u8 = undefined;

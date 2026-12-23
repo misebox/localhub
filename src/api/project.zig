@@ -1,4 +1,4 @@
-//! What belongs to the whole project: settings, branches, policy and memory.
+//! What belongs to the whole project: settings, branches, policy, templates and memory.
 
 const std = @import("std");
 const App = @import("../lib/app.zig").App;
@@ -13,6 +13,7 @@ const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
 const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
+const templates = @import("../lib/templates.zig");
 const triggering = @import("../lib/triggering.zig");
 
 const items = db_mod.items;
@@ -183,7 +184,11 @@ pub fn deleteBranch(app: *App, name: []const u8) ![]const u8 {
 }
 
 pub fn viewPolicy(app: *App) ![]const u8 {
-    const text = try policy.read(app.arena, app.io);
+    return viewText(app, try policy.read(app.arena, app.io));
+}
+
+/// A Markdown text that is edited as a whole, such as the policy.
+fn viewText(app: *App, text: []const u8) ![]const u8 {
     return json.text(app.arena, .{
         .body = text,
         .body_html = try markdown.render(app.arena, text, .{ .db = &app.db, .base = app.base }),
@@ -191,9 +196,9 @@ pub fn viewPolicy(app: *App) ![]const u8 {
     });
 }
 
-pub const PolicyBody = struct { body: []const u8, revision: []const u8 };
+pub const TextBody = struct { body: []const u8, revision: []const u8 };
 
-pub fn changePolicy(app: *App, body: PolicyBody) ![]const u8 {
+pub fn changePolicy(app: *App, body: TextBody) ![]const u8 {
     if (body.body.len > policy.max_size) {
         return app.db.refuse(error.InvalidRequest, "a policy can have {d} KiB at most", .{policy.max_size >> 10});
     }
@@ -201,6 +206,20 @@ pub fn changePolicy(app: *App, body: PolicyBody) ![]const u8 {
         return app.db.refuse(error.EditConflict, "the policy was changed after you opened it", .{});
     }
     return viewPolicy(app);
+}
+
+pub fn viewTemplate(app: *App, kind: templates.Kind) ![]const u8 {
+    return viewText(app, try templates.fileOf(kind).read(app.arena, app.io));
+}
+
+pub fn changeTemplate(app: *App, kind: templates.Kind, body: TextBody) ![]const u8 {
+    if (body.body.len > templates.max_size) {
+        return app.db.refuse(error.InvalidRequest, "a template can have {d} KiB at most", .{templates.max_size >> 10});
+    }
+    if (!try templates.fileOf(kind).write(app.arena, app.io, body.body, body.revision)) {
+        return app.db.refuse(error.EditConflict, "the template was changed after you opened it", .{});
+    }
+    return viewTemplate(app, kind);
 }
 
 /// The learned patterns, newest first.

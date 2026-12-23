@@ -20,6 +20,8 @@ pub const usage =
     \\  .localhub/config                repository name; base_branch is left empty, which
     \\                                  means main or master, whichever exists
     \\  .localhub/memory/ tmp/ cache/   data; memory/patterns.jsonl starts empty
+    \\  .localhub/templates/proposal.md the default template for proposals, yours to
+    \\                                  change (`lh template --help`)
     \\  .localhub/.gitignore            "*", so .localhub/ keeps itself out of git
     \\  ~/.config/localhub/config.json  registers the project, which `lh serve` shows
     \\                                  ($XDG_CONFIG_HOME/localhub/ if that is set)
@@ -138,6 +140,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, environ: *const std.process.Env
         \\
         \\Set these up first; the rest of the work goes smoother:
         \\  lh policy set <text>          the rules for all work in the project
+        \\  lh template set proposal <text>
+        \\                                the template that proposals start from
         \\  lh memory add <pattern>       what to remember, such as a pitfall
         \\  lh command add <name> <line>  commands such as the tests
         \\  lh trigger add <name> ...     run commands on proposals and merges

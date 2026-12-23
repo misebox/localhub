@@ -371,7 +371,7 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 | `delete_branch_on_merge` | `true` | マージしたらブランチを削除する |
 | `version` | | ファイルを書いた lh のバージョン（読み取り専用） |
 
-`lh init` は最後に、先に整えておくと後の作業が楽になるものとして、policy、memory、command、trigger、label、config のコマンドを 1 行ずつ表示する。
+`lh init` は最後に、先に整えておくと後の作業が楽になるものとして、policy、proposal の雛形、memory、command、trigger、label、config のコマンドを 1 行ずつ表示する。
 
 ## 複数のプロジェクト
 
@@ -486,6 +486,17 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 policy は、SessionStart の hook が AI に渡す（「Claude Code との連携」）。
 
 memory は、CLI（`lh memory add`、`edit`、`forget`）、API、Settings > Memory の画面で、追加、編集、削除できる。どれも同じ処理を通り、ロックを取ってから書く。`lh memory search` は、文と context の一部に、大文字と小文字を区別せずに当たるものを出す。
+
+## proposal の雛形
+
+proposal の本文を書き始めるための Markdown。プロジェクトごとに変えられる。従わなくてもよい。
+
+- 置き場所は `.localhub/templates/proposal.md`。64 KiB まで。`lh init` と `lh update` は、ファイルがなければ既定の文を書き、あれば上書きしない。既定の文は `src/resources/proposal-template.md` を lh に埋め込んだもの。ファイルがないときは、既定の文を雛形として扱う。
+- `lh template proposal` で表示し、`lh template set proposal <文>` か `--file <パス>` で置き換える。API は `GET` と `PUT /api/templates/proposal`、画面は Settings > Templates。
+- 画面の `/proposals/new` は、本文を雛形で始める。
+- `lh pr create` は、`--body` も `--file` もなければ本文を空にする。
+- session-start とスキルは、本文を雛形から書き始め、変更に合わせて節を削ったり足したりするよう AI に伝える。
+- 雛形の種類は今は proposal だけ。コマンド、API、ファイル名は種類の名前を含むので、issue などを足せる。
 
 ## Claude Code との連携
 
@@ -676,7 +687,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `lh agent`: ask wait
   - `lh claude`: install uninstall
   - `lh hook`: session-start track flush check-deny log-permission ask-watch run-job generate safe-rm
-  - そのほかは 1 語: attach、status、settings、serve、memory、policy、label、config、command、trigger、run、init、update、uninstall、guide、help、version
+  - そのほかは 1 語: attach、status、settings、serve、memory、policy、template、label、config、command、trigger、run、init、update、uninstall、guide、help、version
 - `lh issue` と `lh pr` の show、edit、close、reopen、delete、history は、ほかの種類の番号を断る。
 - 古い短い形（`lh show`、`lh reply`、`lh ask`、`lh install-claude`、`lh session-start` などの hook 名、`lh proposal`）も使える。`lh show` などは issue と proposal の両方を受け取る。
 - 対象プロジェクトは、今のフォルダから上にたどって見つけた `.localhub/` のプロジェクト。コマンド名の前の `--root <パス>` で、別のフォルダを対象にできる（`lh --root ../app issue list`）。
@@ -706,7 +717,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 - trigger を持たないバージョンの DB を最新にするとき、Proposal Check の設定は trigger `proposal-check`（event `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定は trigger `after-merge`（event `merged`）にする。command がない設定は移さない。過去の job と run は、これらの trigger のものにする。
 - mark を state と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
 - 最新にする間は外部キーの検査を止め、テーブルを作り直す。コミットの前に `PRAGMA foreign_key_check` で確かめる。
-- `config`、`policy.md`、`memory/` はファイルのまま。run のログは `logs/` にファイルで置く。
+- `config`、`policy.md`、`templates/`、`memory/` はファイルのまま。run のログは `logs/` にファイルで置く。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -775,7 +786,7 @@ erDiagram
 | `GET /api/projects/<name>/activity` | そのプロジェクトのログ。形は `GET /api/activity` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
-| `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、proposal の雛形、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
 - global settings のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
 - 開けないプロジェクトの API は 409 `project_unavailable`、登録にない `name` は 404 `not_found`。
@@ -829,6 +840,8 @@ erDiagram
 | `POST /api/proposals/13/check` | events に `proposal` を含み、ブランチと paths に当たる trigger を、最新の commit で実行する。実行中のものは中止する。当たる trigger がなければ 409 `invalid_state`。応答は item |
 | `GET /api/policy` | policy がなければ `body` は空 |
 | `PUT /api/policy` | `revision` は編集を始めたときの値。変わっていれば 409 `edit_conflict` |
+| `GET /api/templates/proposal` | proposal の雛形。形は `GET /api/policy` と同じ。ファイルがなければ既定の文。知らない種類なら 404 |
+| `PUT /api/templates/proposal` | `PUT /api/policy` と同じ |
 | `GET /api/patterns` | memory。新しい順 |
 | `POST /api/patterns` | `context` は省ける。空なら `general`。`pattern` が空なら 400。応答は `GET /api/patterns` と同じ |
 | `PATCH /api/patterns/p001` | 変えるものだけを送る。ない id なら 404。応答は `GET /api/patterns` と同じ |
@@ -962,6 +975,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイル。`file` がなければ最初のもの（README があれば README） |
 | `/activity` | このプロジェクトのログ（「ログ」）。時刻、メソッド、パス、status（400 以上は赤）、かかった時間。2 秒ごとに読み直す |
 | `/settings` | Settings の Policy タブ。policy の表示と編集 |
+| `/settings/templates` | Templates タブ。proposal の雛形の表示と編集 |
 | `/settings/memory` | Memory タブ。memory の一覧と検索、追加、編集、削除 |
 | `/settings/commands` | Commands タブ。command の一覧と登録 |
 | `/settings/commands/<name>` | command の内容と run の一覧 |
@@ -983,9 +997,9 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 
 `/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
 
-- 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Activity、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Memory、Commands、Triggers、Labels、General。
+- 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Activity、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Templates、Memory、Commands、Triggers、Labels、General。
 - Edit と Delete は、「編集と削除」で許される人にだけ出す。本文と comment は Markdown のまま、表示している場所で編集する。
-- `/proposals/new` は、最後に commit した、proposal のないブランチを選んで開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、`lh pr create` と同じ規則で決める。
+- `/proposals/new` は、最後に commit した、proposal のないブランチを選んで開く。マージ先と issue はブランチから決まり、変えられる。タイトルを空にすると、`lh pr create` と同じ規則で決める。本文は proposal の雛形で始まる。
 - comment は Prev / Next で移動する。resolve すると次の unresolved の comment に移る。resolve 済みのスレッドは折りたたむ。
 - proposal のページは Conversation、Commits、Files のタブを持つ。コンフリクトがあれば Conflicts も出す。Conversation の時系列にも commit を並べ、どちらの commit からも `/commit/<hash>` を開ける。
 - `/` の Next は、上から順に最初に当てはまるものを出す。押すとその作業の画面を開く。

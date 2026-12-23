@@ -37,6 +37,7 @@ import { OverviewPage } from "./pages/OverviewPage.tsx";
 import { PolicyPage } from "./pages/PolicyPage.tsx";
 import { ProposalsPage } from "./pages/ProposalsPage.tsx";
 import { GeneralPage } from "./pages/GeneralPage.tsx";
+import { TemplatesPage } from "./pages/TemplatesPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
 
 export const Router = createRouter({
@@ -61,6 +62,7 @@ export const Router = createRouter({
         { path: "/docs", component: DocsPage },
         { path: "/activity", component: ProjectActivityPage },
         { path: "/settings", component: PolicyPage },
+        { path: "/settings/templates", component: TemplatesPage },
         { path: "/settings/memory", component: MemoryPage },
         { path: "/settings/commands", component: CommandsPage },
         { path: "/settings/commands/new", component: NewCommandPage },
