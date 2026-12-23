@@ -85,7 +85,7 @@ const NAV: { section: Section; path: string }[] = [
   { section: "Proposals", path: "/proposals" },
   { section: "Branches", path: "/branches" },
   { section: "Docs", path: "/docs" },
-  { section: "Scratch", path: "/scratch" },
+  { section: "Desk", path: "/desk" },
   { section: "Activity", path: "/activity" },
   { section: "Settings", path: "/settings" },
 ];

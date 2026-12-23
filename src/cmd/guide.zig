@@ -6,7 +6,7 @@ const cli = @import("../lib/cli.zig");
 const guide = @embedFile("../resources/guide.md");
 
 /// The "## <topic>:" sections of the guide, in order.
-const topics = "setup, plan, work, review, parallel, tips, commands, settings, policy, remember, scratch, safety, data, remove";
+const topics = "setup, plan, work, review, parallel, tips, commands, settings, policy, remember, desk, safety, data, remove";
 
 pub const usage =
     \\Usage: lh guide [<topic>]

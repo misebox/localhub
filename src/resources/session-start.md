@@ -54,9 +54,9 @@
 - 学んだパターンは `lh memory add "パターン" --context "文脈"` で記録
 - タスク開始前に `lh memory search "キーワード"` で過去のパターンを確認
 
-## スクラッチ
-- `lh scratch` は、プロジェクトのファイルのうち commit しないもの（メモ、ログ、調査、データ）の置き場。`.localhub/scratch/` にある。一時ファイルの置き場ではない
-- ログや調査メモを置いてよい: `lh scratch add <パス> --body "本文"`。`lh scratch list`、`lh scratch search "語"` で探す
+## デスク
+- `lh desk` は、プロジェクトのファイルのうち commit しないもの（メモ、ログ、調査、データ）の置き場。`.localhub/desk/` にある。一時ファイルの置き場ではない
+- ログや調査メモを置いてよい: `lh desk add <パス> --body "本文"`。`lh desk list`、`lh desk search "語"` で探す
 - 自分が作っていないファイルは消さない
 - 1 つの会話の中だけで使うファイルは、Claude Code のスクラッチパッドに置く
 
