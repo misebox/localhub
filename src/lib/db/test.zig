@@ -541,6 +541,29 @@ test "an approved proposal is published once, keeps open and is not a draft or m
     try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, draft, commits.head));
 }
 
+test "a merge on GitHub is recorded without the branch, and closes the issues that are done" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const done = try f.addIssue("Done", &.{});
+    const id = try f.addProposal("login", &.{done});
+    const other = try f.addProposal("other", &.{});
+    try proposals.recordPublish(db, id, "https://github.com/o/r/pull/1", user);
+    try proposals.recordPublish(db, other, "https://github.com/o/r/pull/2", user);
+    try testing.expectEqual(2, (try proposals.listPublishedOpen(db, arena)).len);
+
+    try proposals.recordMerge(db, id, null, "0123456789abcdef", user);
+    try testing.expectEqualSlices(u32, &.{done}, try proposals.closeFinishedIssues(db, arena, id, user));
+    try testing.expectEqualStrings("closed (merged)", try f.stateOf(id));
+    const proposal = try proposals.get(db, arena, id);
+    try testing.expectEqualStrings("0123456789abcdef", proposal.merge_commit orelse "");
+    try testing.expectEqual(null, proposal.head_commit);
+    try items.close(db, arena, other, null, user);
+    try testing.expectEqualStrings("closed (published)", try f.stateOf(other));
+    try testing.expectEqual(0, (try proposals.listPublishedOpen(db, arena)).len);
+}
+
 test "attachments with the same content share it until the last is deleted" {
     var f: Fixture = try .init();
     defer f.deinit();

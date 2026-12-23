@@ -550,6 +550,67 @@ ng "$lh" pr draft 11
 ok "$lh" pr close 11
 git switch -q main
 
+# lh sync records what became of the published proposals on GitHub. The fake gh
+# makes pull request $GH_PULL, and answers for 21 merged, 22 closed, 23 open.
+mkdir -p "$work/gh-sync"
+cat >"$work/gh-sync/gh" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+case "$1 $2 $3" in
+"pr create "*) echo "https://github.com/example/app/pull/$GH_PULL" ;;
+"pr view "*/21) echo '{"mergeCommit":{"oid":"0123456789abcdef0123456789abcdef01234567"},"state":"MERGED"}' ;;
+"pr view "*/22) echo '{"mergeCommit":null,"state":"CLOSED"}' ;;
+"pr view "*/23) echo '{"mergeCommit":null,"state":"OPEN"}' ;;
+*) echo "could not resolve to a PullRequest" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$work/gh-sync/gh"
+gh_sync() { env PATH="$work/gh-sync:$PATH" "$@"; }
+ok gh_sync "$lh" sync
+has "No published proposals are open."
+ok "$lh" issue create "Synced work"
+has "Created issue #12"
+# publish_as <pull> <proposal id> <pr create args>...
+publish_as() {
+    local pull=$1 id=$2
+    shift 2
+    git switch -qc "feature/sync-$pull" main
+    echo "$pull" >"sync-$pull.txt" && git add "sync-$pull.txt" && git commit -qm "Add $pull"
+    ok "$lh" pr create --title "Sync $pull" "$@"
+    has "Created proposal #$id"
+    ok "$lh" pr approve "$id"
+    ok gh_sync env GH_PULL="$pull" "$lh" pr publish "$id"
+    git switch -q main
+}
+publish_as 21 13 --issue 12
+publish_as 22 14 --no-issue
+publish_as 23 15 --no-issue
+publish_as 24 16 --no-issue
+ng "$lh" sync
+has "gh is not installed"
+ng gh_sync "$lh" sync
+has "#13 merged on GitHub (0123456)"
+has "Closed #12"
+has "#14 closed on GitHub"
+has "#15 still open"
+has "#16: could not resolve to a PullRequest"
+has "gh failed for 1 of 4 proposals"
+ok "$lh" pr show 13
+has "closed (merged) proposal"
+has "Merged: 0123456"
+git show-ref --verify --quiet refs/heads/feature/sync-21 || fail "sync deleted the branch"
+ok "$lh" issue show 12
+has "closed issue"
+ok "$lh" pr show 14
+has "closed (published) proposal"
+ok "$lh" pr show 15
+has "open (published) proposal"
+ok "$lh" pr close 16
+ok gh_sync "$lh" sync
+has "#15 still open"
+lacks "#13"
+ok "$lh" pr close 15
+
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main
 ok "$lh" issue link 2 feature/changelog
