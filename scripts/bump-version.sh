@@ -55,12 +55,19 @@ fi
 
 echo "$current -> $next"
 
-# Put build.zig.zon back if anything below fails.
+# Put build.zig.zon back if anything below fails or the script is stopped.
 backup=$(mktemp "$zon.XXXXXX")
-cp "$zon" "$backup"
-trap 'mv "$backup" "$zon"; echo "error: stopped; $zon is unchanged" >&2' ERR
-
 tmp=$(mktemp "$zon.XXXXXX")
+cp "$zon" "$backup"
+restore() {
+    trap - ERR INT TERM
+    rm -f "$tmp"
+    mv "$backup" "$zon"
+    echo "error: stopped; $zon is unchanged" >&2
+}
+trap restore ERR
+trap 'restore; exit 130' INT TERM
+
 awk -v next_version="$next" '
     /^    \.version = "[0-9]+\.[0-9]+\.[0-9]+",$/ && !done {
         print "    .version = \"" next_version "\","
@@ -79,7 +86,7 @@ built=$(zig-out/bin/lh version)
 git commit -q -m "Release $tag" -- "$zon"
 git tag -a "$tag" -m "lh $next"
 
-trap - ERR
+trap - ERR INT TERM
 rm -f "$backup"
 
 echo "Committed and tagged $tag. To publish:"
