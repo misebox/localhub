@@ -103,11 +103,15 @@ new_repo() {
     git commit -qm init
 }
 
+# A line as each part starts, so a log shows how far the tests are.
+part() { echo "e2e: $1 ($passed checks passed, ${SECONDS}s)"; }
+
 deny_json() {
     printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$1" | "$lh" hook check-deny
 }
 
 # ── init ──────────────────────────────────────────────────────────────
+part init
 mkdir -p "$work/nogit" && cd "$work/nogit" || exit 1
 ng "$lh" init
 has "not a git repository"
@@ -255,16 +259,13 @@ ok "$lh" config get repository_name
 has "別の名前"
 cp "$work/config" .localhub/config
 
-. "$scripts/e2e-claude.sh"
-. "$scripts/e2e-projects.sh"
-. "$scripts/e2e-items.sh"
-. "$scripts/e2e-migrate.sh"
-. "$scripts/e2e-serve.sh"
-. "$scripts/e2e-commands.sh"
-. "$scripts/e2e-ask.sh"
-. "$scripts/e2e-desk.sh"
+for name in claude projects items migrate serve commands ask desk; do
+    part "$name"
+    . "$scripts/e2e-$name.sh"
+done
 
 # ── memory ────────────────────────────────────────────────────────────
+part "memory, config, settings, hooks, status, uninstall"
 ok "$lh" memory add 'use "quotes" and \ backslash' --context zig
 has "Added pattern p001"
 ok "$lh" memory search QUOTES
@@ -400,6 +401,7 @@ absent .localhub
 clean
 
 # ── safe-rm ───────────────────────────────────────────────────────────
+part safe-rm
 # Every refusal must leave all files unchanged, and every deletion must remove
 # exactly the expected path. Only paths inside $work are passed to safe-rm;
 # cases involving /tmp or system files are in scripts/e2e-isolated.sh, which
