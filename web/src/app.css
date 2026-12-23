@@ -1426,6 +1426,22 @@ body:has(.floating-bar) .side {
   border: 0;
   border-top: 1px solid var(--edge);
 }
+.prose details {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.prose details > :is(:first-child, summary + *) {
+  margin-top: 8px;
+}
+.prose details > :last-child {
+  margin-bottom: 0;
+}
+.prose summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 /* Small until clicked, unless the text gives a size; an image in a link keeps its own size. */
 .prose img {
   max-width: min(100%, 360px);

@@ -1,7 +1,8 @@
 //! Markdown as HTML: headings, paragraphs with their line breaks, lists, quotes,
-//! tables, code, bold text, links, images and references (see refs.zig). Other
-//! text, with raw HTML, is shown as it is, except an `<img>` of an attached file
-//! with a size (see parseImgTag).
+//! tables, code, folded sections (`<details>` and `<summary>` on their own lines),
+//! bold text, links, images and references (see refs.zig). Other text, with raw
+//! HTML, is shown as it is, except an `<img>` of an attached file with a size
+//! (see parseImgTag).
 
 const std = @import("std");
 const db_mod = @import("db.zig");
@@ -49,6 +50,8 @@ const Renderer = struct {
                 try r.fence(&lines);
             } else if (indentedCode(raw) != null) {
                 try r.indented(&lines);
+            } else if (detailsOpen(raw)) |open| {
+                try r.details(&lines, open);
             } else if (line[0] == '>') {
                 try r.quote(&lines);
             } else if (isRule(raw)) {
@@ -114,6 +117,44 @@ const Renderer = struct {
         try r.w.writeAll("</blockquote>");
     }
 
+    /// The lines up to the `</details>` that closes it, or to the end.
+    fn details(r: *Renderer, lines: *Lines, open: Details) Error!void {
+        _ = lines.next();
+        var summary = open.summary;
+        if (summary == null) {
+            var next = lines.*;
+            while (next.next()) |raw| {
+                const line = std.mem.trim(u8, raw, " \t\r");
+                if (line.len == 0) continue;
+                summary = summaryText(line);
+                if (summary != null) lines.* = next;
+                break;
+            }
+        }
+        var text: std.ArrayList(u8) = .empty;
+        var depth: usize = 0;
+        var is_code = false;
+        while (lines.next()) |raw| {
+            if (std.mem.startsWith(u8, std.mem.trim(u8, raw, " \t\r"), "```")) {
+                is_code = !is_code;
+            } else if (!is_code and detailsOpen(raw) != null) {
+                depth += 1;
+            } else if (!is_code and isDetailsClose(raw)) {
+                if (depth == 0) break;
+                depth -= 1;
+            }
+            try text.print(r.arena, "{s}\n", .{raw});
+        }
+        try r.w.writeAll(if (open.is_open) "<details open>" else "<details>");
+        if (summary) |title| {
+            try r.w.writeAll("<summary>");
+            try r.inlines(title);
+            try r.w.writeAll("</summary>");
+        }
+        try r.blocks(text.items);
+        try r.w.writeAll("</details>");
+    }
+
     fn list(r: *Renderer, lines: *Lines) Error!void {
         const first = listItem(std.mem.trim(u8, lines.peek() orelse return, " \t\r")) orelse return;
         try r.w.print("<{t}>", .{first.list});
@@ -134,6 +175,8 @@ const Renderer = struct {
             const line = std.mem.trim(u8, raw, " \t\r");
             if (line.len == 0 or line[0] == '>' or std.mem.startsWith(u8, line, "```")) break;
             if (listItem(line) != null or headingLevel(line) != null or isRule(raw)) break;
+            // A `</details>` with no section open is text.
+            if (!is_first and (detailsOpen(raw) != null or isDetailsClose(raw))) break;
             if (!is_first) try r.w.writeAll("<br>");
             is_first = false;
             try r.inlines(line);
@@ -341,6 +384,34 @@ fn isRule(raw: []const u8) bool {
     return count >= 3;
 }
 
+const Details = struct { is_open: bool, summary: ?[]const u8 };
+
+/// "<details>" or "<details open>", with "<summary>…</summary>" after it or not.
+fn detailsOpen(raw: []const u8) ?Details {
+    if ((std.mem.findNone(u8, raw, " ") orelse return null) > 3) return null;
+    const line = std.mem.trim(u8, raw, " \t\r");
+    const is_open = std.mem.startsWith(u8, line, "<details open>");
+    const tag = if (is_open) "<details open>" else "<details>";
+    if (!std.mem.startsWith(u8, line, tag)) return null;
+    const rest = std.mem.trimStart(u8, line[tag.len..], " \t");
+    if (rest.len == 0) return .{ .is_open = is_open, .summary = null };
+    return .{ .is_open = is_open, .summary = summaryText(rest) orelse return null };
+}
+
+fn isDetailsClose(raw: []const u8) bool {
+    const start = std.mem.findNone(u8, raw, " ") orelse return false;
+    return start <= 3 and std.mem.eql(u8, std.mem.trim(u8, raw, " \t\r"), "</details>");
+}
+
+/// "x" for "<summary>x</summary>".
+fn summaryText(line: []const u8) ?[]const u8 {
+    const open = "<summary>";
+    const close = "</summary>";
+    if (line.len < open.len + close.len) return null;
+    if (!std.mem.startsWith(u8, line, open) or !std.mem.endsWith(u8, line, close)) return null;
+    return line[open.len .. line.len - close.len];
+}
+
 fn listItem(line: []const u8) ?struct { list: List, text: []const u8 } {
     if (std.mem.startsWith(u8, line, "- ") or std.mem.startsWith(u8, line, "* ")) return .{ .list = .ul, .text = line[2..] };
     const end = std.mem.findNone(u8, line, "0123456789") orelse return null;
@@ -500,6 +571,24 @@ test "text in a block" {
         "#3 [b](/4) ![c](/files/5/a.webp) [d](https://example.com/)",
         .{ .base = "/projects/x" },
     );
+}
+
+test "details" {
+    const cases = [_][2][]const u8{
+        .{ "<details>\n<summary>Logs</summary>\n\n- a\n\n</details>\nb", "<details><summary>Logs</summary><ul><li>a</li></ul></details><p>b</p>" },
+        .{ "<details open>\n\n<summary>A</summary>\nx", "<details open><summary>A</summary><p>x</p></details>" },
+        .{ "<details><summary>`a` **b** #3</summary>\nx\n</details>", "<details><summary><code>a</code> <strong>b</strong> <a href=\"/3\">#3</a></summary><p>x</p></details>" },
+        .{ "<details>\nx\ny\n</details>", "<details><p>x<br>y</p></details>" },
+        .{ "<details>\n<details>\n<summary>B</summary>\nb\n</details>\na\n</details>\nc", "<details><details><summary>B</summary><p>b</p></details><p>a</p></details><p>c</p>" },
+        .{ "<details>\n```\n</details>\n```\n</details>", "<details><pre><code>&lt;/details&gt;\n</code></pre></details>" },
+        .{ "```\n<details>\n```", "<pre><code>&lt;details&gt;\n</code></pre>" },
+        .{ "<details>\n<details>\na", "<details><details><p>a</p></details></details>" },
+        .{ "<details class=\"x\">\na\n</details>", "<p>&lt;details class=&quot;x&quot;&gt;<br>a</p><p>&lt;/details&gt;</p>" },
+        .{ "<details>\n<summary><script>x</script></summary>\n<script>y</script>\n</details>", "<details><summary>&lt;script&gt;x&lt;/script&gt;</summary><p>&lt;script&gt;y&lt;/script&gt;</p></details>" },
+        .{ "</details>\na", "<p>&lt;/details&gt;<br>a</p>" },
+        .{ "    <details>", "<pre><code>&lt;details&gt;\n</code></pre>" },
+    };
+    for (cases) |case| try expectHtml(case[1], case[0], .{});
 }
 
 test "img tag" {
