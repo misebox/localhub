@@ -417,8 +417,8 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 - GET と HEAD 以外のリクエストと、status が 400 以上のリクエストごとに、標準出力に 1 行出す: ローカル時刻、メソッド、パス、status、かかった時間（`16:05:12 PUT /api/projects/localhub/items/12/state 200 8ms`）。成功した GET は、画面がよく読むので出さない。
 - パスにクエリは付けない（token が入ることがある）。`/auth/<token>` は `/auth/…` と出す。本文、cookie、token は出さない。
 - 1 行を 1 回の write で出すので、同時に答えたリクエストの行は混ざらない。
-- `--quiet` で出さない。
-- 同じものを新しい 1000 件までメモリに持ち、Activity のページに出す。`--quiet` でも持つ。`lh serve` を止めると消える。
+- `--quiet` で出さない。`--verbose` では成功した GET と HEAD も出す。
+- GET と HEAD 以外と、失敗したものを新しい 1000 件までメモリに持ち、Activity のページに出す。`--quiet` でも持つ。`lh serve` を止めると消える。
 
 #### 変更の見張り
 

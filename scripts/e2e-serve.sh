@@ -703,6 +703,15 @@ cookie=""
 http 200 GET /
 ok "$lh" status --web --no-open
 lacks "auth"
+# A read that succeeds gets a line only with --verbose.
+http 200 GET /api/projects
+if grep -q " GET /api/projects 200 " "$work/serve.log"; then fail "a read got a line without --verbose"; fi
 stop_serve
+start_serve --no-auth --verbose
+http 200 GET /api/projects
+grep -q " GET /api/projects 200 " "$work/serve.log" || fail "--verbose did not print a read: $(cat "$work/serve.log")"
+stop_serve
+ng "$lh" serve --quiet --verbose
+has "--quiet and --verbose do not go together"
 ng "$lh" status --web --no-open
 cd "$p1" || exit 1

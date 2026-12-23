@@ -207,7 +207,7 @@ lh memory list/forget              Manage patterns
 lh desk list/show/add/edit/mkdir/mv/delete/search   Files of the project that are not committed, in .localhub/desk/
 lh status [--json|--web]           Project overview
 lh settings [--json]               Every setting at once: policy, proposal template, memory, commands, triggers, labels, config
-lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth); prints a line for each change or failed request unless --quiet
+lh serve [--port <n>] [--no-open] [--no-auth] [--quiet | --verbose]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth); prints a line for each change or failed request, none with --quiet, every request with --verbose
 lh config get [<key>] / set <key> <value>   Show or change base_branch and other settings
 lh guide [<topic>]                 How to use lh, task by task
 lh hook generate hooks|skills      Print what lh claude install writes
