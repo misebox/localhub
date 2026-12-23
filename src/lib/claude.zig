@@ -1,5 +1,5 @@
 //! The files lh installs for Claude Code: skills, and hooks with the Bash(lh:*)
-//! permission merged into a settings file. docs/design.md, "Claude Code との連携".
+//! permission merged into a settings file.
 
 const std = @import("std");
 const Io = std.Io;

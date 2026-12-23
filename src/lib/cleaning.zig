@@ -1,6 +1,5 @@
 //! `lh run clean` and POST /api/projects/<name>/clean: removes the files git
 //! ignores from the run worktrees that no job uses, and empties `.localhub/cache/`.
-//! docs/design.md, "片付け".
 
 const std = @import("std");
 const Io = std.Io;

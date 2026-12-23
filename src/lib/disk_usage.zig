@@ -1,5 +1,5 @@
 //! How much room the files of a project's `.localhub/` take, for the dashboard,
-//! `lh status` and `lh run clean`. docs/design.md, "ダッシュボード".
+//! `lh status` and `lh run clean`.
 
 const std = @import("std");
 const Io = std.Io;
