@@ -44,8 +44,10 @@ pub const Commit = struct {
     }
 };
 
-pub fn viewCommit(context: Context, ref: []const u8) ![]const u8 {
+/// With `path` in the query, only that file of the diff.
+pub fn viewCommit(context: Context, ref: []const u8, query: query_mod.Query) ![]const u8 {
     const arena = context.app.arena;
+    const path = try query.get(&context.app.db, arena, "path");
     const hash = try context.getCommit(ref);
     const result = try context.git(&.{ "show", "-s", "--no-show-signature", "--no-color", "--format=%ct%x00%s%x00%an%x00%P%x00%b", hash });
     if (!result.success()) return error.GitCommandFailed;
@@ -64,7 +66,7 @@ pub fn viewCommit(context: Context, ref: []const u8) ![]const u8 {
             .body = std.mem.trim(u8, fields.rest(), "\r\n"),
             .author = author,
             .parents = parents.items,
-            .files = try diffs.view(context, files, hash),
+            .files = try diffs.view(context, files, hash, path),
         },
     });
 }

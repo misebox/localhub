@@ -161,7 +161,7 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     if (parts.match("proposals/#/diff")) return try viewDiff(context, parts.number(1), query);
     if (parts.match("proposals/#/conflicts")) return try conflicts.view(context, parts.number(1));
     if (parts.match("commits")) return try repository.listCommits(context, query);
-    if (parts.match("commits/*")) return try repository.viewCommit(context, parts.all[1]);
+    if (parts.match("commits/*")) return try repository.viewCommit(context, parts.all[1], query);
     if (parts.match("tree")) return try repository.viewTree(context, query);
     if (parts.match("blob")) return try repository.viewFile(context, query);
     if (parts.match("commands")) return try commands_api.list(app);
@@ -248,7 +248,8 @@ fn viewDiff(context: Context, id: u32, query: query_mod.Query) ![]const u8 {
     const from = try refOr(context, query, "from", if (commits) |found| found.base else null);
     const to = try refOr(context, query, "to", if (commits) |found| found.head else null);
     const files = try diffs.read(context, from, to, &.{});
-    return json.text(app.arena, .{ .from = from, .to = to, .files = try diffs.view(context, files, to) });
+    const path = try query.get(&app.db, app.arena, "path");
+    return json.text(app.arena, .{ .from = from, .to = to, .files = try diffs.view(context, files, to, path) });
 }
 
 fn refOr(context: Context, query: query_mod.Query, name: []const u8, default: ?[]const u8) ![]const u8 {

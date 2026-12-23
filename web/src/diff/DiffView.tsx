@@ -1,10 +1,13 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, Show } from "solid-js";
-import type { DiffLine, FileDiff } from "../api/types.ts";
+import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
+import type { DiffFold, DiffLine, FileDiff } from "../api/types.ts";
+import { ErrorText } from "../components/ErrorText.tsx";
 import { formatCount } from "../format.ts";
+import { createTask } from "../item/createTask.ts";
 import { blobHref } from "../paths.ts";
 import { Button } from "../ui";
 import type { ViewedFiles } from "./createViewedFiles.ts";
+import { whenNear } from "./whenNear.ts";
 
 /** Opens or folds one file, or all files when path is null. */
 interface Fold {
@@ -29,7 +32,18 @@ interface DiffViewProps {
   top?: ((path: string) => JSX.Element) | undefined;
   /** Adds a button that marks a file as viewed and folds it. */
   viewed?: ViewedFiles | undefined;
+  /** Adds a button that loads the whole diff of a folded file. */
+  onLoad?: ((path: string) => Promise<void>) | undefined;
+  /** Whether a file shows its lines before it comes near the window. */
+  isEager?: ((path: string) => boolean) | undefined;
 }
+
+const FOLD_REASONS: Record<DiffFold, string> = {
+  generated: "Generated file not shown.",
+  large: "Large diff not shown.",
+  total: "Not loaded: the diff is too large to show all files.",
+  huge: "Too large to show here.",
+};
 
 export function DiffView(props: DiffViewProps) {
   const sum = (key: "addedCount" | "removedCount") =>
@@ -94,6 +108,8 @@ export function DiffView(props: DiffViewProps) {
             below={props.below}
             top={props.top}
             viewed={props.viewed}
+            onLoad={props.onLoad}
+            isEager={props.isEager}
             fold={fold()}
           />
         )}
@@ -107,6 +123,8 @@ type FileViewProps = Omit<DiffViewProps, "files"> & { file: FileDiff; fold: Fold
 function FileView(props: FileViewProps) {
   const isViewed = () => props.viewed?.has(props.file) ?? false;
   const [isOpen, setIsOpen] = createSignal(() => !isViewed());
+  const [isNear, setIsNear] = createSignal(false);
+  const lineCount = () => props.file.hunks.reduce((count, hunk) => count + hunk.lines.length, 0);
   createEffect(
     () => props.fold,
     (fold) => {
@@ -161,27 +179,67 @@ function FileView(props: FileViewProps) {
       <Show when={props.file.isBinary}>
         <p class="muted">A binary file</p>
       </Show>
+      <Show when={props.file.folded}>
+        {(folded) => <FoldedNote folded={folded()} path={props.file.path} onLoad={props.onLoad} />}
+      </Show>
       <Show when={props.file.hunks.length > 0}>
-        <table class="code-table">
-          <For each={props.file.hunks}>
-            {(hunk) => (
-              <tbody>
-                <For each={hunk.lines}>
-                  {(line) => (
-                    <LineRow
-                      line={line}
-                      path={props.file.path}
-                      onPickLine={props.onPickLine}
-                      below={props.below}
-                    />
-                  )}
-                </For>
-              </tbody>
-            )}
-          </For>
-        </table>
+        <Show
+          when={isNear() || props.isEager?.(props.file.path)}
+          fallback={<Placeholder lines={lineCount()} onNear={() => setIsNear(true)} />}
+        >
+          <table class="code-table">
+            <For each={props.file.hunks}>
+              {(hunk) => (
+                <tbody>
+                  <For each={hunk.lines}>
+                    {(line) => (
+                      <LineRow
+                        line={line}
+                        path={props.file.path}
+                        onPickLine={props.onPickLine}
+                        below={props.below}
+                      />
+                    )}
+                  </For>
+                </tbody>
+              )}
+            </For>
+          </table>
+        </Show>
       </Show>
     </details>
+  );
+}
+
+/** Stands for the lines of a file until it comes near the window, about as tall as they are. */
+function Placeholder(props: { lines: number; onNear: () => void }) {
+  let element: HTMLDivElement | undefined;
+  onSettled(() => element && whenNear(element, props.onNear));
+  return (
+    <div ref={(el) => (element = el)} class="diff-placeholder" style={{ "--lines": props.lines }} />
+  );
+}
+
+type FoldedNoteProps = Pick<DiffViewProps, "onLoad"> & { folded: DiffFold; path: string };
+
+function FoldedNote(props: FoldedNoteProps) {
+  const loading = createTask();
+  return (
+    <div class="diff-folded">
+      <span class="muted">{FOLD_REASONS[props.folded]}</span>
+      <Show when={props.folded !== "huge" && props.onLoad}>
+        {(load) => (
+          <Button
+            size="sm"
+            loading={loading.isBusy()}
+            onClick={() => void loading.run(() => load()(props.path))}
+          >
+            Load diff
+          </Button>
+        )}
+      </Show>
+      <ErrorText message={loading.error()} />
+    </div>
   );
 }
 

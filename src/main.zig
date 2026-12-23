@@ -529,6 +529,7 @@ test {
     _ = @import("lib/activity.zig");
     _ = @import("lib/slots.zig");
     _ = @import("lib/db.zig");
+    _ = @import("api/diffs.zig");
     _ = @import("api/lists.zig");
     _ = @import("api/query.zig");
     _ = @import("api/router.zig");

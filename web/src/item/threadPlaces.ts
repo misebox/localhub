@@ -8,6 +8,8 @@ export interface ThreadPlaces {
   onFile: Map<string, Thread[]>;
   /** The others, by `lineKey`. */
   onLine: Map<string, Thread[]>;
+  /** The files of those in `onLine`. */
+  filesWithLineThreads: Set<string>;
   /** Unresolved ones that are not about a file of the diff. */
   unresolvedElsewhere: Thread[];
 }
@@ -23,16 +25,15 @@ export function placeThreads(threads: readonly Thread[], files: readonly FileDif
     .filter(({ fileIndex }) => fileIndex !== -1)
     .toSorted((a, b) => a.fileIndex - b.fileIndex || (a.line ?? 0) - (b.line ?? 0));
   const pathOf = (index: number) => files[index]?.path ?? "";
+  const onLine = inDiff.filter(({ line }) => line !== null);
   return {
     shown: inDiff.map(({ thread }) => thread),
     onFile: groupThreads(
       inDiff.filter(({ line }) => line === null),
       ({ fileIndex }) => pathOf(fileIndex),
     ),
-    onLine: groupThreads(
-      inDiff.filter(({ line }) => line !== null),
-      ({ fileIndex, line }) => lineKey(pathOf(fileIndex), line ?? 0),
-    ),
+    onLine: groupThreads(onLine, ({ fileIndex, line }) => lineKey(pathOf(fileIndex), line ?? 0)),
+    filesWithLineThreads: new Set(onLine.map(({ fileIndex }) => pathOf(fileIndex))),
     unresolvedElsewhere: placed
       .filter(({ thread, fileIndex }) => fileIndex === -1 && isUnresolved(thread))
       .map(({ thread }) => thread),
