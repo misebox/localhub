@@ -492,6 +492,18 @@ export interface Registration {
   isVisible: boolean;
 }
 
+/** A request that changed something or failed, as lh serve logs it. */
+export interface ActivityEntry {
+  at: string;
+  method: string;
+  /** Without the query; "/auth/…" for the page that sets the token. */
+  path: string;
+  status: number;
+  ms: number;
+  /** The URL name of the project the path is about. */
+  project: string | null;
+}
+
 export interface GlobalSettings {
   port: number;
   strictPort: boolean;

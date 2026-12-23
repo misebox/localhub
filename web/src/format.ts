@@ -1,5 +1,10 @@
 /** A UTC timestamp as "YYYY-MM-DD HH:MM" in `timeZone`, or in the browser's without one. */
 export function formatMinute(timestamp: string, timeZone?: string): string {
+  return formatSecond(timestamp, timeZone).slice(0, 16);
+}
+
+/** A UTC timestamp as "YYYY-MM-DD HH:MM:SS" in `timeZone`, or in the browser's without one. */
+export function formatSecond(timestamp: string, timeZone?: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -7,11 +12,12 @@ export function formatMinute(timestamp: string, timeZone?: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
   }).formatToParts(new Date(timestamp));
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((p) => p.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}:${part("second")}`;
 }
 
 /** Whether the browser knows `name` as a time zone. */

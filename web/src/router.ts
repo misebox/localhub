@@ -1,4 +1,5 @@
 import { createRouter } from "@solidjs/router";
+import { GlobalActivityPage, ProjectActivityPage } from "./pages/ActivityPage.tsx";
 import { BlobPage } from "./pages/BlobPage.tsx";
 import { BranchCommitsPage } from "./pages/BranchCommitsPage.tsx";
 import { BranchesPage } from "./pages/BranchesPage.tsx";
@@ -43,6 +44,7 @@ export const Router = createRouter({
   routes: [
     { path: "/", component: DashboardPage },
     { path: "/settings", component: GlobalSettingsPage },
+    { path: "/activity", component: GlobalActivityPage },
     {
       // The pages of one project; their paths are from here.
       path: "/projects/:project",
@@ -58,6 +60,7 @@ export const Router = createRouter({
         { path: "/tree/*at", component: TreePage },
         { path: "/blob/*at", component: BlobPage },
         { path: "/docs", component: DocsPage },
+        { path: "/activity", component: ProjectActivityPage },
         { path: "/settings", component: PolicyPage },
         { path: "/settings/templates", component: TemplatesPage },
         { path: "/settings/memory", component: MemoryPage },

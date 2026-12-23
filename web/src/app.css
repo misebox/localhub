@@ -1240,6 +1240,10 @@ a.label-usage:hover {
   margin: 8px 0;
   color: var(--danger);
 }
+.activity .is-failed {
+  color: var(--danger);
+  font-weight: 600;
+}
 .link-button {
   padding: 0;
   border: 0;
