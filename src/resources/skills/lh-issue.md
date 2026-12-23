@@ -12,6 +12,7 @@
   - `test`: テストを足す、直す
   - `chore`: 依存関係、CI、ビルドスクリプト、環境
   - `research`: 情報を集める（bug の原因を探すのは `bug`）
+  - `appearance`: 見た目だけを変える。動作は変えない（色、余白、レイアウト、CSS）
 - 種類の変更: `lh issue edit <id> --type <種類>`（`--type ""` で未分類に戻す。誰でも変えられる）
 - ラベル: ユーザーが自分の軸で issue をまとめるもの。`lh issue edit <id> --add-label <名前>` / `lh issue edit <id> --remove-label <名前>`（重ねると複数。作成時は `--label <名前>`）。`lh label list` にあるものを使い、頼まれない限り新しいラベルを作らない
 - ファイルから作成: `lh issue create --file <path>` / まとめて `lh issue import <file>...`（1 行目の `# タイトル` がタイトル。直後の `type: bug`、`depends: 3,5`、`parent: 3`、`slug: ...` 行は任意。残りが本文。`--dry-run` で作成前に確認）

@@ -38,7 +38,7 @@ ng "$lh" issue create "Bad" --slug "Bad Slug"
 
 # The type: set when it is made, changed by anyone, cleared with "".
 ng "$lh" issue create "Bad" --type task
-has "there is no issue type task (types: bug, feature, refactor, docs, design, test, chore, research)"
+has "there is no issue type task (types: bug, feature, refactor, docs, design, test, chore, research, appearance)"
 ok "$lh" issue show 2
 has "Type: none"
 ok as_agent "$lh" issue edit 2 --type research

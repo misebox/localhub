@@ -251,6 +251,8 @@ test "anyone sets the type of an issue, and each change is an event" {
 
     try testing.expectError(error.InvalidRequest, issues.IssueType.parse(db, "task"));
     try testing.expectEqual(issues.IssueType.@"test", try issues.IssueType.parse(db, "test"));
+    try issues.setType(db, arena, id, try issues.IssueType.parse(db, "appearance"), user);
+    try testing.expectEqual(issues.IssueType.appearance, (try issues.get(db, arena, id)).issue_type);
     try testing.expectError(error.InvalidRequest, issues.setType(db, arena, try f.addProposal(null, &.{}), .bug, user));
 }
 

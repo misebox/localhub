@@ -23,7 +23,7 @@ pub const db_path = paths.localhub_dir ++ "/lh.db";
 
 /// What each version of the schema adds to the one before it. A released one
 /// never changes.
-const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql"), @embedFile("schema/7.sql"), @embedFile("schema/8.sql"), @embedFile("schema/9.sql"), @embedFile("schema/10.sql"), @embedFile("schema/11.sql") };
+const schemas = [_][]const u8{ @embedFile("schema/1.sql"), @embedFile("schema/2.sql"), @embedFile("schema/3.sql"), @embedFile("schema/4.sql"), @embedFile("schema/5.sql"), @embedFile("schema/6.sql"), @embedFile("schema/7.sql"), @embedFile("schema/8.sql"), @embedFile("schema/9.sql"), @embedFile("schema/10.sql"), @embedFile("schema/11.sql"), @embedFile("schema/12.sql") };
 const busy_timeout = "PRAGMA busy_timeout = 5000";
 /// Makes the database smaller when an attached file is deleted. Only a database
 /// without tables takes this setting.
@@ -409,6 +409,31 @@ test "old revisions were made by the author" {
 
     try testing.expect((try items.listRevisions(&db, a, 1))[0].replaced_by.eql(.{ .kind = .human, .name = "user" }));
     try testing.expect((try comments.listRevisions(&db, a, 1, 1))[0].replaced_by.eql(.{ .kind = .agent, .name = "claude-code" }));
+}
+
+test "issues keep their types and parents when appearance is added" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
+    defer testing.allocator.free(path);
+    var db = try openVersion(11, path,
+        \\INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES
+        \\  ('issue', 'Big', 'human', 'user', '', ''), ('issue', 'Part', 'human', 'user', '', '');
+        \\INSERT INTO issues (item_id, state, slug, issue_type, parent_id) VALUES (1, 'open', 'big', 'bug', NULL), (2, 'open', 'part', 'feature', 1);
+    );
+    defer db.close();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const part = try issues.get(&db, a, 2);
+    try testing.expectEqual(issues.IssueType.feature, part.issue_type);
+    try testing.expectEqual(1, part.parent_id);
+    try testing.expectEqual(issues.IssueType.bug, (try issues.get(&db, a, 1)).issue_type);
+    try db.run("UPDATE issues SET issue_type = 'appearance' WHERE item_id = 2", .{});
+    // The parent must be an issue, and the index is there again.
+    try testing.expectError(error.Constraint, db.run("UPDATE issues SET parent_id = 9 WHERE item_id = 2", .{}));
+    try testing.expect(try db.first(a, struct { name: []const u8 }, "SELECT name FROM sqlite_master WHERE name = 'issues_parent_id'", .{}) != null);
 }
 
 test "Proposal Check and After Merge become triggers with their jobs and runs" {

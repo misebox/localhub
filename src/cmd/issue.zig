@@ -83,14 +83,15 @@ pub const usage =
     \\Comments go with `lh comment`.
     \\
     \\Types: an issue has one, or none until it is classified.
-    \\  bug       something does not work as it should; finding the cause too
-    \\  feature   new or changed behavior, including making it faster
-    \\  refactor  a change of the code that keeps the behavior
-    \\  docs      writing down what was decided
-    \\  design    deciding how to do something
-    \\  test      adding or fixing tests
-    \\  chore     dependencies, CI, build scripts, the environment
-    \\  research  gathering information
+    \\  bug         something does not work as it should; finding the cause too
+    \\  feature     new or changed behavior, including making it faster
+    \\  refactor    a change of the code that keeps the behavior
+    \\  docs        writing down what was decided
+    \\  design      deciding how to do something
+    \\  test        adding or fixing tests
+    \\  chore       dependencies, CI, build scripts, the environment
+    \\  research    gathering information
+    \\  appearance  only how it looks changes, not what it does
     \\
     \\Labels: names of your own to group issues, any number per issue. A name
     \\has up to 16 characters; spaces around it are dropped and case does not

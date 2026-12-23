@@ -63,7 +63,7 @@ A proposal asks to merge a branch, like a pull request on GitHub. Issues and pro
 
 `lh issue start` refuses to run while tracked files have uncommitted changes, because it switches branches, and while an issue it depends on (`--depends`) is not closed. Run it again to switch back to the issue's newest branch, or with `--branch <name>` to make another. Use `--from <branch>` to start from another branch; `lh config set base_branch <branch>` changes the default. `--worktree` puts the branch in a git worktree under `.localhub/worktrees/` instead of switching, and prints its path. `lh issue link <id> <branch>` makes an existing branch a branch of the issue.
 
-An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore` or `research` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh issue edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
+An issue may have a type: `bug`, `feature`, `refactor`, `docs`, `design`, `test`, `chore`, `research` or `appearance` (`lh issue --help` says what each means). Set it with `--type`, change it with `lh issue edit <id> --type <type>` (`""` for none), and list one type with `lh issue list --type <type>` (`none` for issues without one).
 
 Labels group issues your own way, any number per issue. `lh issue edit <id> --add-label <name>` adds one (a new name makes a label with one of 16 colors; repeat the option for more), `--remove-label <name>` takes one off, `--label <name>` on `lh issue create` gives them at once, and `lh issue list --label a --label b` lists the issues that have all of them. `lh label` and Settings > Labels rename, recolor and delete them.
 

@@ -29,6 +29,7 @@ export const ISSUE_TYPES = [
   "test",
   "chore",
   "research",
+  "appearance",
 ] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
 
