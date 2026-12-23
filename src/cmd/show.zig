@@ -241,6 +241,7 @@ fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
         .labeled => "added the label",
         .unlabeled => "took off the label",
         .published => "published it as",
+        .base_changed => "changed the base branch",
         else => @tagName(event.kind),
     };
     try w.print("  {s}  {s} {s}", .{ &localTime(app, event.created_at), event.author.name, text });
@@ -249,6 +250,10 @@ fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
     if (event.detail) |detail| switch (event.kind) {
         .closed => {},
         .published => try w.print(" {s}", .{detail}),
+        .base_changed => {
+            const space = std.mem.findScalar(u8, detail, ' ') orelse detail.len;
+            try w.print(" from {s} to {s}", .{ detail[0..space], detail[@min(space + 1, detail.len)..] });
+        },
         else => try w.print(": {s}", .{detail}),
     };
     try w.writeAll("\n");

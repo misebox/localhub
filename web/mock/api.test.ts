@@ -269,6 +269,26 @@ test("a draft gets a branch that no open proposal has, and is ready after that",
   expect(ready.body.isDraft).toBe(false);
 });
 
+test("a new base branch takes back the verdict and is recorded", async () => {
+  const handle = createMockApi();
+  const list: ItemList<ProposalSummary> = (
+    await send(handle, "GET", "items?kind=proposal&state=open&verdict=approved")
+  ).body;
+  const id = list.items[0]?.id ?? 0;
+  const { branch } = (await send(handle, "GET", `items/${id}`)).body as Proposal;
+  const own = await send(handle, "PUT", `items/${id}/base`, { baseBranch: branch });
+  expect(own.body.error.code).toBe("invalid_request");
+  const missing = await send(handle, "PUT", `items/${id}/base`, { baseBranch: "release" });
+  expect(missing.body.error.code).toBe("invalid_request");
+  await send(handle, "POST", "branches", { name: "release" });
+  const { body } = await send(handle, "PUT", `items/${id}/base`, { baseBranch: "release" });
+  expect(body).toMatchObject({ baseBranch: "release", verdict: null });
+  expect((body as Proposal).events.at(-1)).toMatchObject({
+    kind: "base_changed",
+    detail: "main release",
+  });
+});
+
 test("a proposal whose branch is gone is not reopened", async () => {
   const handle = createMockApi();
   await send(handle, "POST", "branches", { name: "idea" });

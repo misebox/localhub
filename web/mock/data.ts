@@ -60,6 +60,7 @@ export interface ItemRecord {
   parent: number | null;
   isDraft: boolean;
   branch: string | null;
+  baseBranch: string;
   issues: number[];
   verdict: Verdict | null;
   mergeability: Mergeability;
@@ -126,6 +127,7 @@ export const newRecord = (id: number, kind: ItemKind, title: string, draft: Draf
   parent: null,
   isDraft: false,
   branch: null,
+  baseBranch: "main",
   issues: [],
   verdict: null,
   mergeability: "unknown",

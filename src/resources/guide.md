@@ -268,6 +268,10 @@ On the issue branch, with the work committed:
   `lh pr ready 2` takes the mark off, and `lh pr draft 2` puts it back.
 - `lh pr edit 2 --branch <name>` gives a draft its branch. Use it also after
   `git branch -m`, because the proposal keeps the old name.
+- `lh pr edit 2 --base <branch>` makes it merge into another branch. The
+  verdicts before no longer count, as the merge result changes. The
+  conflicts and the diff follow the new base, and the triggers on proposal
+  run again. The proposal page changes it under "Merges into".
 - A merged proposal is closed and shown as `closed (merged)`.
 - A branch has one open proposal at a time.
 

@@ -236,7 +236,7 @@ fn changeCommands(context: Context, parts: Parts, request: Request) !?[]const u8
     }
     if (method == .DELETE and parts.match("triggers/*")) return try commands_api.deleteTrigger(app, parts.all[1]);
     if (method == .POST and parts.match("proposals/#/check")) {
-        _ = try triggering.startOfProposal(app, parts.number(1), .proposal, null, true);
+        _ = try triggering.startOfProposal(app, parts.number(1), .proposal, null, .forced);
         return try items_view.view(context, parts.number(1), .{});
     }
     return null;
@@ -315,6 +315,7 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     try app.commit();
     switch (event) {
         .branch => startTriggers(app, id, .proposal, null),
+        .base => startTriggersAs(app, id, .proposal, null, .again),
         .approved => startTriggers(app, id, .approved, null),
         .closed => startTriggers(app, id, .closed, null),
         else => {},
@@ -323,12 +324,16 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
 }
 
 /// What a change of an item was, for the triggers that follow it.
-const Change = enum { unknown, other, branch, approved, closed };
+const Change = enum { unknown, other, branch, base, approved, closed };
+
+fn startTriggers(app: *App, id: u32, event: db_mod.triggers.Event, commit: ?[]const u8) void {
+    startTriggersAs(app, id, event, commit, .new);
+}
 
 /// Starts the triggers on `event` that match a proposal. A failure is only logged,
 /// as the change they follow is done.
-fn startTriggers(app: *App, id: u32, event: db_mod.triggers.Event, commit: ?[]const u8) void {
-    _ = triggering.startOfProposal(app, id, event, commit, false) catch |err| {
+fn startTriggersAs(app: *App, id: u32, event: db_mod.triggers.Event, commit: ?[]const u8, start: triggering.Start) void {
+    _ = triggering.startOfProposal(app, id, event, commit, start) catch |err| {
         std.log.warn("the triggers on {t} of #{d} did not start: {s}", .{ event, id, app.db.explain(err) orelse @errorName(err) });
     };
 }
@@ -434,6 +439,10 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
                 const body = try parse(context, struct { branch: []const u8 }, request);
                 try creating.setBranch(app, id, body.branch);
                 return .branch;
+            } else if (parts.match("items/#/base")) {
+                const body = try parse(context, struct { baseBranch: []const u8 }, request);
+                try creating.setBase(app, id, body.baseBranch);
+                return .base;
             } else if (parts.match("items/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);

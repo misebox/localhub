@@ -95,8 +95,8 @@ fn syntax(command: Command, group: Group) []const u8 {
         .edit => switch (group) {
             .comment => "<id>.<n> --body <text>",
             .issue => "<id> [--title <title>] [--body <text>] [--type <type>] " ++ link_options,
-            .proposal => "<id> [--title <title>] [--body <text>] [--branch <name>]",
-            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] " ++ link_options ++ " [--branch <name>]",
+            .proposal => "<id> [--title <title>] [--body <text>] [--branch <name>] [--base <branch>]",
+            .none, .agent => "<id> [--title <title>] [--body <text>] [--type <type>] " ++ link_options ++ " [--branch <name>] [--base <branch>]",
         },
         .comment => "<id> <text> [--at <path>[:<line>]] [--category <name>]",
         .reply => "<id>.<n> <text>",
@@ -135,7 +135,9 @@ fn about(command: Command) []const u8 {
         \\take them off.
         \\--branch: the branch of an open proposal, for a draft made without one or
         \\after a rename.
-        \\Anyone may change the type, the links, the labels and the branch.
+        \\--base: the branch an open proposal merges into. The verdicts before no
+        \\longer count, and the triggers on proposal run again.
+        \\Anyone may change the type, the links, the labels, the branch and the base.
         ,
         .comment =>
         \\Add a comment. --at: the line of the proposal's newest commit it is about.
@@ -286,6 +288,7 @@ fn edit(app: *App, args: *Args) !void {
     var body: ?[]const u8 = null;
     var issue_type: ?[]const u8 = null;
     var branch: ?[]const u8 = null;
+    var base: ?[]const u8 = null;
     var links: issue_cmd.Links = .{};
     while (args.next()) |arg| {
         if (try links.take(app, args, arg)) continue;
@@ -297,30 +300,33 @@ fn edit(app: *App, args: *Args) !void {
             issue_type = value;
         } else if (args.option(arg, "--branch")) |value| {
             branch = value;
+        } else if (args.option(arg, "--base")) |value| {
+            base = value;
         } else args.unexpected(arg);
     }
-    if (title == null and body == null and issue_type == null and branch == null and links.isEmpty()) args.fail();
+    if (title == null and body == null and issue_type == null and branch == null and base == null and links.isEmpty()) args.fail();
 
     try app.begin();
     if (target.comment) |number| {
         if (title != null) app.fail("a comment has no title", .{});
         if (issue_type != null) app.fail("a comment has no type", .{});
-        if (branch != null) app.fail("a comment has no branch", .{});
+        if (branch != null or base != null) app.fail("a comment has no branch", .{});
         if (!links.isEmpty()) app.fail("a comment has no dependencies, related issues, parent, sub-issues or labels", .{});
         try comments.edit(&app.db, app.arena, target.item, number, body orelse args.fail(), null, app.by);
     } else {
         if (issue_type) |name| try issues.setType(&app.db, app.arena, target.item, try issues.IssueType.parse(&app.db, name), app.by);
         try links.apply(app, target.item);
         if (branch) |name| try creating.setBranch(app, target.item, name);
+        if (base) |name| try creating.setBase(app, target.item, name);
         if (title != null or body != null) try items.edit(&app.db, app.arena, target.item, .{ .title = title, .body = body }, app.by);
     }
     try app.commit();
     try printDone(app, "Updated", target);
     try links.print(app, target.item);
-    if (branch) |name| {
-        try app.warnUncommitted(name);
-        proposal_mod.startTriggers(app, target.item, .proposal, null);
-    }
+    if (branch) |name| try app.warnUncommitted(name);
+    if (base != null) {
+        proposal_mod.startAgain(app, target.item);
+    } else if (branch != null) proposal_mod.startTriggers(app, target.item, .proposal, null);
 }
 
 fn printDone(app: *App, done: []const u8, target: Target) !void {

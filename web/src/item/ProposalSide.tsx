@@ -1,14 +1,16 @@
-import { For, Show } from "solid-js";
+import { For, Loading, Show } from "solid-js";
 import { sendJson } from "../api/client.ts";
-import type { Proposal } from "../api/types.ts";
+import { createRemote } from "../api/createRemote.ts";
+import type { Branch, Proposal } from "../api/types.ts";
 import { JobSummary } from "../commands/JobSummary.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { PullRequestLink } from "../components/PullRequestLink.tsx";
-import { Button } from "../ui";
+import { Button, SelectInput, Skeleton } from "../ui";
 import { createTask } from "./createTask.ts";
+import { useItem } from "./ItemContext.ts";
 import { LinkedIssues } from "./LinkedIssues.tsx";
-import { isOnHead, stalenessOf } from "./proposal.ts";
+import { isOnHead, listBaseChoices, stalenessOf } from "./proposal.ts";
 import { Section } from "./SideParts.tsx";
 
 /** The sections of the side column of a proposal. */
@@ -18,14 +20,55 @@ export function ProposalSide(props: { proposal: Proposal }) {
       <Section title="Branch" isShown={props.proposal.branch !== null}>
         <Show when={props.proposal.branch}>{(branch) => <BranchLink branch={branch()} />}</Show>
       </Section>
-      <Section title="Merges into" isShown>
-        <BranchLink branch={props.proposal.baseBranch} />
-      </Section>
+      <BaseSection proposal={props.proposal} />
       <Section title="Pull request" isShown={props.proposal.publishedUrl !== null}>
         <Show when={props.proposal.publishedUrl}>{(url) => <PullRequestLink url={url()} />}</Show>
       </Section>
       <LinkedIssues title="Issues" issues={props.proposal.issues} path="issues" />
       <TriggerSection proposal={props.proposal} />
+    </>
+  );
+}
+
+/** The branch it merges into. On an open proposal a choice is saved at once; anyone may change it. */
+function BaseSection(props: { proposal: Proposal }) {
+  const isEditable = () => props.proposal.state === "open" && !props.proposal.isDeleted;
+  return (
+    <Section title="Merges into" isShown>
+      <Show when={isEditable()} fallback={<BranchLink branch={props.proposal.baseBranch} />}>
+        <Loading fallback={<Skeleton height="2rem" />}>
+          <BaseSelect proposal={props.proposal} />
+        </Loading>
+      </Show>
+    </Section>
+  );
+}
+
+function BaseSelect(props: { proposal: Proposal }) {
+  const session = useItem();
+  const list = createRemote<{ branches: Branch[] }>(() => "/api/branches");
+  const change = createTask();
+  const choices = () =>
+    listBaseChoices(
+      props.proposal,
+      list().branches.map(({ name }) => name),
+    );
+  const choose = (baseBranch: string) =>
+    void change.run(() => session.send("PUT", "/base", { baseBranch }));
+  return (
+    <>
+      <SelectInput
+        aria-label="Merges into"
+        size="sm"
+        value={props.proposal.baseBranch}
+        options={choices().map((name) => ({ value: name, label: name }))}
+        disabled={change.isBusy()}
+        onChange={choose}
+      />
+      <Show when={props.proposal.verdict}>
+        <p class="muted">Another branch takes back the verdict.</p>
+      </Show>
+      <ErrorText message={change.error()} />
     </>
   );
 }

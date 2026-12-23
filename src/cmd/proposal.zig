@@ -62,9 +62,11 @@ pub const usage =
     \\Shared with issues (`lh pr <verb> --help` for each):
     \\  show <id> [--json | --web]
     \\                       The proposal with its comments, commits and events
-    \\  edit <id> [--title <title>] [--body <text>] [--branch <name>]
+    \\  edit <id> [--title <title>] [--body <text>] [--branch <name>] [--base <branch>]
     \\                       Change its title or text. --branch: give it a branch
-    \\                       if it has none, or another, such as after a rename
+    \\                       if it has none, or another, such as after a rename.
+    \\                       --base: merge it into another branch; the verdicts
+    \\                       before no longer count, and the triggers run again
     \\  close <id>, reopen <id>, delete <id>, history <id>
     \\
     \\Comments go with `lh comment`, such as
@@ -129,7 +131,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
 }
 
 fn check(app: *App, id: u32) !void {
-    const names = try triggering.startOfProposal(app, id, .proposal, null, true);
+    const names = try triggering.startOfProposal(app, id, .proposal, null, .forced);
     const commits = try app.commitsOf(id) orelse app.fail("#{d} has no branch", .{id});
     try app.print("Started {s} on #{d} at {s}; `lh pr show {d}` shows how they end\n", .{ try std.mem.join(app.arena, ", ", names), id, commits.head[0..10], id });
 }
@@ -137,7 +139,17 @@ fn check(app: *App, id: u32) !void {
 /// Starts the triggers on `event` that match a proposal. A failure only warns, as
 /// the change they follow is done.
 pub fn startTriggers(app: *App, id: u32, event: triggers.Event, commit: ?[]const u8) void {
-    const names = triggering.startOfProposal(app, id, event, commit, false) catch |err| {
+    startWith(app, id, event, commit, .new);
+}
+
+/// Starts all the triggers on proposal that match, also those that ran on the
+/// newest commit, such as after the base branch changed.
+pub fn startAgain(app: *App, id: u32) void {
+    startWith(app, id, .proposal, null, .again);
+}
+
+fn startWith(app: *App, id: u32, event: triggers.Event, commit: ?[]const u8, start: triggering.Start) void {
+    const names = triggering.startOfProposal(app, id, event, commit, start) catch |err| {
         cli.warn(app.io, "the triggers on {t} did not start: {s}", .{ event, app.db.explain(err) orelse @errorName(err) });
         return;
     };

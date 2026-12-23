@@ -140,6 +140,20 @@ pub fn setBranch(db: *Db, arena: Allocator, id: u32, branch: []const u8, by: By)
     try items.touch(db, id, by);
 }
 
+/// Makes an open proposal merge into `base`. The verdicts before no longer count,
+/// as the result of the merge changes.
+pub fn setBase(db: *Db, arena: Allocator, id: u32, base: []const u8, by: By) !void {
+    const item = try items.getLiveOf(db, arena, id, .proposal);
+    if (item.state != .open) return items.refuseState(db, item, "only an open proposal can get another base branch");
+    const proposal = try get(db, arena, id);
+    if (std.mem.eql(u8, proposal.base_branch, base)) return items.refuseState(db, item, "nothing to change");
+    if (std.mem.eql(u8, proposal.branch orelse "", base)) return db.refuse(error.InvalidRequest, "{s} is the branch of #{d}", .{ base, id });
+    try db.run("UPDATE proposals SET base_branch = ? WHERE item_id = ?", .{ base, id });
+    const detail = try std.fmt.allocPrint(arena, "{s} {s}", .{ proposal.base_branch, base });
+    try items.addEvent(db, id, .{ .kind = .base_changed, .detail = detail }, by);
+    try items.touch(db, id, by);
+}
+
 /// Opens a closed proposal that was not merged; a draft again if it was one.
 pub fn reopen(db: *Db, arena: Allocator, id: u32, by: By) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
@@ -200,14 +214,15 @@ fn addIssue(db: *Db, arena: Allocator, id: u32, issue: u32) !void {
 
 // ---- Verdict and merge ----
 
-/// The last verdict, or null if it was withdrawn or for a commit other than `head`.
+/// The last verdict, or null if it was withdrawn, for a commit other than `head`,
+/// or given before the base branch changed.
 pub fn verdictAt(db: *Db, arena: Allocator, id: u32, head: []const u8) !?Verdict {
-    const Row = struct { kind: items.EventKind, commit: []const u8 };
+    const Row = struct { kind: items.EventKind, commit: ?[]const u8 };
     const last = try db.first(arena, Row,
         \\SELECT kind, commit_hash FROM events
-        \\WHERE item_id = ? AND kind IN ('approved', 'changes_requested', 'verdict_withdrawn') ORDER BY id DESC LIMIT 1
+        \\WHERE item_id = ? AND kind IN ('approved', 'changes_requested', 'verdict_withdrawn', 'base_changed') ORDER BY id DESC LIMIT 1
     , .{id}) orelse return null;
-    if (!std.mem.eql(u8, last.commit, head)) return null;
+    if (!std.mem.eql(u8, last.commit orelse "", head)) return null;
     return switch (last.kind) {
         .approved => .approved,
         .changes_requested => .changes_requested,

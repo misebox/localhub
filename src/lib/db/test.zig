@@ -516,6 +516,31 @@ test "an approval counts for its commit, and a merge closes the issues that are 
     try testing.expectError(error.InvalidState, proposals.reopen(db, arena, id, user));
 }
 
+test "a new base branch is recorded, and the verdicts before it no longer count" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
+    const id = try f.addProposal("login", &.{});
+    try proposals.judge(db, arena, id, .{ .verdict = .approved, .head = commits.head, .requires_resolved = false }, user);
+
+    try testing.expectError(error.InvalidState, proposals.setBase(db, arena, id, "main", user));
+    try testing.expectError(error.InvalidRequest, proposals.setBase(db, arena, id, "login", user));
+    try proposals.setBase(db, arena, id, "dev", user);
+    try testing.expectEqualStrings("dev", (try proposals.get(db, arena, id)).base_branch);
+    try testing.expectEqual(null, try proposals.verdictAt(db, arena, id, commits.head));
+    const events = try items.listEvents(db, arena, id);
+    const last = events[events.len - 1];
+    try testing.expectEqual(items.EventKind.base_changed, last.kind);
+    try testing.expectEqualStrings("main dev", last.detail orelse "");
+    try testing.expectError(error.InvalidState, proposals.withdrawVerdict(db, arena, id, commits.head, user));
+
+    try proposals.judge(db, arena, id, .{ .verdict = .approved, .head = commits.head, .requires_resolved = false }, user);
+    try testing.expectEqual(.approved, try proposals.verdictAt(db, arena, id, commits.head));
+    try items.close(db, arena, id, commits, user);
+    try testing.expectError(error.InvalidState, proposals.setBase(db, arena, id, "main", user));
+}
+
 test "an approved proposal is published once, keeps open and is not a draft or merged here" {
     var f: Fixture = try .init();
     defer f.deinit();

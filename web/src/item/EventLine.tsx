@@ -21,6 +21,7 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   drafted: "turned it into a draft",
   merged: "merged it",
   published: "published it as",
+  base_changed: "changed the base branch",
   branch_started: "started",
   branch_deleted: "deleted",
   deleted: "deleted it",
@@ -51,6 +52,16 @@ export function EventLine(props: { event: ItemEvent }) {
   );
 }
 
+/** "from main to dev", from the detail "main dev". */
+function BaseChange(props: { detail: string }) {
+  const parts = () => props.detail.split(" ");
+  return (
+    <>
+      from <BranchLink branch={parts()[0] ?? ""} /> to <BranchLink branch={parts()[1] ?? ""} />
+    </>
+  );
+}
+
 function Detail(props: { event: ItemEvent }) {
   const isBranch = () => props.event.kind.startsWith("branch_");
   return (
@@ -72,6 +83,9 @@ function Detail(props: { event: ItemEvent }) {
       </Show>
       <Show when={props.event.kind === "published" && props.event.detail}>
         {(url) => <PullRequestLink url={url()} />}
+      </Show>
+      <Show when={props.event.kind === "base_changed" && props.event.detail}>
+        {(detail) => <BaseChange detail={detail()} />}
       </Show>
       <Show when={props.event.kind === "asked" && props.event.detail}>
         {(note) => <span class="agent-request-note">{note()}</span>}

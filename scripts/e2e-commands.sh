@@ -256,6 +256,19 @@ ok "$lh" pr show 1 --json
 has '"isBehindBase":true'
 git update-ref refs/heads/main "$main"
 
+# Another base branch runs the triggers on proposal that match it again, also
+# those that ran at the newest commit.
+git branch release/1 main
+ok "$lh" pr edit 1 --base release/1
+has "Started check, docs, elsewhere;"
+wait_for "Trigger elsewhere on proposal: succeeded" "$lh" pr show 1
+wait_for "Trigger check on proposal (required): succeeded" "$lh" pr show 1
+wait_for "Trigger docs on proposal: succeeded" "$lh" pr show 1
+ok "$lh" pr edit 1 --base main
+has "Started check, docs;"
+wait_for "Trigger check on proposal (required): succeeded" "$lh" pr show 1
+wait_for "Trigger docs on proposal: succeeded" "$lh" pr show 1
+
 # A required trigger that does not match does not count.
 echo c >c.txt && git add c.txt && git commit -qm "Add c"
 ok "$lh" trigger edit check --path 'src/**'

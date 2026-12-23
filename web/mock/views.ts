@@ -119,7 +119,7 @@ export function viewItem(
     isMerged: isMerged(item),
     publishedUrl: item.publishedUrl,
     branch: item.branch,
-    baseBranch: "main",
+    baseBranch: item.baseBranch,
     headCommit: headCommit(item),
     mergeCommit: item.mergeCommit,
     issues: refs((other) => item.issues.includes(other.id)),
