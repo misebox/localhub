@@ -195,7 +195,7 @@ ref からたどれる commit は git が消さない。ブランチの削除や
 
 proposal の画面と `lh pr show` は、`mergeable`、`conflicting`（ファイル名付き）、`unknown`（ブランチがない）のどれかを出す。一覧は `conflicting` の proposal に印を付ける。コンフリクトがあっても approve はできる。
 
-`/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でそのファイルを変えた commit も出し、その画面にリンクする。`lh pr show 13` も、ファイル名と行番号を出す。
+`/proposals/13/conflicts` は、このままマージするとどこがコンフリクトするかを表示する。ファイルごとに、コンフリクトの種類と、ブランチ側、ベース側、分岐元の内容を前後の行と一緒に並べる。それぞれの側でそのファイルを変えた commit も出し、その画面にリンクする。`lh pr show 13` も、ファイル名と行番号を出す。
 
 どちらかを取り込むだけでは直らないもの（両方の変更に合わせて別の箇所も直す場合など）は、この表示を見て、ブランチに解消用の commit を足す。commit すると自動で調べ直し、`mergeable` になれば表示が消える。解消のしかたは問わない。普通の commit でも、次の 2 つの方法で作る merge commit でもよい。
 
@@ -441,7 +441,7 @@ PNG と JPEG が対象。PNG は可逆の WebP、JPEG は品質 85 の WebP に�
 - どの起動方法でも、同じ形の URL を使う。
 - プロジェクトのページは `/projects/<name>/` の下。`Web 画面` の表のパスは、この下からのもの（`/projects/sqbyte/issues`）。
 - `/` はダッシュボード、`/settings` は Global Settings、`/activity` はすべてのプロジェクトの Activity。どれもプロジェクトの外。
-- `lh issue show 13 --web` などが開く URL も、`/projects/<name>/13` の形。
+- `lh issue show 13 --web` などが開く URL も、`/projects/<name>/issues/13` か `/projects/<name>/proposals/13` の形。
 - プロジェクトを含まない古い形のパス（`/13`、`/issues` など）は、ダッシュボードに転送する。
 
 ### ダッシュボード
@@ -1022,15 +1022,15 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/settings/triggers/<name>/edit` | trigger の編集と削除 |
 | `/settings/labels` | Labels タブ。label の一覧、追加、名前と色の変更、削除。issue の数から、その label の issue の一覧を開く |
 | `/settings/general` | General タブ。プロジェクト名、ベースブランチ、マージの設定（マージの条件に入れる trigger を含む） |
-| `/13` | item。`/13#2` は comment 2、`/13#unresolved` は最初の unresolved の comment |
-| `/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
-| `/13/conflicts` | コンフリクトの解決 |
-| `/13/commits` | proposal の commit 履歴 |
+| `/issues/13`、`/proposals/13` | item。`/issues/13#2` は comment 2、`/proposals/13#unresolved` は最初の unresolved の comment |
+| `/proposals/13/files` | proposal の diff。`?from=` と `?to=` で commit の範囲を選ぶ |
+| `/proposals/13/conflicts` | コンフリクトの解決 |
+| `/proposals/13/commits` | proposal の commit 履歴 |
 | `/commits/<branch>` | ブランチの commit 履歴。ベースブランチにないものを先に分けて出す。ブランチ名のリンク先 |
 | `/commit/<hash>` | commit のメッセージと、展開した diff |
 | `/tree/<branch>/<path>`、`/blob/<branch>/<path>` | ファイル。ブランチの代わりに commit でもよい。`/blob/…#L12` は 12 行目。Markdown のファイルは整形して出し、ソースに切り替えられる。画像（PNG、JPEG、GIF、WebP、SVG）は画像として出し、SVG はソースに切り替えられる。行へのリンクで開いたときはソースを出す。フォルダに README があれば、ファイル一覧の下に出す |
 
-`/issues/3` は `/3` に、`/reviews/2` は対応する proposal に転送する。
+issue と proposal は番号を共有する。`/3`、`/3/files` と、もう一方の種類のパス（proposal 3 の `/issues/3`）は、その item の種類のパスに転送する。`/reviews/2` は対応する proposal に転送する。残りのパスとクエリは保つ。ない番号は転送せず、ページが見つからないと出す。
 
 - 上部のバーの project menu は Overview、Issues、Proposals、Branches、Docs、Activity、Settings。issue のページは Issues、proposal のページは Proposals、commit とファイルのページは Branches に属する。Settings のタブは Policy、Templates、Memory、Commands、Triggers、Labels、General。
 - Edit と Delete は、「編集と削除」で許される人にだけ出す。本文と comment は Markdown のまま、表示している場所で編集する。

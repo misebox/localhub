@@ -66,7 +66,7 @@ export function RunPage() {
             {(id) => (
               <>
                 {" "}
-                <a href={itemHref(id())}>#{id()}</a>
+                <a href={itemHref("proposal", id())}>#{id()}</a>
               </>
             )}
           </Show>

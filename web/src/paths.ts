@@ -1,3 +1,4 @@
+import type { ItemKind } from "./api/types.ts";
 import { to } from "./project.ts";
 
 /** A path as a URL part. Slashes stay, as in branch names. */
@@ -22,7 +23,12 @@ export function commitHref(hash: string): string {
   return to(`/commit/${hash}`);
 }
 
-/** The page of an issue or a proposal, or of a comment on it. */
-export function itemHref(id: number, rest = ""): string {
-  return to(`/${id}${rest}`);
+/** The page of an issue or a proposal in a project, or of a comment on it: "/issues/3". */
+export function itemPath(kind: ItemKind, id: number, rest = ""): string {
+  return `/${kind}s/${id}${rest}`;
+}
+
+/** That of the current project. */
+export function itemHref(kind: ItemKind, id: number, rest = ""): string {
+  return to(itemPath(kind, id, rest));
 }

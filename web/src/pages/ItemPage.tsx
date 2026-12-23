@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { useLocation, useParams } from "@solidjs/router";
+import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { createEffect, For, Loading, Show, type Accessor } from "solid-js";
 import type { Item, Proposal } from "../api/types.ts";
 import { CommitList } from "../components/CommitList.tsx";
@@ -17,7 +17,7 @@ import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
 import { isSideFolded, setSideFolded } from "../item/sideFold.ts";
 import { itemHref } from "../paths.ts";
-import { setShownItemKind } from "../section.ts";
+import { to } from "../project.ts";
 import { Alert, Skeleton } from "../ui";
 
 /** The title and the tabs of an item, around the page of a tab. */
@@ -33,11 +33,17 @@ export function ItemLayout(props: { children?: JSX.Element }) {
 /** One item; another id or project gets a new one, so that no draft moves to it. */
 function ItemFrame(props: { id: string; children?: JSX.Element }) {
   const session = createItemSession(() => props.id);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // "/3" and the other kind's page of the number go on to the page of the item's kind.
   createEffect(
     () => session.item.kind,
     (kind) => {
-      setShownItemKind(kind ?? null);
-      return () => setShownItemKind(null);
+      if (!kind) return;
+      const rest = location.pathname.slice(to("").length).replace(/^(\/\w+)?\/\d+/, "");
+      const href = itemHref(kind, Number(props.id), rest);
+      if (location.pathname === href) return;
+      navigate(`${href}${location.search}${location.hash}`, { replace: true });
     },
   );
   return (
@@ -69,7 +75,7 @@ function ItemFrame(props: { id: string; children?: JSX.Element }) {
 function ProposalTabs(props: { proposal: Proposal }) {
   const location = useLocation();
   const tab = (label: string, path: string) => {
-    const href = itemHref(props.proposal.id, path);
+    const href = itemHref("proposal", props.proposal.id, path);
     return { label, href, isCurrent: location.pathname === href };
   };
   return (
@@ -99,7 +105,7 @@ export function ConversationPage() {
         <For each={asIssue(session.item)?.blockedBy ?? []}>
           {(id) => (
             <Alert variant="warning">
-              Blocked: <a href={itemHref(id)}>#{id}</a> is blocked
+              Blocked: <a href={itemHref("issue", id)}>#{id}</a> is blocked
             </Alert>
           )}
         </For>

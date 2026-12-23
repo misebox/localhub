@@ -465,10 +465,18 @@ const Renderer = struct {
             const at = ref.branch orelse if (id) |owner| try r.branchOf(owner) else r.context.at;
             try refs.writeBlobHref(w, at orelse return null, path, ref.line);
         } else {
-            try w.print("/{d}", .{id orelse return null});
+            const item_id = id orelse return null;
+            // Without the kind, "/3" is a path that the server sends to the page of #3.
+            if (try r.kindOf(item_id)) |kind| try w.print("/{t}s", .{kind});
+            try w.print("/{d}", .{item_id});
             if (ref.item.?.comment) |number| try w.print("#{d}", .{number});
         }
         return out.written();
+    }
+
+    fn kindOf(r: *Renderer, id: u32) Error!?db_mod.items.Kind {
+        const db = r.context.db orelse return null;
+        return db_mod.items.findKind(db, r.arena, id);
     }
 
     fn branchOf(r: *Renderer, id: u32) Error!?[]const u8 {
@@ -965,6 +973,21 @@ test "text in a block" {
         "<p><a href=\"/projects/x/3\">#3</a> <a href=\"/projects/x/4\">b</a> <img src=\"/projects/x/files/5/a.webp\" alt=\"c\"> <a href=\"https://example.com/\">d</a></p>",
         "#3 [b](/4) ![c](/files/5/a.webp) [d](https://example.com/)",
         .{ .base = "/projects/x" },
+    );
+}
+
+test "a reference goes to the page of the item's kind" {
+    var db: db_mod.Db = try .open(testing.allocator, ":memory:");
+    defer db.close();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const by: db_mod.By = .{ .author = .{ .kind = .human, .name = "user" }, .at = "2026-01-31T09:15:00Z" };
+    const issue = try db_mod.issues.create(&db, arena.allocator(), .{ .title = "Bug", .slug = "bug" }, by);
+    _ = try db_mod.proposals.create(&db, arena.allocator(), .{ .title = "Fix", .branch = null, .base_branch = "main", .is_draft = true, .issues = &.{issue} }, by);
+    try expectHtml(
+        "<p><a href=\"/projects/x/issues/1#2\">#1.2</a> <a href=\"/projects/x/proposals/2\">proposal#2</a> <a href=\"/projects/x/3\">#3</a></p>",
+        "#1.2 proposal#2 #3",
+        .{ .db = &db, .base = "/projects/x" },
     );
 }
 
