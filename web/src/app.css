@@ -1743,6 +1743,19 @@ body:has(.floating-bar) .side {
   border: 1px solid var(--rule);
   border-radius: 8px;
 }
+/* Kept within the column and 70vh, also an SVG without a size; a checkerboard shows through
+   transparency. */
+.preview img {
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: repeating-conic-gradient(var(--soft) 0 25%, var(--page) 0 50%) 0 0 / 16px 16px;
+}
+/* An SVG with only a viewBox would fill the column; it opens larger on click. */
+.preview img.svg {
+  max-width: min(100%, 640px);
+  max-height: 480px;
+}
 .preview iframe {
   width: 100%;
   height: 70vh;

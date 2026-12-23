@@ -35,9 +35,28 @@ export function readConfig(text: string): Config {
 /** Text with a NUL byte, which makes it a binary file as in git. */
 const logo = (version: number) => `PNG\0${version}`;
 
+/** A real 24×24 PNG, one character a byte: a blue disc on a transparent ground. */
+const ICON =
+  "\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x18\x00\x00\x00\x18\x08\x06\x00\x00\x00\xe0w=\xf8\x00\x00\x00]IDATx\xdac\xb0r\xbd\xc6@K\xcc0X,\xf8\x8f\x03Sl\xc1\x7f\x221\xc9\x16\xfc'\x13\x13e\xc1\x7f\x0a\xf1\xc0Z\x80S#: \xd6\x12\x82\x16\x10\x02\xa4X\xf0\x9f\x8a\x16\xfc'\xca\x02b\xc1\xa8\x05\xb4\xb3\x80\xda\x91L\xf3dJ\x97\x8c6\xf4\xcb\x22\xba\x14\xd7t\xa9p\xe8Ve\x0e\xfeV\x05\x00HP\xbe\xc1\xbbD\xd8\xce\x00\x00\x00\x00IEND\xaeB`\x82";
+
+/** No width or height of its own: the page fits it to the column. */
+const DIAGRAM = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 160">
+  <rect x="10" y="50" width="110" height="60" rx="8" fill="#dbeafe" stroke="#3a45d6"/>
+  <text x="65" y="85" font-size="14" text-anchor="middle">Login form</text>
+  <path d="M120 80h50" stroke="#3a45d6" stroke-width="2"/>
+  <rect x="170" y="50" width="100" height="60" rx="8" fill="#dcfce7" stroke="#17794a"/>
+  <text x="220" y="85" font-size="14" text-anchor="middle">Login API</text>
+  <path d="M270 80h50" stroke="#3a45d6" stroke-width="2"/>
+  <circle cx="355" cy="80" r="35" fill="#fef3c7" stroke="#b0530c"/>
+  <text x="355" y="85" font-size="14" text-anchor="middle">Session</text>
+</svg>
+`;
+
 export const FIRST_FILES: Changes = {
   "README.md":
     "# example\n\nA small web app.\n\n## Start\n\n    bun install\n    bun run dev\n\n## Flow\n\n```mermaid\nflowchart LR\n  login[Login form] --> api[Login API] --> session[Session]\n```\n",
+  "assets/flow.svg": DIAGRAM,
+  "assets/icon.png": ICON,
   "assets/logo.png": logo(1),
   "docs/old-api.md": "# Old API\n\n- GET /user\n- POST /user\n",
   "docs/tasks.md": "# Finished tasks\n",
