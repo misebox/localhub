@@ -498,6 +498,19 @@ proposal の本文を書き始めるための Markdown。プロジェクトご�
 - session-start とスキルは、本文を雛形から書き始め、変更に合わせて節を削ったり足したりするよう AI に伝える。
 - 雛形の種類は今は proposal だけ。コマンド、API、ファイル名は種類の名前を含むので、issue などを足せる。
 
+## scratch
+
+プロジェクトのファイルのうち、commit しないもの（メモ、ログ、調査、データ）の置き場。一時ファイルの置き場ではない。
+
+- `.localhub/scratch/` の、ふつうのファイルとフォルダ。DB には入れない。最初に書くときにフォルダを作る。ほかのエディタでも開ける。
+- CLI は `lh scratch`。`list [<フォルダ>]`（フォルダ、ファイルの順に、名前、大きさ、変更時刻）、`show <パス>`（テキストのファイルだけ）、`add <パス> --file <元> | --body <文>`（あれば失敗）、`edit <パス> --file <元> | --body <文>`（あるファイルを置き換える）、`mkdir <フォルダ>`、`mv <元> <先>`（先があれば失敗）、`delete <パス> [--recursive]`（フォルダは空のときだけ。`--recursive` で中身ごと）、`search <文>`。`list`、`show`、`search` は `--json` で API と同じ形を出す。
+- パスは `.localhub/scratch/` からの相対パス。絶対パス、空の部分、`.`、`..`、NUL を含むものは断る。パスのうち存在する一番深いところを、シンボリックリンクをたどって実際のパスにし、`.localhub/scratch/` の実際のパスの外なら断る。途中のフォルダがなければ作る。
+- 書き込みは、一時ファイルに書いてから置く。新しいファイルは既存のものを上書きしない。置き換えは rename で行い、ロックを取ってから書く。1 ファイル 16 MiB まで。
+- `search` は、ファイルとフォルダの名前と、テキストのファイルの行を、大文字と小文字を区別せずに探す。行は `パス:行: 文`、名前は `パス` で出す。1 MiB を超えるファイル、テキストでないファイル（先頭 8000 バイトに NUL があるか、UTF-8 でない）、シンボリックリンクは見ない。
+- 画面は Scratch。フォルダの中身、ファイルの表示（Markdown は整形、テキストはハイライト、画像はそのまま）、新しいファイルとフォルダ、編集、名前の変更と移動、削除（確認してから）、検索。
+- `lh serve` は `.localhub/scratch/` の最上位だけを見張る。画面は、変更のあとと、ウィンドウにフォーカスが戻ったときに読み直す。
+- session-start とスキルは AI に、ログや調査メモを置いてよいこと、自分が作っていないものは消さないこと、1 つの会話の中だけで使うファイルは Claude Code のスクラッチパッドに置くことを伝える。
+
 ## Claude Code との連携
 
 ### 置き場所
@@ -687,7 +700,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
   - `lh agent`: ask wait
   - `lh claude`: install uninstall
   - `lh hook`: session-start track flush check-deny log-permission ask-watch run-job generate safe-rm
-  - そのほかは 1 語: attach、status、settings、serve、memory、policy、template、label、config、command、trigger、run、init、update、uninstall、guide、help、version
+  - そのほかは 1 語: attach、status、settings、serve、memory、policy、template、scratch、label、config、command、trigger、run、init、update、uninstall、guide、help、version
 - `lh issue` と `lh pr` の show、edit、close、reopen、delete、history は、ほかの種類の番号を断る。
 - 古い短い形（`lh show`、`lh reply`、`lh ask`、`lh install-claude`、`lh session-start` などの hook 名、`lh proposal`）も使える。`lh show` などは issue と proposal の両方を受け取る。
 - 対象プロジェクトは、今のフォルダから上にたどって見つけた `.localhub/` のプロジェクト。コマンド名の前の `--root <パス>` で、別のフォルダを対象にできる（`lh --root ../app issue list`）。
@@ -717,7 +730,7 @@ AI が書いたコードが自動で動くので、本番用の値を持つ comm
 - trigger を持たないバージョンの DB を最新にするとき、Proposal Check の設定は trigger `proposal-check`（event `proposal`。必須だったならマージの条件に入れる）に、After Merge の設定は trigger `after-merge`（event `merged`）にする。command がない設定は移さない。過去の job と run は、これらの trigger のものにする。
 - mark を state と別に持たないバージョンの DB を最新にするとき、draft の proposal は open で `is_draft` が 1 のものに、merged の proposal はマージの commit を持つ closed のものに、blocked の issue は理由を持つ open のものにする。
 - 最新にする間は外部キーの検査を止め、テーブルを作り直す。コミットの前に `PRAGMA foreign_key_check` で確かめる。
-- `config`、`policy.md`、`templates/`、`memory/` はファイルのまま。run のログは `logs/` にファイルで置く。
+- `config`、`policy.md`、`templates/`、`memory/`、`scratch/` はファイルのまま。run のログは `logs/` にファイルで置く。
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -786,7 +799,7 @@ erDiagram
 | `GET /api/projects/<name>/activity` | そのプロジェクトのログ。形は `GET /api/activity` と同じ |
 | `GET /api/global-settings` | global settings。`defaultMaxRuns` は `maxRuns` が `0` のときに使う数 |
 | `PATCH /api/global-settings` | 変えるものだけを送る。応答は `GET` と同じ |
-| `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、proposal の雛形、memory、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
+| `GET /api/revision` | global settings と、すべての登録プロジェクトの DB、config、policy、proposal の雛形、memory、scratch の最上位、ブランチのどれかが変わると変わる値。serve が「変更の見張り」で作っておいたものを返す。画面は 2 秒ごとに見て、変われば読み直す |
 
 - global settings のロックが取れないときは 409 `config_locked`、読めないときは 500 `invalid_config`。
 - 開けないプロジェクトの API は 409 `project_unavailable`、登録にない `name` は 404 `not_found`。
@@ -846,6 +859,14 @@ erDiagram
 | `POST /api/patterns` | `context` は省ける。空なら `general`。`pattern` が空なら 400。応答は `GET /api/patterns` と同じ |
 | `PATCH /api/patterns/p001` | 変えるものだけを送る。ない id なら 404。応答は `GET /api/patterns` と同じ |
 | `DELETE /api/patterns/p001` | ない id なら 404。応答は `GET /api/patterns` と同じ |
+| `GET /api/scratch?path=` | scratch のフォルダ（「scratch」）の `entries`。フォルダ、ファイルの順に `name`、`kind`（`directory` か `file`）、`size`、`modifiedAt`。`path` を省くと最上位で、まだなければ空 |
+| `GET /api/scratch/file?path=` | ファイルの `size`、`modifiedAt`、`mediaType`、`isText`、`body`、`revision`、ハイライトした `lines`、Markdown なら `bodyHtml`。テキストでなければ `body` と `lines` は空 |
+| `GET /api/projects/<name>/scratch/raw?path=` | ファイルそのもの。`Content-Type` は拡張子から。`Content-Security-Policy: sandbox` を付ける。画像の表示に使う |
+| `PUT /api/scratch/file?path=` | `body` と `revision`。`revision` がなければ新しいファイルを作り、あれば 409 `invalid_state`。あれば、そのファイルの今の `revision` と同じときだけ置き換え、違えば 409 `edit_conflict`。応答は `GET /api/scratch/file` と同じ |
+| `POST /api/scratch/folder?path=` | フォルダを作る。あれば 409 `invalid_state`。応答は `{"path": ...}` |
+| `POST /api/scratch/move` | `from` を `to` に移す。`to` があれば 409 `invalid_state`、自分の中なら 400。応答は `{"path": <to>}` |
+| `DELETE /api/scratch?path=&recursive=` | 削除する。中身のあるフォルダは `recursive` がなければ 409 `invalid_state`。応答は `{"path": ...}` |
+| `GET /api/scratch/search?q=` | `hits`。`path`、`line`、`text`。名前に当たれば `line` と `text` は `null` |
 | `POST /api/issues` | `title` 以外は省ける。応答は作った item |
 | `POST /api/proposals` | 省いたものは `lh pr create` と同じ初期値になる。`branch` を省けるのは draft だけ。応答は作った item |
 | `GET /api/items?kind=&state=&q=&verdict=&type=&label=&issue=&sort=&dir=&page=&perPage=` | 一覧 |
@@ -973,6 +994,7 @@ Markdown の ` ```mermaid ` のブロックは `<pre class="mermaid">` にし、
 | `/issues/new`、`/proposals/new` | 作成 |
 | `/branches` | ブランチの一覧と作成、削除 |
 | `/docs?file=` | ベースブランチの文書。最上位の README、LICENSE、CONTRIBUTING、CHANGELOG、CODE_OF_CONDUCT、SECURITY（拡張子は問わない）と Markdown のファイル、`docs/` の Markdown のファイル。`file` がなければ最初のもの（README があれば README） |
+| `/scratch?folder=&file=&q=` | scratch（「scratch」）。左にフォルダの中身、右に `file` のファイル。`q` があれば検索の結果 |
 | `/activity` | このプロジェクトのログ（「ログ」）。時刻、メソッド、パス、status（400 以上は赤）、かかった時間。2 秒ごとに読み直す |
 | `/settings` | Settings の Policy タブ。policy の表示と編集 |
 | `/settings/templates` | Templates タブ。proposal の雛形の表示と編集 |

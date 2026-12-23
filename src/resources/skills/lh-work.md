@@ -14,5 +14,6 @@
 - block 時は理由を具体的に記録する
 - `published` の proposal は `lh pr merge` できない。GitHub でマージするので、approve まででよい。GitHub でマージされたら `lh sync` で proposal と issue を閉じる
 - `lh pr publish` はユーザーの指示があるときだけ実行する
+- 残しておくログや調査メモは `lh scratch add <パス> --body "本文"` で置いてよい（commit しないプロジェクトのファイル）。自分が作っていないものは消さない。この会話の中だけで使うファイルは Claude Code のスクラッチパッドに置く
 
 $ARGUMENTS

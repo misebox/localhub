@@ -85,7 +85,7 @@ Issues can be written as Markdown files: the first line `# Title` is the title, 
 
 | Path | What happens |
 |---|---|
-| `.localhub/` | config, issues, proposals, attached files, policy, the proposal template (`templates/proposal.md`, written only when missing), memory, worktrees. Its `.gitignore` is `*`, so it keeps itself out of git. lh does not write `.gitignore`, `.git/info/exclude` or the git config |
+| `.localhub/` | config, issues, proposals, attached files, policy, the proposal template (`templates/proposal.md`, written only when missing), memory, scratch files (`scratch/`), worktrees. Its `.gitignore` is `*`, so it keeps itself out of git. lh does not write `.gitignore`, `.git/info/exclude` or the git config |
 | `~/.config/localhub/config.json` | the project's path and name are added to the global config (`$XDG_CONFIG_HOME/localhub/` if set), which `lh serve` reads. The name is `repository_name` unless `--name <name>` gives another; a name that is the same in URLs as another project's is refused |
 
 If `repository_name` in `.localhub/config` is not valid UTF-8, `lh update` replaces it with the directory name.
@@ -204,6 +204,7 @@ lh memory add <pattern> [--context <ctx>]   Record pattern
 lh memory search <query> [--json]  Search patterns
 lh memory edit <id> [--pattern <text>] [--context <ctx>]   Change a pattern
 lh memory list/forget              Manage patterns
+lh scratch list/show/add/edit/mkdir/mv/delete/search   Files of the project that are not committed, in .localhub/scratch/
 lh status [--json|--web]           Project overview
 lh settings [--json]               Every setting at once: policy, proposal template, memory, commands, triggers, labels, config
 lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]   Show and change the issues and proposals of every registered project in the browser (127.0.0.1 only; a token cookie unless --no-auth); prints a line for each change or failed request unless --quiet
@@ -232,9 +233,9 @@ The command is split the way a shell splits it, so extra spaces, `git -C <dir>`,
 
 This stops accidents, not a deliberate bypass: variables, shell or git aliases, and scripts written to a file are not followed.
 
-Commands that only read take `--json`: status, settings, policy, template, config get, memory list/search, command list/show, trigger list/show, run list/show, label list, issue list/show/history, pr list/show/history. The JSON has the shape of the matching API of `lh serve`.
+Commands that only read take `--json`: status, settings, policy, template, config get, memory list/search, scratch list/show/search, command list/show, trigger list/show, run list/show, label list, issue list/show/history, pr list/show/history. The JSON has the shape of the matching API of `lh serve`.
 
-`lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, tips, commands, settings, policy, remember, safety, data, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
+`lh guide` explains how to use lh task by task (setup, plan, work, review, parallel, tips, commands, settings, policy, remember, scratch, safety, data, remove); `lh guide <topic>` shows one section. `lh <command> --help` (or `-h`, or `lh help <command>`) shows a command's help. If `--help` or `-h` appears anywhere in the arguments, the help is shown instead of running the command.
 
 Project commands work from any subdirectory of the project.
 

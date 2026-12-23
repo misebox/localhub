@@ -494,6 +494,36 @@ has '"code":"edit_conflict"'
 http 404 GET $api/templates/issue
 ok "$lh" template proposal
 has "## Changes"
+
+# Scratch files.
+http 200 GET "$api/scratch"
+has '"entries":[]'
+http 200 PUT "$api/scratch/file?path=notes/plan.md" '{"body":"# Plan\nship"}'
+has '"bodyHtml":"<h1>Plan</h1>'
+revision=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' "$out")
+http 409 PUT "$api/scratch/file?path=notes/plan.md" '{"body":"other"}'
+has '"code":"invalid_state"'
+http 200 PUT "$api/scratch/file?path=notes/plan.md" "{\"body\":\"# Plan\\nship it\",\"revision\":\"$revision\"}"
+http 409 PUT "$api/scratch/file?path=notes/plan.md" "{\"body\":\"# Old\",\"revision\":\"$revision\"}"
+has '"code":"edit_conflict"'
+ok "$lh" scratch show notes/plan.md
+has "ship it"
+http 200 GET "$api/scratch?path=notes"
+has '"name":"plan.md","kind":"file","size":14'
+http 200 GET "$api/scratch/search?q=SHIP"
+has '{"path":"notes/plan.md","line":2,"text":"ship it"}'
+http 200 POST "$api/scratch/folder?path=research"
+http 200 POST "$api/scratch/move" '{"from":"notes/plan.md","to":"research/plan.md"}'
+has '{"path":"research/plan.md"}'
+http 200 GET "$api/scratch/raw?path=research/plan.md"
+has "content-type: text/markdown; charset=utf-8"
+has "content-security-policy: sandbox"
+http 400 GET "$api/scratch/file?path=../config"
+has "invalid path"
+http 404 GET "$api/scratch/file?path=notes/plan.md"
+http 409 DELETE "$api/scratch?path=research"
+http 200 DELETE "$api/scratch?path=research&recursive=1"
+absent .localhub/scratch/research
 printf '{"cwd":"%s"}' "$PWD" | "$lh" hook session-start >"$out" || fail "session-start failed"
 has "# Rules"
 
