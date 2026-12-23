@@ -13,6 +13,7 @@ const json = @import("../lib/json.zig");
 const labels_api = @import("labels.zig");
 const lists = @import("lists.zig");
 const merging = @import("../lib/merging.zig");
+const publishing = @import("../lib/publishing.zig");
 const project = @import("project.zig");
 const query_mod = @import("query.zig");
 const refs = @import("../lib/refs.zig");
@@ -72,6 +73,7 @@ fn describe(err: anyerror) ?Failure {
         error.UncommittedChanges => .{ .status = .conflict, .code = "uncommitted_changes" },
         error.CommandInUse => .{ .status = .conflict, .code = "command_in_use" },
         error.CheckNotPassed => .{ .status = .conflict, .code = "check_not_passed" },
+        error.PublishFailed => .{ .status = .bad_gateway, .code = "publish_failed" },
         else => null,
     };
 }
@@ -256,6 +258,11 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     if (parts.count < 2 or Parts.toNumber(parts.all[1]) == null) return null;
     const id = parts.number(1);
 
+    if (request.method == .POST and parts.match("proposals/#/publish")) {
+        const body = try parse(context, struct { commit: []const u8 }, request);
+        _ = try publishing.publish(app, id, body.commit);
+        return try items_view.view(context, id, .{});
+    }
     try app.begin();
     if (request.method == .POST and parts.match("proposals/#/merge")) {
         const result = try merge(context, id, request);

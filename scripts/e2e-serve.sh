@@ -355,6 +355,13 @@ has '"mergeBlockers":[{"code":"uncommitted_changes","message":"main has uncommit
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"uncommitted_changes"'
 printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
+# The page publishes as lh pr publish does; gh's error comes back, and nothing is recorded.
+cp "$work/gh-fail/gh" "$work/bin/gh"
+http 502 POST "$api/proposals/$id/publish" "{\"commit\":\"$head\"}"
+has '"code":"publish_failed","message":"the branch is not pushed"'
+mv "$work/bin/gh" "$work/gh-fail/gh.used"
+http 200 GET "$api/items/$id"
+has '"publishedUrl":null'
 http 200 POST "$api/proposals/$id/merge" "$merge"
 has '"state":"closed"'
 has '"isMerged":true'

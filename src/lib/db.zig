@@ -56,6 +56,8 @@ pub const RuleError = error{
     CommandInUse,
     /// A required trigger did not succeed at the newest commit.
     CheckNotPassed,
+    /// `gh pr create` failed or is not installed.
+    PublishFailed,
 };
 
 pub const Author = struct {

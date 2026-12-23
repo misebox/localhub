@@ -688,6 +688,25 @@ export function createMockApi(
     return saved(item);
   }
 
+  /** As if gh made pull request 100 + the id. */
+  function publish(item: ItemRecord, body: Body): Response {
+    checkCommit(item, body);
+    if (item.publishedUrl !== null) {
+      const message = `#${item.id} is published already as ${item.publishedUrl}`;
+      throw new RequestError(409, "invalid_state", message);
+    }
+    if (!isReady(item)) {
+      throw invalidState(item, "only an open proposal that is not a draft can be published");
+    }
+    if (item.verdict !== "approved") {
+      const message = `#${item.id} is not approved at its newest commit`;
+      throw new RequestError(409, "not_approved", message);
+    }
+    item.publishedUrl = `https://github.com/example/app/pull/${100 + item.id}`;
+    item.events.push(newEvent("published", now(), { detail: item.publishedUrl }));
+    return saved(item);
+  }
+
   function merge(item: ItemRecord, body: Body): Response {
     checkCommit(item, body);
     if (!isReady(item)) {
@@ -1093,6 +1112,7 @@ export function createMockApi(
       const body = (await request.json()) as Body;
       if (part === "verdicts") return judge(item, body);
       if (part === "merge") return merge(item, body);
+      if (part === "publish") return publish(item, body);
     }
     if (resource !== "items") throw noSuchPage(url);
     if (!id) {

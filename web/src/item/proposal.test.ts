@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Job, Proposal } from "../api/types.ts";
-import { canSquash, listApproveProblems, listMergeProblems, stalenessOf } from "./proposal.ts";
+import {
+  canSquash,
+  listApproveProblems,
+  listMergeProblems,
+  listPublishProblems,
+  stalenessOf,
+} from "./proposal.ts";
 import { testComment, testCommit } from "./testData.ts";
 
 const proposal: Proposal = {
@@ -38,6 +44,16 @@ const proposal: Proposal = {
 
 test("an approved proposal without conflicts can be merged, even with open comments", () => {
   expect(listMergeProblems(proposal)).toEqual([]);
+});
+
+test("an approved proposal is published once", () => {
+  expect(listPublishProblems(proposal)).toEqual([]);
+  expect(listPublishProblems({ ...proposal, verdict: null })).toEqual(["Not approved"]);
+  expect(listPublishProblems({ ...proposal, headCommit: null })).toEqual([
+    "The branch was not found",
+  ]);
+  const publishedUrl = "https://github.com/o/r/pull/1";
+  expect(listPublishProblems({ ...proposal, publishedUrl })).toEqual(["Published already"]);
 });
 
 test("every problem is named", () => {

@@ -123,8 +123,8 @@ issue には label をいくつでも付けられる。proposal には付けな�
 - プロジェクトのルートで `gh pr create --base <ベースブランチ> --head <ブランチ> --title <タイトル> --body-file -` を実行し、本文を stdin で渡す。attachment は送らない。push はしないので、ブランチは先に push しておく。
 - gh が失敗したら、その stderr を出して 0 以外で終わり、何も記録しない。
 - 成功したら、gh の stdout の空でない最後の行を pull request の URL として `proposals.published_url` に保存し、event `published`（`detail` に URL）を残す。proposal は open のまま。
-- `lh pr list` は URL を注記に、`lh pr show` は `Pull request:` の行に出す。画面は、一覧と見出しに `published` の mark、横の欄に "Pull request"、Activity に "published it as <URL>" を出し、Merge ボタンの代わりに "Open pull request" のリンクを出す。
-- gh はユーザーの GitHub のログインで動くので、画面からは publish しない。
+- `lh pr list` は URL を注記に、`lh pr show` は `Pull request:` の行に出す。画面は、一覧と見出しに `published` の mark、横の欄に "Pull request"、Activity に "published it as <URL>" を出し、Merge と Publish のボタンの代わりに "Open pull request" のリンクを出す。
+- 画面では、draft でない open の proposal に、Merge の横に Publish ボタンを出す。approve 済みでなければ押せず、"Cannot publish yet" に理由を出す。押すと確認のダイアログを開き、ユーザーの GitHub のログインで `gh pr create` を実行すること、マージ先 ← ブランチとタイトル、ブランチを先に push しておくこと、attachment は送らないことを出す。`lh pr publish` と同じ処理で、gh の失敗はダイアログに出す。
 
 ### ブランチとの関係
 
@@ -850,6 +850,7 @@ erDiagram
 | `POST /api/proposals/13/conflicts/preview` | `resolution` と同じ内容を送る。解決後のファイルとブランチの先頭との diff を返す。何も変えない |
 | `POST /api/proposals/13/conflicts/resolution` | 調べた 2 つの commit と解決を送り、merge commit を作る |
 | `POST /api/proposals/13/merge` | 応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null`。publish した proposal は断る |
+| `POST /api/proposals/13/publish` | 見た `commit` を送り、`lh pr publish` と同じく pull request にする。応答は item。gh が失敗したら 502 と `publish_failed`、`message` に gh の stderr |
 | `GET /api/commits?ref=&page=&perPage=` | ブランチの commit を新しい順に返す。`ownCommits` はベースブランチにないものすべて、`sharedCommits` はあるものの 1 ページ分 |
 | `GET /api/commits/d4e5f6` | commit のメッセージと、最初の親からの解析済みの diff |
 | `GET /api/tree?at=` | ファイル一覧。`at` は `<ブランチか commit>/<パス>` |

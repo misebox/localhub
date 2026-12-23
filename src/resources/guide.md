@@ -322,6 +322,8 @@ of merging it. Push the branch first:
 - The proposal stays open and is shown as `open (published)`, with the link to
   the pull request. It is published once, and `lh pr merge` refuses it: merge
   it on GitHub.
+- The Publish button on the proposal's page does the same, after a
+  confirmation.
 
 On a conflict, run this where the branch is checked out:
 

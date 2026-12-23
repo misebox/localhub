@@ -6,12 +6,12 @@ const cli = @import("../lib/cli.zig");
 const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
-const github = @import("../lib/github.zig");
 const item_cmd = @import("item.zig");
 const lists = @import("../api/lists.zig");
 const merging = @import("../lib/merging.zig");
 const paths = @import("../lib/paths.zig");
 const print_json = @import("print_json.zig");
+const publishing = @import("../lib/publishing.zig");
 const show_mod = @import("show.zig");
 const triggering = @import("../lib/triggering.zig");
 const web = @import("../lib/web.zig");
@@ -402,27 +402,6 @@ fn merge(app: *App, args: *Args) !void {
 }
 
 fn publish(app: *App, id: u32) !void {
-    const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
-    const proposal = try proposals.get(&app.db, app.arena, id);
-    const branch = proposal.branch orelse app.fail("#{d} has no branch", .{id});
-    const commits = try app.commitsOf(id) orelse app.fail("the branch {s} is gone", .{branch});
-    try proposals.checkPublishable(&app.db, app.arena, id, commits.head);
-    // gh may take a while: the database is not locked until it is done.
-    const result = github.create(app.arena, app.io, .{
-        .base_branch = proposal.base_branch,
-        .branch = branch,
-        .title = item.title,
-        .body = item.body,
-    }) catch |err| switch (err) {
-        error.FileNotFound => app.fail("gh is not installed: https://cli.github.com", .{}),
-        else => return err,
-    };
-    const url = switch (result) {
-        .url => |url| url,
-        .failure => |text| app.fail("{s}", .{text}),
-    };
-    try app.begin();
-    try proposals.recordPublish(&app.db, id, url, app.by);
-    try app.commit();
+    const url = try publishing.publish(app, id, null);
     try app.print("Published #{d} as {s}\n", .{ id, url });
 }
