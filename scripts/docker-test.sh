@@ -91,7 +91,7 @@ step "Built $out/bin/lh"
 if docker image inspect "$image" >/dev/null 2>&1; then
     step "Image $image exists; rebuilding only if scripts/docker/Dockerfile changed"
 else
-    step "Building image $image from scripts/docker/Dockerfile (first run downloads debian:trixie-slim)"
+    echo "Building image $image (the first run downloads debian:trixie-slim)"
 fi
 docker build -q -t "$image" scripts/docker >/dev/null
 
@@ -155,7 +155,7 @@ if [ "$tests" != isolated ]; then
     ctr env E2E_DIR=/home/tester/e2e E2E_VERBOSE="$verbose" "$dir/scripts/e2e.sh" "$dir/lh" || status=$?
 fi
 if [ "$status" = 0 ] && [ "$tests" != e2e ]; then
-    step "Running scripts/e2e-isolated.sh against the container"
+    echo "Running e2e-isolated (safe-rm against /, /etc and /tmp)"
     E2E_VERBOSE=$verbose scripts/e2e-isolated.sh --container "$cid" "$dir/lh" || status=$?
 fi
 step "Tests finished with status $status"
