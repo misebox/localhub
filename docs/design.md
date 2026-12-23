@@ -10,7 +10,7 @@
 | proposal | ブランチの変更をマージする提案。`pr` とも書ける |
 | item | issue と proposal の総称 |
 | state | item が開いているか閉じているか。`open` か `closed` |
-| mark | state に添える `blocked`、`draft`、`merged` |
+| mark | state に添える `blocked`、`draft`、`merged`、`published` |
 | type | issue の `issue_type`。下の 8 つのどれか、または未分類 |
 | label | ユーザーが自分の軸で issue をまとめるための名前。1 つの issue に複数付けられる。git の tag と紛らわしいので tag とは呼ばない |
 | parent | issue が属する、より大きな issue。1 つの issue に 1 つまで |
@@ -43,6 +43,7 @@ item の state は、閉じていない `open` と、閉じた `closed` の 2 �
 | `blocked` | issue | open | 先に進めない。理由を持つ |
 | `draft` | proposal | open | まだ途中のもの、マージするつもりのないもの |
 | `merged` | proposal | closed | マージして閉じた。マージの commit を持つ |
+| `published` | proposal | open | GitHub の pull request にした。その URL を持つ。閉じても外れない |
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
@@ -112,6 +113,18 @@ issue には label をいくつでも付けられる。proposal には付けな�
 - **open:** verdict とマージができる。ブランチが必要。
 - **open (draft):** comment はできる。verdict とマージはできない。ブランチなしでも作れる。`ready` にはブランチが要る。
 - **closed (merged):** マージした。閉じる操作ではこの mark は付かない。
+- **open (published):** GitHub の pull request にした。verdict はできる。マージは GitHub でするので、`lh pr merge` と画面のマージは断る。draft にはできない。
+
+### publish
+
+`lh pr publish <id>` は、proposal を GitHub の pull request にする。ベースブランチを GitHub でマージするチーム作業のため。マージ先がローカルのブランチなら、これまでどおり `lh pr merge` でマージする。
+
+- 条件は、draft でない open の proposal で、最新の commit が approve 済みであること（マージと同じ確かめ方）。publish 済みのものは断る。
+- プロジェクトのルートで `gh pr create --base <ベースブランチ> --head <ブランチ> --title <タイトル> --body-file -` を実行し、本文を stdin で渡す。attachment は送らない。push はしないので、ブランチは先に push しておく。
+- gh が失敗したら、その stderr を出して 0 以外で終わり、何も記録しない。
+- 成功したら、gh の stdout の空でない最後の行を pull request の URL として `proposals.published_url` に保存し、event `published`（`detail` に URL）を残す。proposal は open のまま。
+- `lh pr list` は URL を注記に、`lh pr show` は `Pull request:` の行に出す。画面は、一覧と見出しに `published` の mark、横の欄に "Pull request"、Activity に "published it as <URL>" を出し、Merge ボタンの代わりに "Open pull request" のリンクを出す。
+- gh はユーザーの GitHub のログインで動くので、画面からは publish しない。
 
 ### ブランチとの関係
 
@@ -711,7 +724,7 @@ erDiagram
   - 1 つのブランチの open の proposal は、部分インデックス（`WHERE state = 'open'`）で 1 つに限る。
 - `issue_relations` は、1 つの組を 1 行で持ち、番号の小さいほうを `issue_id` に入れる。
 - `issues.parent_id` は parent の issue。なければ NULL。
-- `proposals.published_url` は、proposal を公開した pull request の URL。まだ使わない。`events` の `published` も同じ。
+- `proposals.published_url` は、proposal を publish した pull request の URL。なければ NULL。`published` の mark はこれから求める。
 - `labels.name` は `COLLATE NOCASE` で一意。`issue_labels` は issue か label が消えると一緒に消える。
 
 - `items.updated_at` は、item、comment、event、attachment のどれかが変わるたびに更新する。一覧の Updated はこの値を出す。新しい commit、reaction、AI への依頼では変わらない。
@@ -836,7 +849,7 @@ erDiagram
 | `GET /api/proposals/13/conflicts` | コンフリクトの箇所と、調べた 2 つの commit |
 | `POST /api/proposals/13/conflicts/preview` | `resolution` と同じ内容を送る。解決後のファイルとブランチの先頭との diff を返す。何も変えない |
 | `POST /api/proposals/13/conflicts/resolution` | 調べた 2 つの commit と解決を送り、merge commit を作る |
-| `POST /api/proposals/13/merge` | 応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null` |
+| `POST /api/proposals/13/merge` | 応答の item に `keptBranchReason` を足す。ブランチを残したときの理由で、ほかは `null`。publish した proposal は断る |
 | `GET /api/commits?ref=&page=&perPage=` | ブランチの commit を新しい順に返す。`ownCommits` はベースブランチにないものすべて、`sharedCommits` はあるものの 1 ページ分 |
 | `GET /api/commits/d4e5f6` | commit のメッセージと、最初の親からの解析済みの diff |
 | `GET /api/tree?at=` | ファイル一覧。`at` は `<ブランチか commit>/<パス>` |
@@ -860,8 +873,8 @@ verdict、行 comment、コンフリクトの解決、マージは、見てい�
 
 item（`GET /api/items/13`）:
 
-- `isDraft` は draft の mark、`isMerged` は merged の mark。
-- ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged` か `null`。
+- `isDraft` は draft の mark、`isMerged` は merged の mark。`publishedUrl` は publish した pull request の URL で、ほかは `null`。一覧にもある。
+- ほかの item へのリンク（`issues`、`proposals`、`dependsOn` など）は `state` と `mark` を持つ。`mark` は `blocked`、`draft`、`merged`、`published` か `null`。
 - `verdict` は最新の commit に付いた最後のもの（「verdict」）。
 - `approveBlockers` は approve を止めている理由のエラーコード。
 - `isBehindBase` は、ブランチにないマージ先の commit があれば `true`。open の proposal 以外では `false`。
@@ -869,7 +882,7 @@ item（`GET /api/items/13`）:
 - `jobs` は、この proposal の job を、trigger と event の組ごとに最新のものだけ並べたもの。この形を job と呼ぶ。`trigger` は実行したときの trigger の名前、`event` は job を動かしたもの。`isRequired` は、`event` が `proposal` で、今の trigger がマージの条件に入っているとき `true`。trigger が消えていれば `false`。`state` は run の state に、始まる前の `waiting` を足したもの。`note` は、worktree の用意に失敗したときなど、command の前で止まった理由。
 - `excerpt` は、comment を付けた commit での、その行までの 3 行。
 - commit の `isReplaced` は、rebase や amend で履歴から外れた commit。`isMerge` は、親が 2 つ以上の commit。どちらも git から求める。
-- event の `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）。
+- event の `detail` は、`blocked` では理由、`branch_started` と `branch_deleted` ではブランチ名、`closed` では閉じる前の mark か `open`、`asked` では添えた一言、`typed` では新しい type（未分類に戻したら `null`）、`published` では pull request の URL。
 - issue の `dependents` は、この issue に依存している issue。`related` は、依存関係のない関連 issue。`parent` は parent（なければ `null`）、`subIssues` は sub-issue。
 
 解析済みの diff のファイル:

@@ -39,12 +39,14 @@ pub const StateFilter = enum {
 };
 
 /// What an item is besides its state: a blocked issue and a draft proposal are
-/// open, a merged proposal is closed.
-pub const Mark = enum { blocked, draft, merged };
+/// open, a merged proposal is closed. A published proposal is open until it is
+/// closed.
+pub const Mark = enum { blocked, draft, merged, published };
 
 /// The mark of an issue `s`, of a proposal `p`, or of either, as a column.
 pub const select_issue_mark = "CASE WHEN s.blocked_reason IS NOT NULL THEN 'blocked' END";
-pub const select_proposal_mark = "CASE WHEN p.is_draft = 1 THEN 'draft' WHEN p.merge_commit IS NOT NULL THEN 'merged' END";
+pub const select_proposal_mark = "CASE WHEN p.is_draft = 1 THEN 'draft' WHEN p.merge_commit IS NOT NULL THEN 'merged' " ++
+    "WHEN p.published_url IS NOT NULL THEN 'published' END";
 const select_mark = "coalesce(" ++ select_issue_mark ++ ", " ++ select_proposal_mark ++ ")";
 
 pub const Item = struct {
@@ -78,6 +80,8 @@ pub const EventKind = enum {
     readied,
     drafted,
     merged,
+    /// The proposal was published as a pull request (`detail`, its URL).
+    published,
     branch_started,
     branch_deleted,
     deleted,
@@ -286,6 +290,7 @@ pub fn describe(state: State, mark: ?Mark) []const u8 {
         .blocked => "open (blocked)",
         .draft => "open (draft)",
         .merged => "closed (merged)",
+        .published => if (state == .open) "open (published)" else "closed (published)",
     };
 }
 

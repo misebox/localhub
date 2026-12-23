@@ -5,7 +5,14 @@ test("an item has at most one mark", () => {
   expect(markOf({ kind: "issue", blockedReason: null, blockedBy: [] })).toBeNull();
   expect(markOf({ kind: "issue", blockedReason: "A key", blockedBy: [] })).toBe("blocked");
   expect(markOf({ kind: "issue", blockedReason: null, blockedBy: [3] })).toBe("blocked");
-  expect(markOf({ kind: "proposal", isDraft: true, isMerged: false })).toBe("draft");
-  expect(markOf({ kind: "proposal", isDraft: false, isMerged: true })).toBe("merged");
-  expect(markOf({ kind: "proposal", isDraft: false, isMerged: false })).toBeNull();
+  const proposal = {
+    kind: "proposal",
+    isDraft: false,
+    isMerged: false,
+    publishedUrl: null,
+  } as const;
+  expect(markOf({ ...proposal, isDraft: true })).toBe("draft");
+  expect(markOf({ ...proposal, isMerged: true })).toBe("merged");
+  expect(markOf({ ...proposal, publishedUrl: "https://github.com/o/r/pull/1" })).toBe("published");
+  expect(markOf(proposal)).toBeNull();
 });

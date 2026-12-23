@@ -135,7 +135,7 @@ const usage =
     \\             start link unlink block unblock import
     \\  pr         create list show edit close reopen delete history
     \\             diff ready draft approve request-changes withdraw check
-    \\             update merge link unlink (also: proposal)
+    \\             update merge publish link unlink (also: proposal)
     \\  comment    add reply edit delete resolve unresolve react
     \\             (`lh comment <id> <text>` adds one)
     \\  agent      ask: ask an agent to look at one; wait: until one is asked
@@ -525,6 +525,7 @@ test {
     _ = @import("lib/migrate/issues.zig");
     _ = @import("lib/migrate/reviews.zig");
     _ = @import("lib/diff.zig");
+    _ = @import("lib/github.zig");
     _ = @import("lib/commits.zig");
     _ = @import("lib/creating.zig");
     _ = @import("lib/patterns.zig");

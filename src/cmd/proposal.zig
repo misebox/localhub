@@ -6,6 +6,7 @@ const cli = @import("../lib/cli.zig");
 const creating = @import("../lib/creating.zig");
 const db_mod = @import("../lib/db.zig");
 const git = @import("../lib/git.zig");
+const github = @import("../lib/github.zig");
 const item_cmd = @import("item.zig");
 const lists = @import("../api/lists.zig");
 const merging = @import("../lib/merging.zig");
@@ -49,6 +50,8 @@ pub const usage =
     \\                       Merge an approved proposal into its base branch and
     \\                       close its issues. --squash: one commit without the
     \\                       branch's history. --keep-open: leave the issues open
+    \\  publish <id>         Make an approved proposal a pull request on GitHub with
+    \\                       `gh pr create`, to merge it there. Push the branch first
     \\  link <id> <issue>... Connect issues to the proposal
     \\  unlink <id> <issue>...
     \\  check <id>           Run the triggers on proposal that match it again, on the
@@ -80,6 +83,7 @@ const Subcommand = enum {
     withdraw,
     update,
     merge,
+    publish,
     link,
     unlink,
     check,
@@ -101,6 +105,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .withdraw => "lh pr withdraw <id>",
         .update => "lh pr update <id>",
         .merge => "lh pr merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]",
+        .publish => "lh pr publish <id>",
         .link => "lh pr link <id> <issue>...",
         .unlink => "lh pr unlink <id> <issue>...",
         .check => "lh pr check <id>",
@@ -116,6 +121,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .withdraw => try withdraw(app, onlyId(&args)),
         .update => try update(app, onlyId(&args)),
         .merge => try merge(app, &args),
+        .publish => try publish(app, onlyId(&args)),
         .link => try link(app, &args, true),
         .unlink => try link(app, &args, false),
         .check => try check(app, onlyId(&args)),
@@ -240,7 +246,7 @@ fn list(app: *App, args: *Args) !void {
 }
 
 /// One "#13   open (draft)    Title  (approved, 2 unresolved, conflicts)" line per
-/// proposal in `shown`.
+/// proposal in `shown`; the notes of a published one start with its URL.
 pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter) !void {
     const all = try proposals.list(&app.db, app.arena);
     std.mem.reverse(proposals.Summary, all);
@@ -248,6 +254,7 @@ pub fn writeList(app: *App, w: *Writer, shown: items.StateFilter) !void {
         if (!shown.matches(proposal.state)) continue;
         try w.print("#{d: <4} {s: <15} {s}", .{ proposal.id, items.describe(proposal.state, proposal.mark), proposal.title });
         var notes: std.ArrayList([]const u8) = .empty;
+        if (proposal.published_url) |url| try notes.append(app.arena, url);
         if (proposal.state == .open) if (try app.commitsOf(proposal.id)) |commits| {
             if (try proposals.verdictAt(&app.db, app.arena, proposal.id, commits.head)) |verdict| {
                 try notes.append(app.arena, show_mod.verdictText(verdict));
@@ -392,4 +399,30 @@ fn merge(app: *App, args: *Args) !void {
         cli.warn(app.io, "kept {s}: {s}", .{ result.branch, reason });
     } else if (deletes_branch) try app.print("Deleted the branch {s}\n", .{result.branch});
     startTriggers(app, id, .merged, result.commit);
+}
+
+fn publish(app: *App, id: u32) !void {
+    const item = try items.getLiveOf(&app.db, app.arena, id, .proposal);
+    const proposal = try proposals.get(&app.db, app.arena, id);
+    const branch = proposal.branch orelse app.fail("#{d} has no branch", .{id});
+    const commits = try app.commitsOf(id) orelse app.fail("the branch {s} is gone", .{branch});
+    try proposals.checkPublishable(&app.db, app.arena, id, commits.head);
+    // gh may take a while: the database is not locked until it is done.
+    const result = github.create(app.arena, app.io, .{
+        .base_branch = proposal.base_branch,
+        .branch = branch,
+        .title = item.title,
+        .body = item.body,
+    }) catch |err| switch (err) {
+        error.FileNotFound => app.fail("gh is not installed: https://cli.github.com", .{}),
+        else => return err,
+    };
+    const url = switch (result) {
+        .url => |url| url,
+        .failure => |text| app.fail("{s}", .{text}),
+    };
+    try app.begin();
+    try proposals.recordPublish(&app.db, id, url, app.by);
+    try app.commit();
+    try app.print("Published #{d} as {s}\n", .{ id, url });
 }

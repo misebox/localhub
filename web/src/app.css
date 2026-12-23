@@ -52,6 +52,7 @@
   --g-slash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2'/><path d='M4 12 12 4' stroke='black' stroke-width='2'/></svg>");
   --g-check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM7 11.3 3.9 8.2 5.1 7 7 8.9 10.9 5 12.1 6.2Z'/></svg>");
   --g-mark: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM7 4h2v5H7ZM7 10.3h2v2H7Z'/></svg>");
+  --g-up: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='2'/><path d='M8 4 11.5 7.5 10.1 8.9 9 7.8V12H7V7.8L5.9 8.9 4.5 7.5Z'/></svg>");
 }
 
 * {
@@ -387,6 +388,10 @@ main > .so-alert {
 .s-merged {
   --s: var(--closed);
   --g: var(--g-check);
+}
+.s-published {
+  --s: var(--open);
+  --g: var(--g-up);
 }
 .s-closed {
   --s: var(--muted);

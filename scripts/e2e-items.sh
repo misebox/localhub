@@ -500,6 +500,56 @@ ng "$lh" pr edit 10 --branch feature/renamed
 has "only an open proposal can get another branch"
 ok "$lh" pr close 9
 
+# An approved proposal is published with gh, once; a fake gh stands in for it.
+mkdir -p "$work/gh-ok" "$work/gh-fail"
+cat >"$work/gh-ok/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >"$GH_LOG"
+cat >>"$GH_LOG"
+echo "Creating pull request"
+echo "https://github.com/example/app/pull/12"
+EOF
+cat >"$work/gh-fail/gh" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+echo "the branch is not pushed" >&2
+exit 1
+EOF
+chmod +x "$work/gh-ok/gh" "$work/gh-fail/gh"
+with_gh() { local dir=$1; shift; env PATH="$work/$dir:$PATH" GH_LOG="$work/gh.log" "$@"; }
+pull_url=https://github.com/example/app/pull/12
+git switch -qc feature/publish main
+echo pub >pub.txt && git add pub.txt && git commit -qm "Add pub"
+ok "$lh" pr create --title "Publish me" --body "Text for GitHub" --no-issue
+has "Created proposal #11"
+ng with_gh gh-ok "$lh" pr publish 11
+has "#11 is not approved at its newest commit"
+ok "$lh" pr approve 11
+ng with_gh gh-fail "$lh" pr publish 11
+has "the branch is not pushed"
+ok "$lh" pr show 11
+lacks "Pull request:"
+ok with_gh gh-ok "$lh" pr publish 11
+has "Published #11 as $pull_url"
+grep -qxF -- "pr create --base main --head feature/publish --title Publish me --body-file -" "$work/gh.log" ||
+    fail "gh got other arguments"
+grep -qxF "Text for GitHub" "$work/gh.log" || fail "gh did not get the body on stdin"
+ok "$lh" pr show 11
+has "open (published) proposal"
+has "Pull request: $pull_url"
+has "published it as $pull_url"
+ok "$lh" pr list
+has "Publish me  ($pull_url, approved)"
+ok "$lh" pr list --json
+has "\"publishedUrl\":\"$pull_url\""
+ng with_gh gh-ok "$lh" pr publish 11
+has "#11 is published already as $pull_url"
+ng "$lh" pr merge 11
+has "#11 is published as $pull_url; merge it on GitHub"
+ng "$lh" pr draft 11
+ok "$lh" pr close 11
+git switch -q main
+
 # ── link, attach ──────────────────────────────────────────────────────
 git branch feature/changelog main
 ok "$lh" issue link 2 feature/changelog

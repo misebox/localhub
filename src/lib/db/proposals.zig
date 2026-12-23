@@ -18,6 +18,8 @@ pub const Proposal = struct {
     base_commit: ?[]const u8,
     head_commit: ?[]const u8,
     merge_commit: ?[]const u8,
+    /// The pull request it was published as.
+    published_url: ?[]const u8,
 };
 
 pub const Summary = struct {
@@ -28,6 +30,7 @@ pub const Summary = struct {
     branch: ?[]const u8,
     base_branch: []const u8,
     head_commit: ?[]const u8,
+    published_url: ?[]const u8,
     comment_count: u32,
     unresolved_count: u32,
     created_at: []const u8,
@@ -59,14 +62,14 @@ pub fn create(db: *Db, arena: Allocator, new: New, by: By) !u32 {
 }
 
 pub fn get(db: *Db, arena: Allocator, id: u32) !Proposal {
-    const found = try db.first(arena, Proposal, "SELECT branch, base_branch, base_commit, head_commit, merge_commit FROM proposals WHERE item_id = ?", .{id});
+    const found = try db.first(arena, Proposal, "SELECT branch, base_branch, base_commit, head_commit, merge_commit, published_url FROM proposals WHERE item_id = ?", .{id});
     return found orelse db.refuse(error.NotFound, "there is no proposal #{d}", .{id});
 }
 
 /// All proposals that are not deleted, newest first.
 pub fn list(db: *Db, arena: Allocator) ![]Summary {
     return db.all(arena, Summary, "SELECT i.id, i.title, p.state, " ++ items.select_proposal_mark ++ ",\n" ++
-        \\  p.branch, p.base_branch, p.head_commit,
+        \\  p.branch, p.base_branch, p.head_commit, p.published_url,
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0),
         \\  (SELECT count(*) FROM comments c WHERE c.item_id = i.id AND c.is_deleted = 0 AND c.is_resolved = 0 AND c.parent_id IS NULL),
         \\  i.created_at, i.updated_at
@@ -121,6 +124,7 @@ pub fn setDraft(db: *Db, arena: Allocator, id: u32, is_draft: bool, by: By) !voi
     const item = try items.getLiveOf(db, arena, id, .proposal);
     if (item.state != .open) return items.refuseState(db, item, "only an open proposal can be a draft or ready");
     if ((item.mark == .draft) == is_draft) return items.refuseState(db, item, "nothing to change");
+    if (item.mark == .published) return items.refuseState(db, item, "it cannot be a draft");
     if (!is_draft and (try get(db, arena, id)).branch == null) return db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     try db.run("UPDATE proposals SET is_draft = ? WHERE item_id = ?", .{ is_draft, id });
     try items.addEvent(db, id, .{ .kind = if (is_draft) .drafted else .readied }, by);
@@ -271,6 +275,28 @@ pub fn checkApproved(db: *Db, arena: Allocator, id: u32, head: []const u8) !void
     if (try verdictAt(db, arena, id, head) != .approved) {
         return db.refuse(error.NotApproved, "#{d} is not approved at its newest commit", .{id});
     }
+}
+
+/// Refuses unless the proposal can be published at `head`, its newest commit: open,
+/// not a draft, not published yet, and approved at `head`.
+pub fn checkPublishable(db: *Db, arena: Allocator, id: u32, head: []const u8) !void {
+    const item = try items.getLiveOf(db, arena, id, .proposal);
+    if (item.mark == .published) return db.refuse(error.InvalidState, "#{d} is published already as {s}", .{ id, (try get(db, arena, id)).published_url orelse "" });
+    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft can be published");
+    try checkApproved(db, arena, id, head);
+}
+
+/// Records the pull request that a proposal was published as.
+pub fn recordPublish(db: *Db, id: u32, url: []const u8, by: By) !void {
+    try db.run("UPDATE proposals SET published_url = ? WHERE item_id = ?", .{ url, id });
+    try items.addEvent(db, id, .{ .kind = .published, .detail = url }, by);
+    try items.touch(db, id, by);
+}
+
+/// Refuses a merge here of a published proposal: it is merged on GitHub.
+pub fn checkNotPublished(db: *Db, arena: Allocator, id: u32) !void {
+    const url = (try get(db, arena, id)).published_url orelse return;
+    return db.refuse(error.InvalidState, "#{d} is published as {s}; merge it on GitHub", .{ id, url });
 }
 
 /// Records a merge that git has done.

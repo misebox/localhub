@@ -167,19 +167,32 @@ function OpenPanel(props: OpenPanelProps) {
             Withdraw verdict
           </Button>
         </Show>
-        <Button
-          variant="primary"
-          size={buttonSize()}
-          disabled={mergeProblems().length > 0}
-          onClick={() => setIsMerging(true)}
+        <Show
+          when={props.proposal.publishedUrl}
+          fallback={
+            <Button
+              variant="primary"
+              size={buttonSize()}
+              disabled={mergeProblems().length > 0}
+              onClick={() => setIsMerging(true)}
+            >
+              Merge
+            </Button>
+          }
         >
-          Merge
-        </Button>
+          {(url) => (
+            <a href={url()} target="_blank" rel="noreferrer">
+              Open pull request
+            </a>
+          )}
+        </Show>
       </div>
       <Show when={!props.isCompact}>
         <Problems title="Cannot approve yet:" problems={approveProblems()} />
       </Show>
-      <Problems title="Cannot merge yet:" problems={mergeProblems()} />
+      <Show when={props.proposal.publishedUrl === null}>
+        <Problems title="Cannot merge yet:" problems={mergeProblems()} />
+      </Show>
       <MergeDialog
         open={isMerging()}
         proposal={props.proposal}

@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import type { ItemEvent, ItemEventKind } from "../api/types.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { BranchLink } from "../components/BranchLink.tsx";
+import { PullRequestLink } from "../components/PullRequestLink.tsx";
 import { CommentLink } from "./CommentLink.tsx";
 import { StateLabel } from "../components/StateLabel.tsx";
 import { Time } from "../components/Time.tsx";
@@ -19,6 +20,7 @@ const EVENT_TEXT: Readonly<Record<ItemEventKind, string>> = {
   readied: "marked it as ready",
   drafted: "turned it into a draft",
   merged: "merged it",
+  published: "published it as",
   branch_started: "started",
   branch_deleted: "deleted",
   deleted: "deleted it",
@@ -67,6 +69,9 @@ function Detail(props: { event: ItemEvent }) {
         }
       >
         {(name) => <span class="tag">{name()}</span>}
+      </Show>
+      <Show when={props.event.kind === "published" && props.event.detail}>
+        {(url) => <PullRequestLink url={url()} />}
       </Show>
       <Show when={props.event.kind === "asked" && props.event.detail}>
         {(note) => <span class="agent-request-note">{note()}</span>}

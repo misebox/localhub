@@ -12,6 +12,7 @@ const proposal: Proposal = {
   state: "open",
   isDraft: false,
   isMerged: false,
+  publishedUrl: null,
   branch: "login",
   baseBranch: "main",
   headCommit: "a",

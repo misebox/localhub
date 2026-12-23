@@ -617,6 +617,7 @@ export function createMockApi(
     }
     if (!isOpen(item)) throw invalidState(item, "only an open proposal can be a draft or ready");
     if (item.isDraft === body.isDraft) throw invalidState(item, "nothing to change");
+    if (item.publishedUrl !== null) throw invalidState(item, "it cannot be a draft");
     if (!body.isDraft) checkHasBranch(item);
     item.isDraft = body.isDraft;
     item.events.push(newEvent(body.isDraft ? "drafted" : "readied", now()));
@@ -691,6 +692,10 @@ export function createMockApi(
     checkCommit(item, body);
     if (!isReady(item)) {
       throw invalidState(item, "only an open proposal that is not a draft can be merged");
+    }
+    if (item.publishedUrl !== null) {
+      const message = `#${item.id} is published as ${item.publishedUrl}; merge it on GitHub`;
+      throw new RequestError(409, "invalid_state", message);
     }
     for (const check of mergeConditions) check(item);
     if (item.mergeability !== "mergeable") {
