@@ -1,4 +1,4 @@
-//! Answers the requests under `/api/`, as docs/design.md describes them.
+//! Answers the requests under `/api/`.
 
 const std = @import("std");
 const attachments = @import("attachments.zig");

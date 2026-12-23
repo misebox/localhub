@@ -1,5 +1,5 @@
 //! Answers the requests about all projects: `/api/projects`, the registration of a
-//! project and `/api/global-settings`. docs/design.md, "複数のプロジェクト".
+//! project and `/api/global-settings`.
 
 const std = @import("std");
 const Io = std.Io;

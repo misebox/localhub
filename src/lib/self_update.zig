@@ -1,7 +1,7 @@
 //! What the "Update all" and "Update .localhub/" buttons of the dashboard do:
 //! `lh update` in each registered project, or in one, whose files an older lh
 //! wrote, with the lh that is installed, then `lh serve` again with it when it
-//! is newer. docs/design.md, "複数のプロジェクト".
+//! is newer.
 
 const std = @import("std");
 const Io = std.Io;

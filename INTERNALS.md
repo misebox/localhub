@@ -60,7 +60,7 @@ src/
 │   ├── log_permission.zig
 │   ├── safe_rm.zig
 │   └── check_deny.zig  shell splitting and deny rules for the PreToolUse hook
-├── api/                the JSON under /api/ (docs/design.md), also printed by --json
+├── api/                the JSON under /api/, also printed by --json
 │   ├── router.zig      paths, request bodies, error codes
 │   ├── context.zig     what the answers are made from; looks up commits and files
 │   ├── query.zig       the part of a URL after "?"

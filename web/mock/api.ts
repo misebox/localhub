@@ -59,7 +59,7 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 type Body = Record<string, unknown>;
 
-/** The API of one project in docs/design.md over data in memory, at "/api/..." and "/files/...". */
+/** The API of one project over data in memory, at "/api/..." and "/files/...". */
 export function createMockApi(
   options: { requireResolved?: boolean; clock?: () => number; name?: string } = {},
 ): (request: Request) => Promise<Response> {

@@ -239,7 +239,7 @@ Commands that only read take `--json`: status, settings, policy, template, confi
 
 Project commands work from any subdirectory of the project.
 
-See [INTERNALS.md](INTERNALS.md) for data layout, source structure, and design notes, and [docs/design.md](docs/design.md) (in Japanese) for the full design.
+See [INTERNALS.md](INTERNALS.md) for data layout, source structure, and design notes.
 
 ## License
 

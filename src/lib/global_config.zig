@@ -1,5 +1,5 @@
 //! The one config of lh for all projects, $XDG_CONFIG_HOME/localhub/config.json,
-//! and the folder where `lh serve` keeps its state. docs/design.md, "複数のプロジェクト".
+//! and the folder where `lh serve` keeps its state.
 //!
 //!     {
 //!       "port": 10641,
