@@ -299,14 +299,27 @@ pub fn checkNotPublished(db: *Db, arena: Allocator, id: u32) !void {
     return db.refuse(error.InvalidState, "#{d} is published as {s}; merge it on GitHub", .{ id, url });
 }
 
-/// Records a merge that git has done.
-pub fn recordMerge(db: *Db, id: u32, commits: items.Commits, merge_commit: []const u8, by: By) !void {
+/// Records a merge that git has done, here or on GitHub. `commits` is null when the
+/// branch is not here.
+pub fn recordMerge(db: *Db, id: u32, commits: ?items.Commits, merge_commit: []const u8, by: By) !void {
+    const base = if (commits) |found| found.base else null;
+    const head = if (commits) |found| found.head else null;
     try db.run(
         "UPDATE proposals SET state = 'closed', finished_at = ?, base_commit = ?, head_commit = ?, merge_commit = ? WHERE item_id = ?",
-        .{ by.at, commits.base, commits.head, merge_commit, id },
+        .{ by.at, base, head, merge_commit, id },
     );
-    try items.addEvent(db, id, .{ .kind = .merged, .commit = commits.head }, by);
+    try items.addEvent(db, id, .{ .kind = .merged, .commit = head }, by);
     try items.touch(db, id, by);
+}
+
+pub const Published = struct { id: u32, url: []const u8 };
+
+/// The open proposals that were published, oldest first.
+pub fn listPublishedOpen(db: *Db, arena: Allocator) ![]Published {
+    return db.all(arena, Published,
+        \\SELECT p.item_id, p.published_url FROM proposals p JOIN items i ON i.id = p.item_id
+        \\WHERE p.state = 'open' AND p.published_url IS NOT NULL AND i.is_deleted = 0 ORDER BY p.item_id
+    , .{});
 }
 
 /// Closes the issues of a merged proposal that no open proposal other than a

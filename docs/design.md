@@ -126,6 +126,18 @@ issue には label をいくつでも付けられる。proposal には付けな�
 - `lh pr list` は URL を注記に、`lh pr show` は `Pull request:` の行に出す。画面は、一覧と見出しに `published` の mark、横の欄に "Pull request"、Activity に "published it as <URL>" を出し、Merge と Publish のボタンの代わりに "Open pull request" のリンクを出す。
 - 画面では、draft でない open の proposal に、Merge の横に Publish ボタンを出す。approve 済みでなければ押せず、"Cannot publish yet" に理由を出す。押すと確認のダイアログを開き、ユーザーの GitHub のログインで `gh pr create` を実行すること、マージ先 ← ブランチとタイトル、ブランチを先に push しておくこと、attachment は送らないことを出す。`lh pr publish` と同じ処理で、gh の失敗はダイアログに出す。
 
+### sync
+
+`lh sync` は、publish した proposal が GitHub でどうなったかを記録する。呼んだときだけ動き、裏では確かめない。fetch はしない。
+
+- 削除していない open の proposal のうち、`published_url` を持つものごとに `gh pr view <URL> --json state,mergeCommit` を実行する。
+  - `MERGED`: `mergeCommit.oid` をマージの commit としてマージを記録し（event `merged`）、つながっている issue のうち、ほかに draft でない open の proposal がないものを閉じる。`lh pr merge` のあとと同じ。git のマージはせず、その commit はローカルになくてよい。ブランチは削除しない。trigger は始めない。ブランチがローカルにあれば、その commit を proposal の commit として残す。
+  - `CLOSED`: proposal を閉じる（event `closed`）。mark は `published` のまま。
+  - `OPEN`: 何もしない。
+- 1 つの proposal につき 1 行出す: `#N merged on GitHub (abc1234)` と閉じた issue の `Closed #N`、`#N closed on GitHub`、`#N still open`。対象がなければ `No published proposals are open.`
+- gh が 1 つで失敗したら、その stderr を出して残りを続け、最後に 0 以外で終わる。gh がなければ、publish と同じメッセージですぐ終わる。
+- gh を実行する間は DB をロックしない。結果は 1 つずつ短いトランザクションで記録する。
+
 ### ブランチとの関係
 
 - 1 つのブランチが持てる open の proposal は 1 つ。2 つ目を作ると、既にある proposal の番号を表示して終了する。閉じれば、同じブランチで新しく作れる。

@@ -325,6 +325,17 @@ of merging it. Push the branch first:
 - The Publish button on the proposal's page does the same, after a
   confirmation.
 
+After the pull request is merged or closed on GitHub, bring the result back:
+
+    lh sync
+
+- It asks `gh pr view` about each open published proposal. A merged one is
+  closed with GitHub's merge commit, and its issues that no other proposal
+  needs are closed, as after `lh pr merge`. The branch is kept, and nothing is
+  fetched. A closed one is closed. An open one stays as it is.
+- It runs only when you call it. If gh fails for one proposal, its error is
+  shown, the others go on, and lh sync ends with an error.
+
 On a conflict, run this where the branch is checked out:
 
     lh pr update 2

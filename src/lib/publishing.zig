@@ -38,3 +38,37 @@ pub fn publish(app: *App, id: u32, seen: ?[]const u8) ![]const u8 {
     try app.commit();
     return url;
 }
+
+pub const Synced = union(enum) {
+    merged: struct { commit: []const u8, closed_issues: []const u32 },
+    closed,
+    open,
+    /// What gh printed on stderr, or why its answer was not used.
+    failure: []const u8,
+};
+
+/// Records what became of a published proposal on GitHub: a merge closes it and
+/// its issues that nothing else needs, as `lh pr merge` does, without git; the
+/// merge commit need not be here. The branch is kept. Outside a transaction, as
+/// `publish`. error.FileNotFound: gh is not installed.
+pub fn sync(app: *App, published: proposals.Published) !Synced {
+    const id = published.id;
+    const pull = switch (try github.view(app.arena, app.io, published.url)) {
+        .pull => |pull| pull,
+        .failure => |text| return .{ .failure = text },
+    };
+    if (pull.state == .OPEN) return .open;
+    const commits = try app.commitsOf(id);
+    if (pull.state == .CLOSED) {
+        try app.begin();
+        try items.close(&app.db, app.arena, id, commits, app.by);
+        try app.commit();
+        return .closed;
+    }
+    const commit = pull.merge_commit orelse return .{ .failure = "gh pr view gave no merge commit" };
+    try app.begin();
+    try proposals.recordMerge(&app.db, id, commits, commit, app.by);
+    const closed_issues = try proposals.closeFinishedIssues(&app.db, app.arena, id, app.by);
+    try app.commit();
+    return .{ .merged = .{ .commit = commit, .closed_issues = closed_issues } };
+}

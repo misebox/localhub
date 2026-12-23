@@ -11,6 +11,7 @@ const proposal_cmd = @import("cmd/proposal.zig");
 const memory_cmd = @import("cmd/memory.zig");
 const policy_cmd = @import("cmd/policy.zig");
 const status_cmd = @import("cmd/status.zig");
+const sync_cmd = @import("cmd/sync.zig");
 const settings_cmd = @import("cmd/settings.zig");
 const generate_cmd = @import("cmd/generate.zig");
 const track_cmd = @import("cmd/track.zig");
@@ -52,6 +53,7 @@ const Command = enum {
     trigger,
     label,
     status,
+    sync,
     settings,
     serve,
     config,
@@ -154,6 +156,8 @@ const usage =
     \\  trigger    list, show, add, edit, require, remove triggers that run commands on events
     \\  label      list, rename, color, delete the labels of issues
     \\  serve      Show issues and proposals in the browser, always current
+    \\  sync       Close the published proposals that were merged or closed on
+    \\             GitHub, and the issues they finish
     \\
     \\Setup:
     \\  init       Set up lh in this repository (`lh init --help` lists every file)
@@ -260,6 +264,7 @@ fn commandUsage(cmd: Command) []const u8 {
         .config => config_cmd.usage,
         .guide => guide_cmd.usage,
         .serve => serve_cmd.usage,
+        .sync => sync_cmd.usage,
         .proposal, .pr => proposal_cmd.usage,
         .comment => item_cmd.comment_usage,
         .agent => agent_usage,
@@ -490,6 +495,7 @@ fn dispatch(init: std.process.Init, cmd: Command, sub_args: []const [:0]const u8
         .trigger => try app.run(init, sub_args, trigger_cmd.run),
         .label => try app.run(init, sub_args, label_cmd.run),
         .status => try app.run(init, sub_args, status_cmd.run),
+        .sync => try app.run(init, sub_args, sync_cmd.run),
         .settings => try app.run(init, sub_args, settings_cmd.run),
         .serve => try serve_cmd.run(init, sub_args),
         .config => try config_cmd.run(gpa, io, sub_args),

@@ -176,6 +176,7 @@ lh pr withdraw <id>                Take back the verdict on the newest commit
 lh pr update <id>                  Merge the base branch into the branch, to solve conflicts
 lh pr merge <id> [--squash] [--keep-open] [--keep-branch|--delete-branch]   Merge an approved proposal and close its issues
 lh pr publish <id>                 Make an approved proposal a GitHub pull request with `gh`, to merge it there
+lh sync                            Close the published proposals merged or closed on GitHub, and the issues they finish
 lh pr link <id> <issue>... / unlink <id> <issue>...   Connect issues, or disconnect them
 lh pr check <id>                   Run the triggers on proposal that match, on the newest commit
 lh pr show|edit|close|reopen|delete|history <id> ...   As for issues, on a proposal
