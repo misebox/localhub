@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type {
+  ActivityEntry,
   CleanResult,
   GlobalSettings,
   Item,
@@ -115,4 +116,20 @@ test("one project is updated, and its size is read apart and cleaned", async () 
   const after = (await send(handle, "GET", "/api/update")).body as UpdateStatus;
   expect([after.outdated, after.restarts]).toEqual([[], false]);
   expect((await send(handle, "POST", "/api/update", { project: "nope" })).status).toBe(404);
+});
+
+test("requests that change something or fail are logged, newest first", async () => {
+  const handle = createMockServer();
+  await send(handle, "PATCH", "/api/projects/my-app/registration", { isVisible: false });
+  await send(handle, "GET", "/api/projects/my-app/repository");
+  await send(handle, "GET", "/api/projects/nope/repository");
+  const all = (await send(handle, "GET", "/api/activity")).body as { entries: ActivityEntry[] };
+  expect(all.entries.slice(0, 2).map((e) => [e.method, e.path, e.status, e.project])).toEqual([
+    ["GET", "/api/projects/nope/repository", 404, "nope"],
+    ["PATCH", "/api/projects/my-app/registration", 200, "my-app"],
+  ]);
+  const mine = await send(handle, "GET", "/api/projects/my-app/activity");
+  const entries = (mine.body as { entries: ActivityEntry[] }).entries;
+  expect(entries.length).toBeGreaterThan(0);
+  expect(entries.every((e) => e.project === "my-app")).toBe(true);
 });

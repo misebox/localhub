@@ -515,6 +515,7 @@ test {
     std.testing.refAllDecls(@This());
     _ = @import("lib/exclude.zig");
     _ = @import("lib/date.zig");
+    _ = @import("lib/activity.zig");
     _ = @import("lib/slots.zig");
     _ = @import("lib/db.zig");
     _ = @import("api/lists.zig");

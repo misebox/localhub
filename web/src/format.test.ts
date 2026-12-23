@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { formatAge, formatBytes, formatMinute, isTimeZone } from "./format.ts";
+import { formatAge, formatBytes, formatMinute, formatSecond, isTimeZone } from "./format.ts";
 
 test("bytes are in the largest unit, with one decimal under 10", () => {
   expect(formatBytes(0)).toBe("0 B");
@@ -17,6 +17,7 @@ test("a time is shown in the time zone given", () => {
   expect(formatMinute("2026-12-18T03:29:00Z", "UTC")).toBe("2026-12-18 03:29");
   expect(formatMinute("2026-12-18T15:05:00Z", "America/Los_Angeles")).toBe("2026-12-18 07:05");
   expect(formatMinute("2026-12-18T15:00:00Z", "Asia/Tokyo")).toBe("2026-12-19 00:00");
+  expect(formatSecond("2026-12-18T15:00:07Z", "Asia/Tokyo")).toBe("2026-12-19 00:00:07");
 });
 
 test("a time zone is one the browser knows", () => {

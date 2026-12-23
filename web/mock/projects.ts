@@ -1,4 +1,5 @@
 import type {
+  ActivityEntry,
   CleanResult,
   GlobalSettings,
   IssueSummary,
@@ -66,6 +67,7 @@ export function createMockServer(): Handle {
   let serveVersion = "0.6.5";
   const settings = { port: 10641, strictPort: false, timeZone: "", maxRuns: 0, defaultMaxRuns: 4 };
   let revision = 1;
+  const activity = sampleActivity();
 
   const find = (urlName: string): ProjectRecord => {
     const project = projects.find((p) => urlNameOf(p.name).toLowerCase() === urlName.toLowerCase());
@@ -272,6 +274,8 @@ export function createMockServer(): Handle {
     if (pathname === "/api/revision") return revisionOfAll();
     if (pathname === "/api/projects" && method === "GET") return listProjects();
     if (pathname === "/api/update" && method === "GET") return viewUpdate();
+    if (pathname === "/api/activity" && method === "GET")
+      return Response.json({ entries: activity });
     if (pathname === "/api/update" && method === "POST") {
       const text = await request.text();
       return update(text === "" ? {} : (JSON.parse(text) as { project?: string }));
@@ -288,6 +292,10 @@ export function createMockServer(): Handle {
       }
       if (api[2] === "/registration" && method === "DELETE") return removeRegistration(api[1]);
       if (api[2] === "/size" && method === "GET") return Response.json(find(api[1]).size);
+      if (api[2] === "/activity" && method === "GET") {
+        const entries = activity.filter((entry) => entry.project === api[1]);
+        return Response.json({ entries });
+      }
       if (api[2] === "/clean" && method === "POST") {
         return clean(api[1], (await request.json()) as { cache?: boolean });
       }
@@ -298,7 +306,7 @@ export function createMockServer(): Handle {
     throw new RequestError(404, "not_found", `No such page: ${pathname}`);
   }
 
-  return async (request) => {
+  async function routeOrRefuse(request: Request): Promise<Response> {
     try {
       return await route(request);
     } catch (error) {
@@ -306,7 +314,73 @@ export function createMockServer(): Handle {
       const { code, message } = error;
       return Response.json({ error: { code, message } }, { status: error.status });
     }
+  }
+
+  return async (request) => {
+    const started = Date.now();
+    const response = await routeOrRefuse(request);
+    const isRead = request.method === "GET" || request.method === "HEAD";
+    if (!isRead || response.status >= 400) {
+      const { pathname } = new URL(request.url);
+      activity.unshift({
+        at: utcBefore(0),
+        method: request.method,
+        path: pathname.startsWith("/auth/") ? "/auth/…" : pathname,
+        status: response.status,
+        ms: Date.now() - started,
+        project: projectOfPath(pathname),
+      });
+    }
+    return response;
   };
+}
+
+/** What lh serve has logged since it started, newest first. */
+function sampleActivity(): ActivityEntry[] {
+  return [
+    {
+      at: utcBefore(2),
+      method: "PUT",
+      path: "/api/projects/example/items/3/state",
+      status: 200,
+      ms: 8,
+      project: "example",
+    },
+    {
+      at: utcBefore(5),
+      method: "POST",
+      path: "/api/projects/example/items/3/comments",
+      status: 201,
+      ms: 12,
+      project: "example",
+    },
+    {
+      at: utcBefore(9),
+      method: "GET",
+      path: "/api/projects/my-app/items/99",
+      status: 404,
+      ms: 1,
+      project: "my-app",
+    },
+    {
+      at: utcBefore(14),
+      method: "PATCH",
+      path: "/api/global-settings",
+      status: 200,
+      ms: 3,
+      project: null,
+    },
+  ];
+}
+
+/** The time `minutes` ago as "2026-01-31T09:15:00Z". */
+function utcBefore(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+}
+
+/** The URL name in "/api/projects/<name>/..." or "/projects/<name>/...". */
+function projectOfPath(path: string): string | null {
+  return /^(?:\/api)?\/projects\/([^/]+)/.exec(path)?.[1] ?? null;
 }
 
 /** The name in URLs: "my.app" is "my-app". */

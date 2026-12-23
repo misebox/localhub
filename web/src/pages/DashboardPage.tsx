@@ -46,6 +46,7 @@ export function DashboardPage() {
       <div class="title-bar">
         <PageTitle text="Dashboard" />
         <div class="title-actions">
+          <a href="/activity">Activity</a>
           <Loading>
             <Show when={hiddenCount() > 0}>
               <Checkbox

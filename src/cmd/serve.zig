@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const Io = std.Io;
+const activity = @import("../lib/activity.zig");
 const app_mod = @import("../lib/app.zig");
 const cleaning = @import("../lib/cleaning.zig");
 const cli = @import("../lib/cli.zig");
@@ -45,7 +46,7 @@ const Header = std.http.Header;
 const Range = db_mod.attachments.Range;
 const Status = std.http.Status;
 
-const syntax = "lh serve [--port <n>] [--no-open] [--no-auth]";
+const syntax = "lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]";
 /// How long it waits after a change for more, to look once at all of them.
 const settle_ms = 200;
 /// How often it looks with no change, in case it missed one.
@@ -54,7 +55,7 @@ const full_look_ms = 60 * 1000;
 const poll_ms = 2 * 1000;
 
 pub const usage =
-    \\Usage: lh serve [--port <n>] [--no-open] [--no-auth]
+    \\Usage: lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]
     \\
     \\Show the issues and proposals of every registered project in the browser,
     \\and change them there. `lh init` and `lh update` register a project. The
@@ -69,12 +70,19 @@ pub const usage =
     \\with a random token; pages need it, so other users of the machine cannot
     \\read them.
     \\
+    \\It prints a line for each request that changes something or fails: time,
+    \\method, path, status and time taken, as in
+    \\`16:05:12 PUT /api/projects/x/items/12/state 200 8ms`. Reads that succeed
+    \\are not printed, nor any body, cookie or token. The Activity pages show
+    \\the newest 1000 of them, until it stops.
+    \\
     \\  --port <n>  Port to listen on this time (default: `port` of the global
     \\              config, 10641; another free one if that is taken, unless
     \\              `strict_port` is true)
     \\  --no-open   Do not open the browser
     \\  --no-auth   Ask for no token: any user of this machine can read the pages
     \\              and change the data
+    \\  --quiet     Print no lines; the Activity pages still show them
     \\
 ;
 
@@ -83,6 +91,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
     var port_arg: ?u16 = null;
     var opens_browser = true;
     var auth = true;
+    var prints = true;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--port")) {
@@ -93,6 +102,8 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
             opens_browser = false;
         } else if (std.mem.eql(u8, args[i], "--no-auth")) {
             auth = false;
+        } else if (std.mem.eql(u8, args[i], "--quiet")) {
+            prints = false;
         } else cli.fail(io, "unknown argument: {s} (usage: " ++ syntax ++ ")", .{args[i]});
     }
 
@@ -124,6 +135,8 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
             .token = if (previous) |last| last.token else try newToken(arena, io),
             .auth = auth,
         },
+        .activity = try .init(arena, activity.capacity),
+        .prints = prints,
         .user_name = try app_mod.findUserName(arena, io, init.environ_map.get("HOME")),
         .environ = init.environ_map,
         .exe_path = try std.process.executablePathAlloc(io, arena),
@@ -252,6 +265,10 @@ const Server = struct {
     io: Io,
     dirs: global_config.Dirs,
     state: web.State,
+    /// The newest requests that change something or fail, for the Activity pages.
+    activity: activity.Log,
+    /// Prints a line for each of them; false with `--quiet`.
+    prints: bool,
     user_name: []const u8,
     /// Results of git, one cache per project: a commit is only found in its repository.
     caches: std.StringHashMapUnmanaged(GitCache) = .empty,
@@ -450,10 +467,31 @@ const Server = struct {
         server.restarts = false;
         var port_buffer: [5]u8 = undefined;
         const port = std.fmt.bufPrint(&port_buffer, "{d}", .{server.state.port}) catch unreachable;
-        const with_auth = [_][]const u8{ server.exe_path, "serve", "--port", port, "--no-open" };
-        const argv: []const []const u8 = if (server.state.auth) &with_auth else &(with_auth ++ .{"--no-auth"});
-        const err = std.process.replace(server.io, .{ .argv = argv, .cwd = .{ .path = server.start_dir } });
+        var argv_buffer: [7][]const u8 = .{ server.exe_path, "serve", "--port", port, "--no-open", "", "" };
+        var argc: usize = 5;
+        if (!server.state.auth) {
+            argv_buffer[argc] = "--no-auth";
+            argc += 1;
+        }
+        if (!server.prints) {
+            argv_buffer[argc] = "--quiet";
+            argc += 1;
+        }
+        const err = std.process.replace(server.io, .{ .argv = argv_buffer[0..argc], .cwd = .{ .path = server.start_dir } });
         cli.warn(server.io, "could not start lh serve again: {t}", .{err});
+    }
+
+    /// Keeps the entry of a request, if it has one, and prints its line in one
+    /// write: requests are answered concurrently.
+    fn log(server: *Server, request: Request, status: Status, started: i64) void {
+        if (!activity.isLogged(request.method, status)) return;
+        const ms = Io.Clock.awake.now(server.io).toMilliseconds() - started;
+        const entry: activity.Entry = .init(Io.Clock.real.now(server.io).toSeconds(), request.method, request.path(), status, ms);
+        server.activity.add(server.io, entry);
+        if (!server.prints) return;
+        const local = date.timestamp(server.gpa, server.io);
+        var buffer: [512]u8 = undefined;
+        cli.write(server.io, entry.line(&buffer, local[11..])) catch {};
     }
 
     fn answer(server: *Server, connection: Io.net.Stream) !void {
@@ -463,6 +501,7 @@ const Server = struct {
         var writer = connection.writer(server.io, &write_buffer);
         var http: std.http.Server = .init(&reader.interface, &writer.interface);
         var incoming = try http.receiveHead();
+        const started = Io.Clock.awake.now(server.io).toMilliseconds();
 
         var arena_state: std.heap.ArenaAllocator = .init(server.gpa);
         defer arena_state.deinit();
@@ -477,6 +516,7 @@ const Server = struct {
             defer server.mutex.unlock(server.io);
             break :blk try server.replyTo(arena, request);
         };
+        defer server.log(request, reply.status, started);
         if (reply.size_of) |root| reply.body = try json.text(arena, disk_usage.ofProject(arena, server.io, root));
         if (reply.clean) |*plan| {
             defer plan.release();
@@ -515,7 +555,7 @@ const Server = struct {
         if (std.mem.eql(u8, path, "/api/revision")) return .{ .body = try server.readRevision(arena) };
         if (std.mem.startsWith(u8, path, "/api/")) return server.replyToApi(arena, request);
         if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "this page can only be read");
-        if (std.mem.eql(u8, path, "/") or std.mem.eql(u8, path, "/settings")) return page;
+        for ([_][]const u8{ "/", "/settings", "/activity" }) |global| if (std.mem.eql(u8, path, global)) return page;
         const at = ProjectPath.of(path, "/projects/") orelse return redirect(arena, "/", null);
         if (!std.mem.startsWith(u8, at.rest, "/files/") and !isOldPage(at.rest)) return page;
 
@@ -543,6 +583,7 @@ const Server = struct {
             };
             return .{ .status = result.status, .body = result.body };
         }
+        if (std.mem.eql(u8, path, "/api/activity")) return server.listActivity(arena, request, null);
         if (std.mem.eql(u8, path, "/api/update")) {
             return switch (request.method) {
                 .GET, .HEAD => server.viewUpdate(arena),
@@ -560,6 +601,7 @@ const Server = struct {
             };
             return .{ .status = result.status, .body = result.body };
         }
+        if (std.mem.eql(u8, at.rest, "/activity")) return server.listActivity(arena, request, at.url_name);
         if (std.mem.eql(u8, at.rest, "/size")) {
             if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "the size can only be read");
             const config = server.readConfig(arena) catch |err| return configRefusal(arena, err);
@@ -589,6 +631,12 @@ const Server = struct {
             .body = request.body,
         });
         return .{ .status = result.status, .body = result.body };
+    }
+
+    /// GET /api/activity, or /api/projects/<name>/activity with `project`
+    fn listActivity(server: *Server, arena: Allocator, request: Request, project: ?[]const u8) !Reply {
+        if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "the activity can only be read");
+        return .{ .body = try json.text(arena, .{ .entries = try server.activity.list(arena, server.io, project) }) };
     }
 
     /// GET /api/projects
