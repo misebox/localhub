@@ -499,6 +499,30 @@ ok "$lh" pr ready 10
 ok "$lh" pr close 10
 ng "$lh" pr edit 10 --branch feature/renamed
 has "only an open proposal can get another branch"
+ng "$lh" pr edit 10 --base feature/base
+has "only an open proposal can get another base branch"
+
+# An open proposal can merge into another branch; the verdicts before no longer count.
+ok "$lh" pr approve 9
+ng "$lh" pr edit 9 --base nope
+has "branch nope does not exist"
+ng "$lh" pr edit 9 --base feature/renamed
+has "feature/renamed is the branch of #9"
+ng "$lh" pr edit 9 --base feature/base
+has "nothing to change"
+ok "$lh" pr edit 9 --base main
+ok "$lh" pr show 9
+has "Branch: feature/renamed into main"
+has "changed the base branch from feature/base to main"
+lacks "Verdict:"
+ok "$lh" pr show 9 --json
+has '"kind":"base_changed"'
+has '"detail":"feature/base main"'
+ng "$lh" pr withdraw 9
+has "#9 has no verdict on its newest commit"
+ok "$lh" pr approve 9
+ok "$lh" pr show 9
+has "Verdict: approved"
 ok "$lh" pr close 9
 
 # An approved proposal is published with gh, once; a fake gh stands in for it.

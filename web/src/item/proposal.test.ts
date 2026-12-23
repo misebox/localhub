@@ -3,6 +3,7 @@ import type { Job, Proposal } from "../api/types.ts";
 import {
   canSquash,
   listApproveProblems,
+  listBaseChoices,
   listMergeProblems,
   listPublishProblems,
   stalenessOf,
@@ -116,4 +117,9 @@ test("squashing is offered only with two or more commits on the branch", () => {
   expect(canSquash({ commits: [...one, replaced] })).toBe(false);
   expect(canSquash({ commits: [...one, merge] })).toBe(false);
   expect(canSquash({ commits: [...one, testCommit("c", 2)] })).toBe(true);
+});
+
+test("a proposal can merge into any branch but its own", () => {
+  expect(listBaseChoices(proposal, ["dev", "login", "main"])).toEqual(["dev", "main"]);
+  expect(listBaseChoices(proposal, ["dev", "login"])).toEqual(["main", "dev"]);
 });

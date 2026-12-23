@@ -175,6 +175,8 @@ export type ItemEventKind =
   | "merged"
   /** The detail is the URL of the pull request. */
   | "published"
+  /** The detail is the branch before and the new one, split by a space. */
+  | "base_changed"
   | "branch_started"
   | "branch_deleted"
   | "deleted"
@@ -195,7 +197,7 @@ export interface ItemEvent {
   commit: string | null;
   /** The reason for `blocked`, the branch for `branch_started` and `branch_deleted`,
    * the mark before, or `open`, for `closed`, the note for `asked`, the type for `typed`
-   * (null when it was cleared). */
+   * (null when it was cleared), the branch before and the new one for `base_changed`. */
   detail: string | null;
   author: Author;
   createdAt: string;

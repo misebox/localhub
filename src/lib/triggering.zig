@@ -61,12 +61,22 @@ pub fn remove(app: *App, trigger: Trigger) !void {
     try app.commit();
 }
 
+/// Which triggers on `proposal` start.
+pub const Start = enum {
+    /// Those that did not run on the newest commit yet.
+    new,
+    /// All that match, such as after the base branch changed.
+    again,
+    /// All that match; none is refused.
+    forced,
+};
+
 /// Starts the jobs of the triggers on `event` that match a proposal: `proposal`,
 /// `approved`, `merged` (on `commit`, the merge) and `closed`. Returns the names of
-/// the triggers. On `proposal` without `is_forced`, a trigger that ran on the newest
-/// commit already is skipped; with it, no match is refused. Only `closed` runs on a
-/// deleted proposal, as deleting an open one closes it.
-pub fn startOfProposal(app: *App, id: u32, event: Event, commit: ?[]const u8, is_forced: bool) ![]const []const u8 {
+/// the triggers. Only `closed` runs on a deleted proposal, as deleting an open one
+/// closes it.
+pub fn startOfProposal(app: *App, id: u32, event: Event, commit: ?[]const u8, start: Start) ![]const []const u8 {
+    const is_forced = start == .forced;
     const item = if (event == .closed)
         try items.get(&app.db, app.arena, id)
     else
@@ -80,7 +90,7 @@ pub fn startOfProposal(app: *App, id: u32, event: Event, commit: ?[]const u8, is
         return app.db.refuse(error.InvalidState, "#{d} has no branch", .{id});
     };
     try app.begin();
-    const plan = try planJobs(app, found, !is_forced);
+    const plan = try planJobs(app, found, start == .new);
     if (is_forced and plan.names.len == 0) {
         app.db.rollback();
         app.releaseLock();
@@ -155,7 +165,7 @@ pub fn watchBranches(app: *App) !void {
     for (moved.items) |head| {
         const id = try proposals.findOpen(&app.db, app.arena, head.name) orelse continue;
         if ((try items.get(&app.db, app.arena, id)).is_deleted) continue;
-        _ = try startOfProposal(app, id, .proposal, null, false);
+        _ = try startOfProposal(app, id, .proposal, null, .new);
     }
 }
 

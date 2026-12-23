@@ -118,7 +118,7 @@ export function createMockApi(
     const hash = headCommit(item);
     const head = hash === null ? null : repository.find(hash);
     if (!isOpen(item) || !head) return false;
-    const base = repository.head(BASE_BRANCH);
+    const base = repository.head(item.baseBranch);
     return repository.mergeBase(head, base).hash !== base.hash;
   }
 
@@ -158,7 +158,7 @@ export function createMockApi(
       event,
       proposal: item.id,
       branch: item.branch ?? "",
-      target: BASE_BRANCH,
+      target: item.baseBranch,
       commit: commit ?? head,
       changed: files.flatMap((file) => (file.oldPath ? [file.oldPath, file.path] : [file.path])),
     };
@@ -167,6 +167,12 @@ export function createMockApi(
   function startTriggers(item: ItemRecord, event: TriggerEvent, commit?: string): void {
     const occasion = occasionOf(item, event, commit);
     if (occasion) commands.startTriggers(occasion, event === "proposal");
+  }
+
+  /** Starts all the triggers on proposal that match, also those that ran on the newest commit. */
+  function startAgain(item: ItemRecord): void {
+    const occasion = occasionOf(item, "proposal");
+    if (occasion) commands.startTriggers(occasion, false);
   }
 
   function startCheck(item: ItemRecord): Response {
@@ -303,8 +309,8 @@ export function createMockApi(
   }
 
   /** The commits that only the branch has, oldest first. */
-  function viewNewCommits(branch: string): Commit[] {
-    const base = new Set(repository.log(repository.head(BASE_BRANCH)));
+  function viewNewCommits(branch: string, into = BASE_BRANCH): Commit[] {
+    const base = new Set(repository.log(repository.head(into)));
     const commits = repository.log(findCommit(branch)).filter((commit) => !base.has(commit));
     return commits.map(toCommit).toReversed();
   }
@@ -672,12 +678,12 @@ export function createMockApi(
     const branch = requireText(body, "branch");
     if (!isOpen(item)) throw invalidState(item, "only an open proposal can get another branch");
     if (branch === item.branch) throw invalidState(item, "nothing to change");
-    if (branch === BASE_BRANCH || !repository.branches.has(branch)) {
+    if (branch === item.baseBranch || !repository.branches.has(branch)) {
       throw new RequestError(400, "invalid_request", `${branch} cannot be merged`);
     }
-    const commits = viewNewCommits(branch);
+    const commits = viewNewCommits(branch, item.baseBranch);
     if (commits.length === 0 && !item.isDraft) {
-      const message = `${branch} has no commits that ${BASE_BRANCH} does not have`;
+      const message = `${branch} has no commits that ${item.baseBranch} does not have`;
       throw new RequestError(400, "invalid_request", message);
     }
     checkBranchIsFree(item, branch);
@@ -685,6 +691,28 @@ export function createMockApi(
     item.commits = commits;
     checkConflicts();
     startTriggers(item, "proposal");
+    return saved(item);
+  }
+
+  function setBase(item: ItemRecord, body: Body): Response {
+    checkKind(item, "proposal");
+    const base = requireText(body, "baseBranch");
+    if (!repository.branches.has(base)) {
+      throw new RequestError(400, "invalid_request", `branch ${base} does not exist`);
+    }
+    if (!isOpen(item)) {
+      throw invalidState(item, "only an open proposal can get another base branch");
+    }
+    if (base === item.baseBranch) throw invalidState(item, "nothing to change");
+    if (base === item.branch) {
+      throw new RequestError(400, "invalid_request", `${base} is the branch of #${item.id}`);
+    }
+    item.events.push(newEvent("base_changed", now(), { detail: `${item.baseBranch} ${base}` }));
+    item.baseBranch = base;
+    item.verdict = null;
+    if (item.branch !== null) item.commits = viewNewCommits(item.branch, base);
+    checkConflicts();
+    startAgain(item);
     return saved(item);
   }
 
@@ -764,14 +792,14 @@ export function createMockApi(
       const message = `#${item.id} has conflicts in ${item.conflictPaths.join(", ")}`;
       throw new RequestError(409, "merge_conflict", message);
     }
-    const [head, base] = [findCommit(headCommit(item)), repository.head(BASE_BRANCH)];
+    const [head, base] = [findCommit(headCommit(item)), repository.head(item.baseBranch)];
     const { files } = repository.merge(head, base);
     item.state = "closed";
     item.mergeability = "unknown";
     item.mergeCommit = fakeHash(`merge ${item.id}`);
     const isSquash = body.squash === true;
     const commit = describeCommit(item.mergeCommit, `Merge ${item.branch}`, !isSquash);
-    repository.addMerge(BASE_BRANCH, commit, isSquash ? [base] : [base, head], files);
+    repository.addMerge(item.baseBranch, commit, isSquash ? [base] : [base, head], files);
     checkConflicts();
     item.events.push(newEvent("merged", now(), { commit: headCommit(item) }));
     if (body.keepOpen !== true) closeFinishedIssues(item);
@@ -843,7 +871,7 @@ export function createMockApi(
         continue;
       }
       const head = repository.head(item.branch);
-      const { conflicts } = repository.merge(head, repository.head(BASE_BRANCH));
+      const { conflicts } = repository.merge(head, repository.head(item.baseBranch));
       item.conflictPaths = conflicts.map((file) => file.path);
       item.mergeability = conflicts.length > 0 ? "conflicting" : "mergeable";
     }
@@ -857,7 +885,7 @@ export function createMockApi(
 
   function viewDiff(item: ItemRecord, params: URLSearchParams): ProposalDiff {
     const to = findCommit(params.get("to") ?? headCommit(item));
-    const base = findCommit(item.mergeCommit ?? BASE_BRANCH);
+    const base = findCommit(item.mergeCommit ?? item.baseBranch);
     const from = params.has("from")
       ? findCommit(params.get("from"))
       : repository.mergeBase(to, item.mergeCommit ? findCommit(base.parents[0] ?? null) : base);
@@ -952,7 +980,7 @@ export function createMockApi(
 
   function viewConflicts(item: ItemRecord) {
     if (!isOpen(item)) throw invalidState(item, "it is closed");
-    const [head, base] = [findCommit(item.branch), repository.head(BASE_BRANCH)];
+    const [head, base] = [findCommit(item.branch), repository.head(item.baseBranch)];
     const { conflicts } = repository.merge(head, base);
     return { headCommit: head.hash, baseCommit: base.hash, files: conflicts };
   }
@@ -981,7 +1009,7 @@ export function createMockApi(
     const { branch, base, files } = readResolution(item, body);
     const commit = describeCommit(
       fakeHash(`resolve ${branch.hash} ${base.hash}`),
-      `Merge ${BASE_BRANCH} into ${item.branch}`,
+      `Merge ${item.baseBranch} into ${item.branch}`,
       true,
     );
     repository.addMerge(item.branch ?? "", commit, [branch, base], files);
@@ -1212,6 +1240,8 @@ export function createMockApi(
         return setDraft(item, await readBody());
       case "PUT branch":
         return setBranch(item, await readBody());
+      case "PUT base":
+        return setBase(item, await readBody());
       case "PUT type":
         return setType(item, await readBody());
       case "PUT labels":

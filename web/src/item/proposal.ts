@@ -33,6 +33,15 @@ export function listPublishProblems(
   return proposal.verdict === "approved" ? [] : ["Not approved"];
 }
 
+/** The branches a proposal can merge into: all but its own, its base first if it is gone. */
+export function listBaseChoices(
+  proposal: Pick<Proposal, "branch" | "baseBranch">,
+  branches: readonly string[],
+): string[] {
+  const choices = branches.filter((name) => name !== proposal.branch);
+  return choices.includes(proposal.baseBranch) ? choices : [proposal.baseBranch, ...choices];
+}
+
 const describeUnresolved = (proposal: Proposal) =>
   `${formatCount(countUnresolved(proposal), "comment")} to resolve first`;
 

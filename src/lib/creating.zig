@@ -1,5 +1,5 @@
-//! Creates issues and proposals, sets the branch of a proposal and reopens it, for
-//! the commands and the pages.
+//! Creates issues and proposals, sets the branch and the base branch of a proposal
+//! and reopens it, for the commands and the pages.
 
 const std = @import("std");
 const App = @import("app.zig").App;
@@ -82,6 +82,15 @@ pub fn setBranch(app: *App, id: u32, branch: []const u8) !void {
     try proposals.setBranch(&app.db, app.arena, id, branch, app.by);
     // Keeps its newest commit from being deleted by git.
     _ = try app.commitsOf(id);
+}
+
+/// Makes an open proposal merge into another branch, one that exists. Belongs in
+/// a transaction.
+pub fn setBase(app: *App, id: u32, base: []const u8) !void {
+    if (try branches.tip(app.arena, app.io, base) == null) {
+        return app.db.refuse(error.InvalidRequest, "branch {s} does not exist", .{base});
+    }
+    try proposals.setBase(&app.db, app.arena, id, base, app.by);
 }
 
 /// Refuses if the branch is gone: reopening clears the recorded commits, and
