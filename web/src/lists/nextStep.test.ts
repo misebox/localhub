@@ -25,6 +25,7 @@ test("an open proposal goes from review to merge", () => {
   expect(labelOf({})).toBe("Review");
   expect(labelOf({ unresolvedCount: 1 })).toBe("Resolve 1 comment");
   expect(labelOf({ verdict: "approved" })).toBe("Merge");
+  expect(nextStep(proposal).href).toBe("/proposals/13/files");
 });
 
 test("a published proposal is merged on GitHub", () => {

@@ -51,7 +51,10 @@ const Header = std.http.Header;
 const Range = db_mod.attachments.Range;
 const Status = std.http.Status;
 
-const syntax = "lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]";
+const syntax = "lh serve [--port <n>] [--no-open] [--no-auth] [--quiet | --verbose]";
+
+/// Which requests get a line: `--quiet` none, `--verbose` reads too.
+const Printing = enum { none, changes, all };
 /// How long it waits after a change for more, to look once at all of them.
 const settle_ms = 200;
 /// How often it looks with no change, in case it missed one.
@@ -60,7 +63,7 @@ const full_look_ms = 60 * 1000;
 const poll_ms = 2 * 1000;
 
 pub const usage =
-    \\Usage: lh serve [--port <n>] [--no-open] [--no-auth] [--quiet]
+    \\Usage: lh serve [--port <n>] [--no-open] [--no-auth] [--quiet | --verbose]
     \\
     \\Show the issues and proposals of every registered project in the browser,
     \\and change them there. `lh init` and `lh update` register a project. The
@@ -78,8 +81,8 @@ pub const usage =
     \\It prints a line for each request that changes something or fails: time,
     \\method, path, status and time taken, as in
     \\`16:05:12 PUT /api/projects/x/items/12/state 200 8ms`. Reads that succeed
-    \\are not printed, nor any body, cookie or token. The Activity pages show
-    \\the newest 1000 of them, until it stops.
+    \\are printed only with `--verbose`; no body, cookie or token is. The
+    \\Activity pages show the newest 1000 changes and failures, until it stops.
     \\
     \\  --port <n>  Port to listen on this time (default: `port` of the global
     \\              config, 10641; another free one if that is taken, unless
@@ -88,6 +91,7 @@ pub const usage =
     \\  --no-auth   Ask for no token: any user of this machine can read the pages
     \\              and change the data
     \\  --quiet     Print no lines; the Activity pages still show them
+    \\  --verbose   Print a line for reads that succeed too
     \\
 ;
 
@@ -96,7 +100,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
     var port_arg: ?u16 = null;
     var opens_browser = true;
     var auth = true;
-    var prints = true;
+    var printing: Printing = .changes;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--port")) {
@@ -108,7 +112,11 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
         } else if (std.mem.eql(u8, args[i], "--no-auth")) {
             auth = false;
         } else if (std.mem.eql(u8, args[i], "--quiet")) {
-            prints = false;
+            if (printing == .all) cli.fail(io, "--quiet and --verbose do not go together", .{});
+            printing = .none;
+        } else if (std.mem.eql(u8, args[i], "--verbose")) {
+            if (printing == .none) cli.fail(io, "--quiet and --verbose do not go together", .{});
+            printing = .all;
         } else cli.fail(io, "unknown argument: {s} (usage: " ++ syntax ++ ")", .{args[i]});
     }
 
@@ -141,7 +149,7 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
             .auth = auth,
         },
         .activity = try .init(arena, activity.capacity),
-        .prints = prints,
+        .printing = printing,
         .user_name = try app_mod.findUserName(arena, io, init.environ_map.get("HOME")),
         .environ = init.environ_map,
         .exe_path = try std.process.executablePathAlloc(io, arena),
@@ -239,7 +247,7 @@ const Reply = struct {
     headers: []const Header = &.{},
 };
 
-/// "/projects/x/3" is "x" and "/3".
+/// "/projects/x/issues/3" is "x" and "/issues/3".
 const ProjectPath = struct {
     url_name: []const u8,
     /// "" or "/..."
@@ -272,8 +280,7 @@ const Server = struct {
     state: web.State,
     /// The newest requests that change something or fail, for the Activity pages.
     activity: activity.Log,
-    /// Prints a line for each of them; false with `--quiet`.
-    prints: bool,
+    printing: Printing,
     user_name: []const u8,
     /// Results of git, one cache per project: a commit is only found in its repository.
     caches: std.StringHashMapUnmanaged(GitCache) = .empty,
@@ -478,8 +485,13 @@ const Server = struct {
             argv_buffer[argc] = "--no-auth";
             argc += 1;
         }
-        if (!server.prints) {
-            argv_buffer[argc] = "--quiet";
+        const printing: ?[]const u8 = switch (server.printing) {
+            .none => "--quiet",
+            .changes => null,
+            .all => "--verbose",
+        };
+        if (printing) |flag| {
+            argv_buffer[argc] = flag;
             argc += 1;
         }
         const err = std.process.replace(server.io, .{ .argv = argv_buffer[0..argc], .cwd = .{ .path = server.start_dir } });
@@ -489,11 +501,12 @@ const Server = struct {
     /// Keeps the entry of a request, if it has one, and prints its line in one
     /// write: requests are answered concurrently.
     fn log(server: *Server, request: Request, status: Status, started: i64) void {
-        if (!activity.isLogged(request.method, status)) return;
+        const is_logged = activity.isLogged(request.method, status);
+        if (!is_logged and server.printing != .all) return;
         const ms = Io.Clock.awake.now(server.io).toMilliseconds() - started;
         const entry: activity.Entry = .init(Io.Clock.real.now(server.io).toSeconds(), request.method, request.path(), status, ms);
-        server.activity.add(server.io, entry);
-        if (!server.prints) return;
+        if (is_logged) server.activity.add(server.io, entry);
+        if (server.printing == .none) return;
         const local = date.timestamp(server.gpa, server.io);
         var buffer: [512]u8 = undefined;
         cli.write(server.io, entry.line(&buffer, local[11..])) catch {};
@@ -562,7 +575,8 @@ const Server = struct {
         if (!request.isRead()) return apiRefusal(arena, .method_not_allowed, "invalid_request", "this page can only be read");
         for ([_][]const u8{ "/", "/settings", "/activity" }) |global| if (std.mem.eql(u8, path, global)) return page;
         const at = ProjectPath.of(path, "/projects/") orelse return redirect(arena, "/", null);
-        if (!std.mem.startsWith(u8, at.rest, "/files/") and !isOldPage(at.rest)) return page;
+        const item_page = ItemPage.of(at.rest);
+        if (!std.mem.startsWith(u8, at.rest, "/files/") and item_page == null) return page;
 
         const config = server.readConfig(arena) catch return page;
         const index = config.findByUrlName(at.url_name) orelse return page;
@@ -570,8 +584,8 @@ const Server = struct {
         var app = server.openProject(arena, &time, config.projects[index]) catch return page;
         defer app.close();
         if (std.mem.startsWith(u8, at.rest, "/files/")) return sendFile(&app, request, at.rest, config.projects[index].path);
-        const new = try oldPage(&app, at.rest) orelse return page;
-        return redirect(arena, try std.mem.concat(arena, u8, &.{ app.base, new }), null);
+        const new = try (item_page orelse return page).canonical(&app) orelse return page;
+        return redirect(arena, try std.mem.concat(arena, u8, &.{ app.base, new, request.target[path.len..] }), null);
     }
 
     fn replyToApi(server: *Server, arena: Allocator, request: Request) !Reply {
@@ -1009,22 +1023,45 @@ fn assetOf(path: []const u8) ?Reply {
     return null;
 }
 
-fn isOldPage(path: []const u8) bool {
-    return std.mem.startsWith(u8, path, "/issues/") or std.mem.startsWith(u8, path, "/reviews/");
-}
+/// A page of an item in a project by its number: "/issues/3", "/proposals/3/files",
+/// or "/3" and "/reviews/2" of an older lh.
+const ItemPage = struct {
+    under: Under,
+    number: u32,
+    /// "" or "/...", such as "/files".
+    rest: []const u8,
 
-/// Where a page of an older lh is now, in the project: "/issues/3" and "/reviews/2".
-fn oldPage(app: *App, path: []const u8) !?[]const u8 {
-    const slash = std.mem.findScalarLast(u8, path, '/') orelse return null;
-    const number = std.fmt.parseInt(u32, path[slash + 1 ..], 10) catch return null;
-    const id = if (std.mem.eql(u8, path[0..slash], "/issues"))
-        number
-    else if (std.mem.eql(u8, path[0..slash], "/reviews"))
-        try db_mod.proposals.findByReview(&app.db, app.arena, number) orelse return null
-    else
+    const Under = enum { issues, proposals, reviews, none };
+
+    fn of(path: []const u8) ?ItemPage {
+        inline for (.{ Under.issues, Under.proposals, Under.reviews, Under.none }) |under| {
+            const prefix = if (under == .none) "/" else "/" ++ @tagName(under) ++ "/";
+            if (std.mem.startsWith(u8, path, prefix)) {
+                const tail = path[prefix.len..];
+                const end = std.mem.findScalar(u8, tail, '/') orelse tail.len;
+                if (end == 0 or std.mem.findNone(u8, tail[0..end], "0123456789") != null) return null;
+                const number = std.fmt.parseInt(u32, tail[0..end], 10) catch return null;
+                return .{ .under = under, .number = number, .rest = tail[end..] };
+            }
+        }
         return null;
-    return try std.fmt.allocPrint(app.arena, "/{d}", .{id});
-}
+    }
+
+    /// The page of the item's kind, or null if it is this one or there is no such item.
+    fn canonical(at: ItemPage, app: *App) !?[]const u8 {
+        const id = if (at.under == .reviews)
+            try db_mod.proposals.findByReview(&app.db, app.arena, at.number) orelse return null
+        else
+            at.number;
+        const kind = try db_mod.items.findKind(&app.db, app.arena, id) orelse return null;
+        const is_same = switch (kind) {
+            .issue => at.under == .issues,
+            .proposal => at.under == .proposals,
+        };
+        if (is_same) return null;
+        return try std.fmt.allocPrint(app.arena, "/{t}s/{d}{s}", .{ kind, id, at.rest });
+    }
+};
 
 // ---- Attached files ----
 
@@ -1172,12 +1209,25 @@ test checkAccess {
 }
 
 test ProjectPath {
-    const at = ProjectPath.of("/projects/my-app/3", "/projects/") orelse return error.TestUnexpectedResult;
+    const at = ProjectPath.of("/projects/my-app/issues/3", "/projects/") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("my-app", at.url_name);
-    try testing.expectEqualStrings("/3", at.rest);
+    try testing.expectEqualStrings("/issues/3", at.rest);
     try testing.expectEqualStrings("", (ProjectPath.of("/projects/x", "/projects/") orelse return error.TestUnexpectedResult).rest);
     try testing.expectEqual(null, ProjectPath.of("/projects/", "/projects/"));
     try testing.expectEqual(null, ProjectPath.of("/issues", "/projects/"));
+}
+
+test ItemPage {
+    const tab = ItemPage.of("/proposals/12/files") orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(.proposals, tab.under);
+    try testing.expectEqual(12, tab.number);
+    try testing.expectEqualStrings("/files", tab.rest);
+    try testing.expectEqual(.none, (ItemPage.of("/3") orelse return error.TestUnexpectedResult).under);
+    try testing.expectEqual(.reviews, (ItemPage.of("/reviews/2") orelse return error.TestUnexpectedResult).under);
+    try testing.expectEqual(null, ItemPage.of("/issues/new"));
+    try testing.expectEqual(null, ItemPage.of("/issues"));
+    try testing.expectEqual(null, ItemPage.of("/files/5/a.webp"));
+    try testing.expectEqual(null, ItemPage.of("/+3"));
 }
 
 test parseRange {

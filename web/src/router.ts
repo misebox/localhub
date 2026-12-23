@@ -41,6 +41,13 @@ import { GeneralPage } from "./pages/GeneralPage.tsx";
 import { TemplatesPage } from "./pages/TemplatesPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
 
+const PROPOSAL_TABS = [
+  { path: "/", component: ConversationPage },
+  { path: "/commits", component: ProposalCommitsPage },
+  { path: "/files", component: ProposalFilesPage },
+  { path: "/conflicts", component: ConflictsPage },
+];
+
 export const Router = createRouter({
   routes: [
     { path: "/", component: DashboardPage },
@@ -78,15 +85,23 @@ export const Router = createRouter({
         { path: "/settings/labels", component: LabelsPage },
         { path: "/settings/general", component: GeneralPage },
         {
+          path: "/issues/:id",
+          component: ItemLayout,
+          matchFilters: { id: /^\d+$/ },
+          children: [{ path: "/", component: ConversationPage }],
+        },
+        {
+          path: "/proposals/:id",
+          component: ItemLayout,
+          matchFilters: { id: /^\d+$/ },
+          children: PROPOSAL_TABS,
+        },
+        // By the number alone, as a link in a text can be; it goes on to the page of the kind.
+        {
           path: "/:id",
           component: ItemLayout,
           matchFilters: { id: /^\d+$/ },
-          children: [
-            { path: "/", component: ConversationPage },
-            { path: "/commits", component: ProposalCommitsPage },
-            { path: "/files", component: ProposalFilesPage },
-            { path: "/conflicts", component: ConflictsPage },
-          ],
+          children: PROPOSAL_TABS,
         },
         { path: "*rest", component: NotFoundPage },
       ],

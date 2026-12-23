@@ -32,7 +32,7 @@ export function NewIssuePage() {
       dependsOn: dependsOn().map((issue) => issue.id),
       related: related().map((issue) => issue.id),
     });
-    navigate(itemHref(id));
+    navigate(itemHref("issue", id));
   }
 
   return (

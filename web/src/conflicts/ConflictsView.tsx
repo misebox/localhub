@@ -61,7 +61,7 @@ function Resolver(props: { proposal: Proposal; branch: string }) {
     commit.run(async () => {
       await sendJson("POST", `${api()}/resolution`, resolution());
       session.reload();
-      navigate(itemHref(props.proposal.id));
+      navigate(itemHref("proposal", props.proposal.id));
     });
 
   return (

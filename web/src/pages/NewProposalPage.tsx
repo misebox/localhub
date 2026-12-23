@@ -57,7 +57,7 @@ function ProposalForm(props: { branches: readonly Branch[]; template: string }) 
       issues: issues().map((issue) => issue.id),
       isDraft: isDraft() || !hasBranch(),
     });
-    navigate(itemHref(id));
+    navigate(itemHref("proposal", id));
   }
 
   return (

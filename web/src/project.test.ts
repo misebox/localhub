@@ -8,7 +8,7 @@ test("the project comes from the page's path", () => {
 });
 
 test("pages and the API go under the current project; the global API stays", () => {
-  followLocation({ pathname: "/projects/my-app/3" });
+  followLocation({ pathname: "/projects/my-app/issues/3" });
   expect(to("/issues")).toBe("/projects/my-app/issues");
   expect(to("/")).toBe("/projects/my-app/");
   expect(apiPath("/api/items?kind=issue")).toBe("/api/projects/my-app/items?kind=issue");

@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import type { ItemRef } from "../api/types.ts";
+import type { ItemKind, ItemRef } from "../api/types.ts";
 import { ItemStateLabel } from "../components/StateLabel.tsx";
 import { itemHref } from "../paths.ts";
 
@@ -27,6 +27,7 @@ export function Section(props: SectionProps) {
 }
 
 interface ItemRefsProps {
+  kind: ItemKind;
   items: readonly ItemRef[];
   /** Keeps what is typed in the page. */
   opensTab?: boolean;
@@ -40,7 +41,7 @@ export function ItemRefs(props: ItemRefsProps) {
       <For each={props.items}>
         {(item) => (
           <li>
-            <a href={itemHref(item.id)} target={props.opensTab ? "_blank" : undefined}>
+            <a href={itemHref(props.kind, item.id)} target={props.opensTab ? "_blank" : undefined}>
               #{item.id} {item.title}
             </a>
             <div class="item-ref-bar">

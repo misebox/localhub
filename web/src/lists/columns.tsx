@@ -31,7 +31,11 @@ function ageColumn(key: "createdAt" | "updatedAt", header: string): Column<Summa
     nowrap: true,
     // Above the row's link, as the age has text on hover; so it is a link too.
     render: (_, item) => (
-      <a class={key === "createdAt" ? "created" : ""} href={itemHref(item.id)} tabindex={-1}>
+      <a
+        class={key === "createdAt" ? "created" : ""}
+        href={itemHref(item.kind, item.id)}
+        tabindex={-1}
+      >
         <Age at={item[key]} />
       </a>
     ),
@@ -88,16 +92,16 @@ function stateColumn<T extends Summary>(): Column<T> {
 
 function TitleLink(props: { item: Summary }) {
   return (
-    <a class="row-link" href={itemHref(props.item.id)}>
+    <a class="row-link" href={itemHref(props.item.kind, props.item.id)}>
       {props.item.title}
     </a>
   );
 }
 
-function ItemLinks(props: { ids: readonly number[] }) {
+function IssueLinks(props: { ids: readonly number[] }) {
   return (
     <span class="item-links">
-      <For each={props.ids}>{(id) => <a href={itemHref(id)}>#{id}</a>}</For>
+      <For each={props.ids}>{(id) => <a href={itemHref("issue", id)}>#{id}</a>}</For>
     </span>
   );
 }
@@ -140,7 +144,7 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
           <Show when={issue.waitsFor.length > 0}>
             <span class="muted">
               {" "}
-              waits for <ItemLinks ids={issue.waitsFor} />
+              waits for <IssueLinks ids={issue.waitsFor} />
             </span>
           </Show>
           <Show when={issue.place?.isRepeated}>
@@ -183,7 +187,7 @@ export const ISSUE_COLUMNS: readonly Column<IssueRow>[] = [
 const issuesColumn: Column<ProposalSummary> = {
   key: "issues",
   header: "Issues",
-  render: (_, proposal) => <ItemLinks ids={proposal.issues} />,
+  render: (_, proposal) => <IssueLinks ids={proposal.issues} />,
 };
 
 /** Those of the overview, which only has open proposals. */

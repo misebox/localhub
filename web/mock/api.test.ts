@@ -463,6 +463,17 @@ test("a new issue gets the next number and its links", async () => {
   expect((await send(handle, "POST", "issues", { title: " " })).status).toBe(400);
 });
 
+test("a reference goes to the page of the item's kind", async () => {
+  const handle = createMockApi();
+  const proposals = await send(handle, "GET", "items?kind=proposal&state=all");
+  const proposal = (proposals.body as ItemList<ProposalSummary>).items[0]?.id;
+  const body = `See #1 and #${proposal}.2 and #9999`;
+  const issue = (await send(handle, "POST", "issues", { title: "Refs", body })).body as Issue;
+  expect(issue.bodyHtml).toContain('href="/issues/1"');
+  expect(issue.bodyHtml).toContain(`href="/proposals/${proposal}#2"`);
+  expect(issue.bodyHtml).toContain('href="/9999"');
+});
+
 test("a pattern is added first, edited and forgotten", async () => {
   const handle = createMockApi();
   const added = await send(handle, "POST", "patterns", { pattern: "Use bun", context: " " });

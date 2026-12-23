@@ -196,7 +196,7 @@ this machine can connect, and nothing is sent anywhere. One `lh serve` shows
 every registered project: it opens this project's overview, and `/` lists all
 of them. While it runs, `lh issue show 1 --web` opens the page of #1. It prints
 a line for each request that changes something or fails (`--quiet` turns this
-off); Activity, in the project menu and on the dashboard, shows the newest of
+off, `--verbose` adds reads); Activity, in the project menu and on the dashboard, shows the newest of
 them.
 
 For scripts, every command that only reads takes `--json`: `lh issue show`,

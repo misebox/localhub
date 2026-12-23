@@ -144,7 +144,7 @@ function ProposalChanges(props: { proposal: Proposal; path: string }) {
         </Show>
         <Show when={places().unresolvedElsewhere[0]}>
           {(first) => (
-            <a href={itemHref(props.proposal.id, `#${first().root.number}`)}>
+            <a href={itemHref("proposal", props.proposal.id, `#${first().root.number}`)}>
               {places().unresolvedElsewhere.length} unresolved in Conversation
             </a>
           )}
