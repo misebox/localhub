@@ -1388,6 +1388,36 @@ body:has(.floating-bar) .side {
 .prose > :last-child {
   margin-bottom: 0;
 }
+/* Markdown headings get smaller with each level; the page's own h1 and h2 do not apply. */
+.prose :is(h1, h2, h3, h4, h5, h6) {
+  margin: 28px 0 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: normal;
+}
+.prose :is(h1, h2) {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--edge);
+}
+.prose h1 {
+  font-size: 26px;
+}
+.prose h2 {
+  font-size: 21px;
+}
+.prose h3 {
+  font-size: 18px;
+}
+.prose h4 {
+  font-size: 15px;
+}
+.prose h5 {
+  font-size: 14px;
+}
+.prose h6 {
+  color: var(--muted);
+  font-size: 13px;
+}
 .prose blockquote {
   margin: 12px 0;
   padding-left: 14px;
