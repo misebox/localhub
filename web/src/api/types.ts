@@ -429,6 +429,22 @@ export interface MergeOptions {
   deleteBranch: boolean;
 }
 
+/** What `GET /api/proposals/<id>/remote-branches` gives: the remote that a pull request
+ * goes to, null if there is none, and its branches without "<remote>/" and HEAD. */
+export interface RemoteBranches {
+  remote: string | null;
+  branches: string[];
+}
+
+/** What `POST /api/proposals/<id>/publish` takes. */
+export interface PublishOptions {
+  commit: string | null;
+  /** A branch of the remote to merge into; null: the proposal's base branch. */
+  base: string | null;
+  /** A draft pull request, which needs no approval. */
+  isDraft: boolean;
+}
+
 export type Item = Issue | Proposal;
 
 /** A text before an edit or a deletion. Title is null for a comment. */

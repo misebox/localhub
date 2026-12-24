@@ -373,6 +373,20 @@ printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
 cp "$work/gh-fail/gh" "$work/bin/gh"
 http 502 POST "$api/proposals/$id/publish" "{\"commit\":\"$head\"}"
 has '"code":"publish_failed","message":"the branch is not pushed"'
+http 200 GET "$api/proposals/$id/remote-branches"
+has '{"remote":null,"branches":[]}'
+# The base on GitHub is a branch of the remote, without HEAD.
+git init -q --bare "$work/serve-origin.git"
+git remote add origin "$work/serve-origin.git"
+git push -q origin main main:release
+git remote set-head origin main
+http 200 GET "$api/proposals/$id/remote-branches"
+has '{"remote":"origin","branches":["main","release"]}'
+http 400 POST "$api/proposals/$id/publish" "{\"commit\":\"$head\",\"base\":\"nowhere\"}"
+has '"message":"nowhere is not a branch of the remote origin"'
+http 502 POST "$api/proposals/$id/publish" "{\"commit\":\"$head\",\"base\":\"release\",\"isDraft\":true}"
+has '"code":"publish_failed"'
+git remote remove origin
 mv "$work/bin/gh" "$work/gh-fail/gh.used"
 http 200 GET "$api/items/$id"
 has '"publishedUrl":null'

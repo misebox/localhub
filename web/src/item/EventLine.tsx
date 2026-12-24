@@ -62,6 +62,25 @@ function BaseChange(props: { detail: string }) {
   );
 }
 
+/** "github.com/o/r/pull/1 into main", from the detail "<url> main"; older events have
+ * only the URL. The base is on GitHub, so it is no link. */
+function Published(props: { detail: string }) {
+  const parts = () => props.detail.split(" ");
+  return (
+    <>
+      <PullRequestLink url={parts()[0] ?? ""} />
+      <Show when={parts()[1]}>
+        {(base) => (
+          <>
+            {" "}
+            into <code>{base()}</code>
+          </>
+        )}
+      </Show>
+    </>
+  );
+}
+
 function Detail(props: { event: ItemEvent }) {
   const isBranch = () => props.event.kind.startsWith("branch_");
   return (
@@ -82,7 +101,7 @@ function Detail(props: { event: ItemEvent }) {
         {(name) => <span class="tag">{name()}</span>}
       </Show>
       <Show when={props.event.kind === "published" && props.event.detail}>
-        {(url) => <PullRequestLink url={url()} />}
+        {(detail) => <Published detail={detail()} />}
       </Show>
       <Show when={props.event.kind === "base_changed" && props.event.detail}>
         {(detail) => <BaseChange detail={detail()} />}

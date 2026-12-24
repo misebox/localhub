@@ -24,13 +24,26 @@ export function listMergeProblems(proposal: Proposal): string[] {
   return problems;
 }
 
-/** What stops publishing an open proposal that is not a draft; empty if nothing does. */
+/** What stops publishing an open proposal, even as a draft; empty if nothing does. */
 export function listPublishProblems(
-  proposal: Pick<Proposal, "headCommit" | "verdict" | "publishedUrl">,
+  proposal: Pick<Proposal, "headCommit" | "publishedUrl">,
 ): string[] {
   if (proposal.publishedUrl !== null) return ["Published already"];
-  if (proposal.headCommit === null) return ["The branch was not found"];
-  return proposal.verdict === "approved" ? [] : ["Not approved"];
+  return proposal.headCommit === null ? ["The branch was not found"] : [];
+}
+
+/** Why only a draft pull request can be made; null if any can. */
+export function draftOnlyReason(proposal: Pick<Proposal, "isDraft" | "verdict">): string | null {
+  if (proposal.isDraft) return "The proposal is a draft";
+  return proposal.verdict === "approved" ? null : "Not approved";
+}
+
+/** The base branch on GitHub to start with: the proposal's, if the remote has it. */
+export function defaultRemoteBase(
+  proposal: Pick<Proposal, "baseBranch">,
+  branches: readonly string[],
+): string {
+  return branches.includes(proposal.baseBranch) ? proposal.baseBranch : "";
 }
 
 /** The branches a proposal can merge into: all but its own, its base first if it is gone. */

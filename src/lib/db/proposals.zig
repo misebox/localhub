@@ -292,19 +292,27 @@ pub fn checkApproved(db: *Db, arena: Allocator, id: u32, head: []const u8) !void
     }
 }
 
-/// Refuses unless the proposal can be published at `head`, its newest commit: open,
-/// not a draft, not published yet, and approved at `head`.
-pub fn checkPublishable(db: *Db, arena: Allocator, id: u32, head: []const u8) !void {
+/// Refuses unless the proposal can be published at `head`, its newest commit: open
+/// and not published yet. A pull request that is not a draft also needs a proposal
+/// that is not a draft, approved at `head`.
+pub fn checkPublishable(db: *Db, arena: Allocator, id: u32, head: []const u8, is_draft: bool) !void {
     const item = try items.getLiveOf(db, arena, id, .proposal);
-    if (item.mark == .published) return db.refuse(error.InvalidState, "#{d} is published already as {s}", .{ id, (try get(db, arena, id)).published_url orelse "" });
-    if (!isReady(item)) return items.refuseState(db, item, "only an open proposal that is not a draft can be published");
-    try checkApproved(db, arena, id, head);
+    // A draft proposal keeps its draft mark when it is published.
+    if ((try get(db, arena, id)).published_url) |url| return db.refuse(error.InvalidState, "#{d} is published already as {s}", .{ id, url });
+    if (item.state != .open) return items.refuseState(db, item, "only an open proposal can be published");
+    if (is_draft) return;
+    if (item.mark == .draft) return items.refuseState(db, item, "it can be published only as a draft pull request");
+    if (try verdictAt(db, arena, id, head) != .approved) {
+        return db.refuse(error.NotApproved, "#{d} is not approved at its newest commit; it can be published only as a draft pull request", .{id});
+    }
 }
 
-/// Records the pull request that a proposal was published as.
-pub fn recordPublish(db: *Db, id: u32, url: []const u8, by: By) !void {
+/// Records the pull request that a proposal was published as, and its base branch
+/// on GitHub. The event's detail is "<url> <base>"; older ones have only the URL.
+pub fn recordPublish(db: *Db, arena: Allocator, id: u32, url: []const u8, base: []const u8, by: By) !void {
+    const detail = try std.fmt.allocPrint(arena, "{s} {s}", .{ url, base });
     try db.run("UPDATE proposals SET published_url = ? WHERE item_id = ?", .{ url, id });
-    try items.addEvent(db, id, .{ .kind = .published, .detail = url }, by);
+    try items.addEvent(db, id, .{ .kind = .published, .detail = detail }, by);
     try items.touch(db, id, by);
 }
 

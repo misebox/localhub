@@ -148,6 +148,7 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
     const app = context.app;
     if (parts.match("repository")) return try project.viewRepository(app);
     if (parts.match("branches")) return try project.listBranches(app);
+    if (parts.match("proposals/#/remote-branches")) return try project.listRemoteBranches(app, parts.number(1));
     if (parts.match("policy")) return try project.viewPolicy(app);
     if (parts.match("templates/*")) {
         return try project.viewTemplate(app, std.meta.stringToEnum(templates.Kind, parts.all[1]) orelse return null);
@@ -295,8 +296,8 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
     const id = parts.number(1);
 
     if (request.method == .POST and parts.match("proposals/#/publish")) {
-        const body = try parse(context, struct { commit: []const u8 }, request);
-        _ = try publishing.publish(app, id, body.commit);
+        const body = try parse(context, struct { commit: []const u8, base: ?[]const u8 = null, isDraft: bool = false }, request);
+        _ = try publishing.publish(app, id, body.commit, .{ .base = body.base, .is_draft = body.isDraft });
         return try items_view.view(context, id, .{});
     }
     try app.begin();

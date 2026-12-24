@@ -80,7 +80,8 @@ pub const EventKind = enum {
     readied,
     drafted,
     merged,
-    /// The proposal was published as a pull request (`detail`, its URL).
+    /// The proposal was published as a pull request (`detail`, its URL and the
+    /// base branch on GitHub, split by a space; older events have only the URL).
     published,
     /// The proposal merges into another branch (`detail`, the branch before and
     /// the new one, split by a space). Verdicts before it no longer count.
