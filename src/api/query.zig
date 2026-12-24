@@ -70,7 +70,7 @@ pub const Page = struct {
 };
 
 test Query {
-    var db: Db = try .open(std.testing.allocator, ":memory:");
+    var db: Db = try .openForTest();
     defer db.close();
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

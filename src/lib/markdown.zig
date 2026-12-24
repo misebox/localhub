@@ -988,7 +988,7 @@ test "text in a block" {
 }
 
 test "a reference goes to the page of the item's kind" {
-    var db: db_mod.Db = try .open(testing.allocator, ":memory:");
+    var db: db_mod.Db = try .openForTest();
     defer db.close();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

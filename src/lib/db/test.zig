@@ -24,7 +24,7 @@ const Fixture = struct {
     arena_state: std.heap.ArenaAllocator,
 
     fn init() !Fixture {
-        return .{ .db = try .open(testing.allocator, ":memory:"), .arena_state = .init(testing.allocator) };
+        return .{ .db = try .openForTest(), .arena_state = .init(testing.allocator) };
     }
 
     fn deinit(f: *Fixture) void {

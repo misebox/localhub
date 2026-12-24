@@ -100,6 +100,22 @@ pub const Db = struct {
         return db;
     }
 
+    var test_image: []const u8 = &.{};
+
+    /// An empty database in memory for a test. The schema is built once and then
+    /// copied, as building it takes longer than most tests.
+    pub fn openForTest() !Db {
+        if (test_image.len == 0) {
+            var built = try open(testing.allocator, ":memory:");
+            defer built.close();
+            test_image = try built.handle.serialize(std.heap.page_allocator);
+        }
+        var db = try openHandle(testing.allocator, ":memory:");
+        errdefer db.close();
+        try db.handle.deserialize(test_image);
+        return db;
+    }
+
     fn openHandle(gpa: Allocator, path: []const u8) !Db {
         if (HandleAllocator == void) return .{ .gpa = gpa, .handle = try .open(gpa, path, .{}), .handle_allocator = {} };
         const untraced = try gpa.create(std.heap.SafeAllocator);
@@ -273,7 +289,7 @@ const insert_item =
 const test_time = "2026-01-31T09:15:00Z";
 
 test "rows are read as a struct" {
-    var db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .openForTest();
     defer db.close();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
@@ -293,7 +309,7 @@ test "rows are read as a struct" {
 }
 
 test "a value of another type is an error" {
-    var db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .openForTest();
     defer db.close();
     const Row = struct { value: u8 };
     for ([_][]const u8{ "SELECT 'text'", "SELECT NULL", "SELECT 256" }) |sql| {
@@ -302,7 +318,7 @@ test "a value of another type is an error" {
 }
 
 test "the schema refuses rows that break its rules" {
-    var db: Db = try .open(testing.allocator, ":memory:");
+    var db: Db = try .openForTest();
     defer db.close();
     try testing.expectError(error.Constraint, db.run(insert_item, .{ .issue, "", test_time }));
     const insert_event =
