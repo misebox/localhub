@@ -1,6 +1,7 @@
 //! The database of a repository, `.localhub/lh.db`. All SQL is in this file and in `db/`.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const sqbyte = @import("sqbyte");
 const paths = @import("paths.zig");
 
@@ -78,13 +79,19 @@ pub const By = struct { author: Author, at: []const u8 };
 pub const Db = struct {
     gpa: Allocator,
     handle: *sqbyte.Database,
+    handle_allocator: HandleAllocator,
     /// Why the last change was refused.
     refusal: []u8 = &.{},
+
+    /// What sqbyte allocates from. A debug build keeps the stack trace of each
+    /// allocation, which takes most of the time as sqbyte makes so many, so there
+    /// it gets an allocator that finds leaks without them.
+    const HandleAllocator = if (builtin.mode == .debug) *std.heap.SafeAllocator else void;
 
     /// Opens the database, creating it if missing and bringing an older one up to
     /// date. `:memory:` keeps it in memory.
     pub fn open(gpa: Allocator, path: []const u8) Error!Db {
-        var db: Db = .{ .gpa = gpa, .handle = try .open(gpa, path, .{}) };
+        var db = try openHandle(gpa, path);
         errdefer db.close();
         try db.handle.exec(busy_timeout);
         if (try db.version() == 0) try db.handle.exec(auto_vacuum);
@@ -93,9 +100,22 @@ pub const Db = struct {
         return db;
     }
 
+    fn openHandle(gpa: Allocator, path: []const u8) !Db {
+        if (HandleAllocator == void) return .{ .gpa = gpa, .handle = try .open(gpa, path, .{}), .handle_allocator = {} };
+        const untraced = try gpa.create(std.heap.SafeAllocator);
+        errdefer gpa.destroy(untraced);
+        untraced.* = .init(std.heap.page_allocator, .{ .stack_trace_frames = 0 });
+        errdefer _ = untraced.deinit();
+        return .{ .gpa = gpa, .handle = try .open(untraced.allocator(), path, .{}), .handle_allocator = untraced };
+    }
+
     pub fn close(db: *Db) void {
         db.gpa.free(db.refusal);
         db.handle.close();
+        if (HandleAllocator == void) return;
+        const leaks = db.handle_allocator.deinit();
+        db.gpa.destroy(db.handle_allocator);
+        if (leaks != 0) std.debug.panic("sqbyte leaked {d} allocations", .{leaks});
     }
 
     /// Keeps the reason and returns `err`.
@@ -322,14 +342,7 @@ test "a database of the first version gets the newer tables and keeps its rows" 
     defer tmp.cleanup();
     const path = try std.fmt.allocPrint(testing.allocator, ".zig-cache/tmp/{s}/lh.db", .{tmp.sub_path});
     defer testing.allocator.free(path);
-    {
-        const old: *sqbyte.Database = try .open(testing.allocator, path, .{});
-        defer old.close();
-        try old.exec(schemas[0]);
-        try old.exec("PRAGMA user_version = 1");
-        try old.exec("INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('issue', 'Kept', 'human', 'user', '', '')");
-    }
-    var db: Db = try .open(testing.allocator, path);
+    var db = try openVersion(1, path, "INSERT INTO items (kind, title, author_kind, author, created_at, updated_at) VALUES ('issue', 'Kept', 'human', 'user', '', '')");
     defer db.close();
     const Count = struct { items: u32, relations: u32 };
     const count = try db.first(testing.allocator, Count, "SELECT (SELECT count(*) FROM items), (SELECT count(*) FROM issue_relations)", .{});
@@ -340,11 +353,11 @@ test "a database of the first version gets the newer tables and keeps its rows" 
 /// A database of an older version with `setup` run on it, brought up to date.
 fn openVersion(comptime number: u32, path: []const u8, setup: []const u8) !Db {
     {
-        const old: *sqbyte.Database = try .open(testing.allocator, path, .{});
+        var old = try Db.openHandle(testing.allocator, path);
         defer old.close();
-        for (schemas[0..number]) |schema| try old.exec(schema);
-        try old.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{number}));
-        try old.exec(setup);
+        for (schemas[0..number]) |schema| try old.handle.exec(schema);
+        try old.handle.exec(std.fmt.comptimePrint("PRAGMA user_version = {d}", .{number}));
+        try old.handle.exec(setup);
     }
     return .open(testing.allocator, path);
 }
