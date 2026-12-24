@@ -1,12 +1,23 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
-import type { DiffFold, DiffLine, FileDiff } from "../api/types.ts";
+import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
+import { getJson } from "../api/client.ts";
+import type { DiffFold, DiffLine, FileContent, FileDiff } from "../api/types.ts";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { formatCount } from "../format.ts";
 import { createTask } from "../item/createTask.ts";
 import { blobHref } from "../paths.ts";
 import { Button } from "../ui";
 import type { ViewedFiles } from "./createViewedFiles.ts";
+import {
+  expand,
+  expandersOf,
+  findGaps,
+  NONE_SHOWN,
+  shownLines,
+  type Expander,
+  type Gap,
+  type Shown,
+} from "./gaps.ts";
 import { whenNear } from "./whenNear.ts";
 
 /** Opens or folds one file, or all files when path is null. */
@@ -22,7 +33,7 @@ export interface LinePlace {
 
 interface DiffViewProps {
   files: readonly FileDiff[];
-  /** The commit after the changes; links open its files. */
+  /** The commit after the changes; links open its files, and the lines around a change come from it. */
   commit?: string | undefined;
   /** Makes the new line numbers buttons. */
   onPickLine?: ((place: LinePlace) => void) | undefined;
@@ -187,28 +198,146 @@ function FileView(props: FileViewProps) {
           when={isNear() || props.isEager?.(props.file.path)}
           fallback={<Placeholder lines={lineCount()} onNear={() => setIsNear(true)} />}
         >
-          <table class="code-table">
-            <For each={props.file.hunks}>
-              {(hunk) => (
-                <tbody>
-                  <For each={hunk.lines}>
-                    {(line) => (
-                      <LineRow
-                        line={line}
-                        path={props.file.path}
-                        onPickLine={props.onPickLine}
-                        below={props.below}
-                      />
-                    )}
-                  </For>
-                </tbody>
-              )}
-            </For>
-          </table>
+          <Hunks
+            file={props.file}
+            commit={props.commit}
+            onPickLine={props.onPickLine}
+            below={props.below}
+          />
         </Show>
       </Show>
     </details>
   );
+}
+
+type HunksProps = Pick<DiffViewProps, "commit" | "onPickLine" | "below"> & { file: FileDiff };
+
+/** The hunks of a file, and the unchanged lines between them that a click shows. */
+function Hunks(props: HunksProps) {
+  const [lines, setLines] = createSignal<readonly string[] | null>(null);
+  const [shown, setShown] = createSignal<ReadonlyMap<number, Shown>>(new Map());
+  const loading = createTask();
+  // A deleted file has no lines around its change.
+  const source = () => (props.file.change === "deleted" ? undefined : props.commit);
+  const gaps = createMemo(() =>
+    source() ? findGaps(props.file.hunks, lines()?.length ?? null) : [],
+  );
+
+  function show(index: number, expander: Expander): void {
+    const commit = source();
+    if (!commit) return;
+    void loading.run(async () => {
+      const read = lines() ?? (await readLines(commit, props.file.path));
+      setLines(read);
+      const gap = findGaps(props.file.hunks, read.length)[index];
+      if (!gap) return;
+      const next = expand(gap, shown().get(index) ?? NONE_SHOWN, expander);
+      setShown(new Map([...shown(), [index, next]]));
+    });
+  }
+
+  function GapAt(own: { index: number }) {
+    const shownAt = () => shown().get(own.index) ?? NONE_SHOWN;
+    return (
+      <Show when={gaps()[own.index]}>
+        {(gap) => (
+          <GapRows
+            gap={gap()}
+            expanders={expandersOf(own.index, gaps().length, gap(), shownAt())}
+            shown={shownAt()}
+            lines={lines()}
+            path={props.file.path}
+            isBusy={loading.isBusy()}
+            onExpand={(expander) => show(own.index, expander)}
+          />
+        )}
+      </Show>
+    );
+  }
+
+  return (
+    <>
+      <table class="code-table">
+        <For each={props.file.hunks}>
+          {(hunk, index) => (
+            <>
+              <GapAt index={index()} />
+              <tbody>
+                <For each={hunk.lines}>
+                  {(line) => (
+                    <LineRow
+                      line={line}
+                      path={props.file.path}
+                      onPickLine={props.onPickLine}
+                      below={props.below}
+                    />
+                  )}
+                </For>
+              </tbody>
+            </>
+          )}
+        </For>
+        <GapAt index={props.file.hunks.length} />
+      </table>
+      <ErrorText message={loading.error()} />
+    </>
+  );
+}
+
+const EXPANDER_LABELS: Record<Expander, string> = {
+  down: "Expand down",
+  up: "Expand up",
+  all: "Expand all",
+};
+
+interface GapRowsProps {
+  gap: Gap;
+  expanders: readonly Expander[];
+  shown: Shown;
+  lines: readonly string[] | null;
+  path: string;
+  isBusy: boolean;
+  onExpand: (expander: Expander) => void;
+}
+
+/** The shown lines of a gap, with a row of buttons between them while some are hidden. */
+function GapRows(props: GapRowsProps) {
+  const shownRows = createMemo(() =>
+    props.lines ? shownLines(props.gap, props.shown, props.lines) : { top: [], bottom: [] },
+  );
+  const isEmpty = () => props.expanders.length === 0 && props.shown.top + props.shown.bottom === 0;
+  return (
+    <Show when={!isEmpty()}>
+      <tbody class="diff-gap">
+        <For each={shownRows().top}>{(line) => <LineRow line={line} path={props.path} />}</For>
+        <Show when={props.expanders.length > 0}>
+          <tr class="diff-expander">
+            <td colspan="2" class="expander-buttons">
+              <For each={props.expanders}>
+                {(expander) => (
+                  <button
+                    type="button"
+                    class={`expand-${expander}`}
+                    aria-label={EXPANDER_LABELS[expander]}
+                    title={EXPANDER_LABELS[expander]}
+                    disabled={props.isBusy}
+                    onClick={() => props.onExpand(expander)}
+                  />
+                )}
+              </For>
+            </td>
+            <td class="line-code">{props.gap.header}</td>
+          </tr>
+        </Show>
+        <For each={shownRows().bottom}>{(line) => <LineRow line={line} path={props.path} />}</For>
+      </tbody>
+    </Show>
+  );
+}
+
+async function readLines(commit: string, path: string): Promise<readonly string[]> {
+  const search = new URLSearchParams({ at: `${commit}/${path}` });
+  return (await getJson<FileContent>(`/api/blob?${search}`)).lines;
 }
 
 /** Stands for the lines of a file until it comes near the window, about as tall as they are. */

@@ -11,9 +11,60 @@ export function createSession(user: string) {
   return { id, user, expiresAt: expiry() };
 }
 
+export interface Session {
+  id: string;
+  user: string;
+  expiresAt: number;
+}
+
+const sessions = new Map<string, Session>();
+
+export function saveSession(session: Session) {
+  sessions.set(session.id, session);
+}
+
+export function findSession(id: string) {
+  const session = sessions.get(id);
+  if (!session) return null;
+  if (session.expiresAt < Date.now()) {
+    sessions.delete(id);
+    return null;
+  }
+  return session;
+}
+
+export function endSession(id: string) {
+  sessions.delete(id);
+}
+
 export function readCookie(header: string) {
   const pairs = header.split("; ");
   return pairs.find((pair) => pair.startsWith(COOKIE));
+}
+
+export function writeCookie(session: Session) {
+  const maxAge = Math.floor((session.expiresAt - Date.now()) / 1000);
+  return \`\${COOKIE}=\${session.id}; Max-Age=\${maxAge}; HttpOnly; Path=/\`;
+}
+
+export function clearCookie() {
+  return \`\${COOKIE}=; Max-Age=0; HttpOnly; Path=/\`;
+}
+
+export function renewSession(id: string) {
+  const session = findSession(id);
+  if (!session) return null;
+  const renewed = { ...session, expiresAt: expiry() };
+  saveSession(renewed);
+  return renewed;
+}
+
+export function countSessions() {
+  let count = 0;
+  for (const session of sessions.values()) {
+    if (session.expiresAt >= Date.now()) count++;
+  }
+  return count;
 }
 
 function expiry() {
