@@ -329,11 +329,18 @@ of merging it. Push the branch first:
 - It takes an open proposal that is approved at its newest commit, as merge
   does, and runs `gh pr create` with its title and text. Attachments are not
   sent. If gh fails, its error is shown and nothing changes.
+- The pull request merges into the proposal's base branch. `--base <branch>`
+  names another branch of the remote: that of the branch's upstream, else
+  `origin`, else the only remote. Run `git fetch` first if the branch is new.
+- `--draft` makes a draft pull request. It needs no approval, and a draft
+  proposal can be published so.
 - The proposal stays open and is shown as `open (published)`, with the link to
-  the pull request. It is published once, and `lh pr merge` refuses it: merge
-  it on GitHub.
-- The Publish button on the proposal's page does the same, after a
-  confirmation.
+  the pull request; a draft proposal stays `open (draft)`. It is published
+  once, and `lh pr merge` refuses it: merge it on GitHub. The event records
+  the base branch on GitHub.
+- The Publish button on the proposal's page does the same. Its dialog chooses
+  the base branch from those of the remote and asks if the pull request is a
+  draft; for a draft or an unapproved proposal it can only be a draft.
 
 After the pull request is merged or closed on GitHub, bring the result back:
 

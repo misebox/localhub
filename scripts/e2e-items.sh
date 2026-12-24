@@ -548,21 +548,30 @@ echo pub >pub.txt && git add pub.txt && git commit -qm "Add pub"
 ok "$lh" pr create --title "Publish me" --body "Text for GitHub" --no-issue
 has "Created proposal #11"
 ng with_gh gh-ok "$lh" pr publish 11
-has "#11 is not approved at its newest commit"
+has "#11 is not approved at its newest commit; it can be published only as a draft pull request"
 ok "$lh" pr approve 11
 ng with_gh gh-fail "$lh" pr publish 11
 has "the branch is not pushed"
 ok "$lh" pr show 11
 lacks "Pull request:"
-ok with_gh gh-ok "$lh" pr publish 11
+# --base names a branch of the remote, here origin, the only one.
+ng with_gh gh-ok "$lh" pr publish 11 --base release
+has "there is no git remote with a branch release"
+git init -q --bare "$work/origin.git"
+git remote add origin "$work/origin.git"
+git push -q origin main main:release
+ng with_gh gh-ok "$lh" pr publish 11 --base nowhere
+has "nowhere is not a branch of the remote origin"
+ok with_gh gh-ok "$lh" pr publish 11 --base release
 has "Published #11 as $pull_url"
-grep -qxF -- "pr create --base main --head feature/publish --title Publish me --body-file -" "$work/gh.log" ||
+grep -qxF -- "pr create --base release --head feature/publish --title Publish me --body-file -" "$work/gh.log" ||
     fail "gh got other arguments"
 grep -qxF "Text for GitHub" "$work/gh.log" || fail "gh did not get the body on stdin"
+git remote remove origin
 ok "$lh" pr show 11
 has "open (published) proposal"
 has "Pull request: $pull_url"
-has "published it as $pull_url"
+has "published it as $pull_url into release"
 ok "$lh" pr list
 has "Publish me  ($pull_url, approved)"
 ok "$lh" pr list --json
@@ -581,6 +590,7 @@ mkdir -p "$work/gh-sync"
 cat >"$work/gh-sync/gh" <<'EOF'
 #!/bin/sh
 cat >/dev/null
+printf '%s\n' "$*" >"$GH_LOG"
 case "$1 $2 $3" in
 "pr create "*) echo "https://github.com/example/app/pull/$GH_PULL" ;;
 "pr view "*/21) echo '{"mergeCommit":{"oid":"0123456789abcdef0123456789abcdef01234567"},"state":"MERGED"}' ;;
@@ -590,26 +600,36 @@ case "$1 $2 $3" in
 esac
 EOF
 chmod +x "$work/gh-sync/gh"
-gh_sync() { env PATH="$work/gh-sync:$PATH" "$@"; }
+gh_sync() { env PATH="$work/gh-sync:$PATH" GH_LOG="$work/gh.log" "$@"; }
 ok gh_sync "$lh" sync
 has "No published proposals are open."
 ok "$lh" issue create "Synced work"
 has "Created issue #12"
-# publish_as <pull> <proposal id> <pr create args>...
+# publish_as <pull> <proposal id> <pr create args>... A --draft proposal is
+# published as a draft pull request, which needs no approval.
 publish_as() {
-    local pull=$1 id=$2
+    local pull=$1 id=$2 draft=""
     shift 2
+    case " $* " in *" --draft "*) draft=--draft ;; esac
     git switch -qc "feature/sync-$pull" main
     echo "$pull" >"sync-$pull.txt" && git add "sync-$pull.txt" && git commit -qm "Add $pull"
     ok "$lh" pr create --title "Sync $pull" "$@"
-    has "Created proposal #$id"
-    ok "$lh" pr approve "$id"
-    ok gh_sync env GH_PULL="$pull" "$lh" pr publish "$id"
+    has "proposal #$id"
+    if [ -n "$draft" ]; then
+        ng gh_sync env GH_PULL="$pull" "$lh" pr publish "$id"
+        has "#$id is open (draft); it can be published only as a draft pull request"
+    else
+        ok "$lh" pr approve "$id"
+    fi
+    ok gh_sync env GH_PULL="$pull" "$lh" pr publish "$id" $draft
     git switch -q main
 }
 publish_as 21 13 --issue 12
 publish_as 22 14 --no-issue
-publish_as 23 15 --no-issue
+publish_as 23 15 --no-issue --draft
+has "Published #15 as https://github.com/example/app/pull/23 (draft)"
+grep -qxF -- "pr create --base main --head feature/sync-23 --title Sync 23 --body-file - --draft" "$work/gh.log" ||
+    fail "gh did not get --draft"
 publish_as 24 16 --no-issue
 ng "$lh" sync
 has "gh is not installed"
@@ -629,7 +649,8 @@ has "closed issue"
 ok "$lh" pr show 14
 has "closed (published) proposal"
 ok "$lh" pr show 15
-has "open (published) proposal"
+has "open (draft) proposal"
+has "Pull request: https://github.com/example/app/pull/23"
 ok "$lh" pr close 16
 ok gh_sync "$lh" sync
 has "#15 still open"

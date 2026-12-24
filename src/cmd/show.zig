@@ -249,7 +249,12 @@ fn writeEvent(app: *App, w: *Writer, id: u32, event: items.Event) !void {
     if (event.commit) |commit| try w.print(" at {s}", .{commit[0..@min(commit.len, short_hash)]});
     if (event.detail) |detail| switch (event.kind) {
         .closed => {},
-        .published => try w.print(" {s}", .{detail}),
+        // "<url> <base>"; older events have only the URL.
+        .published => {
+            const space = std.mem.findScalar(u8, detail, ' ') orelse detail.len;
+            try w.print(" {s}", .{detail[0..space]});
+            if (space < detail.len) try w.print(" into {s}", .{detail[space + 1 ..]});
+        },
         .base_changed => {
             const space = std.mem.findScalar(u8, detail, ' ') orelse detail.len;
             try w.print(" from {s} to {s}", .{ detail[0..space], detail[@min(space + 1, detail.len)..] });

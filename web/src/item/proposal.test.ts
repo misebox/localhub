@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { Job, Proposal } from "../api/types.ts";
 import {
   canSquash,
+  defaultRemoteBase,
+  draftOnlyReason,
   listApproveProblems,
   listBaseChoices,
   listBranchChoices,
@@ -48,14 +50,24 @@ test("an approved proposal without conflicts can be merged, even with open comme
   expect(listMergeProblems(proposal)).toEqual([]);
 });
 
-test("an approved proposal is published once", () => {
+test("a proposal with a branch is published once", () => {
   expect(listPublishProblems(proposal)).toEqual([]);
-  expect(listPublishProblems({ ...proposal, verdict: null })).toEqual(["Not approved"]);
   expect(listPublishProblems({ ...proposal, headCommit: null })).toEqual([
     "The branch was not found",
   ]);
   const publishedUrl = "https://github.com/o/r/pull/1";
   expect(listPublishProblems({ ...proposal, publishedUrl })).toEqual(["Published already"]);
+});
+
+test("only a draft pull request is made of a draft or an unapproved proposal", () => {
+  expect(draftOnlyReason(proposal)).toBeNull();
+  expect(draftOnlyReason({ ...proposal, verdict: null })).toBe("Not approved");
+  expect(draftOnlyReason({ ...proposal, isDraft: true })).toBe("The proposal is a draft");
+});
+
+test("the pull request merges into the proposal's base if the remote has it", () => {
+  expect(defaultRemoteBase(proposal, ["dev", "main"])).toBe("main");
+  expect(defaultRemoteBase(proposal, ["dev"])).toBe("");
 });
 
 test("every problem is named", () => {

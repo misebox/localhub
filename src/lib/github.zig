@@ -10,6 +10,7 @@ pub const PullRequest = struct {
     branch: []const u8,
     title: []const u8,
     body: []const u8,
+    is_draft: bool,
 };
 
 pub const Result = union(enum) {
@@ -18,10 +19,11 @@ pub const Result = union(enum) {
     failure: []const u8,
 };
 
-/// Runs `gh pr create` in the current directory, with the body on stdin. The
-/// branch must be pushed already. error.FileNotFound: gh is not installed.
+/// Runs `gh pr create` in the current directory, with the body on stdin, and
+/// `--draft` for a draft. The branch must be pushed already. error.FileNotFound: gh is not installed.
 pub fn create(arena: Allocator, io: Io, pull: PullRequest) !Result {
-    const output = try run(arena, io, &.{ "gh", "pr", "create", "--base", pull.base_branch, "--head", pull.branch, "--title", pull.title, "--body-file", "-" }, pull.body);
+    const argv = [_][]const u8{ "gh", "pr", "create", "--base", pull.base_branch, "--head", pull.branch, "--title", pull.title, "--body-file", "-", "--draft" };
+    const output = try run(arena, io, if (pull.is_draft) &argv else argv[0 .. argv.len - 1], pull.body);
     if (!output.is_success) return .{ .failure = if (output.stderr.len > 0) output.stderr else "gh pr create failed" };
     return if (parseUrl(output.stdout)) |url| .{ .url = url } else .{ .failure = "gh pr create printed no URL" };
 }

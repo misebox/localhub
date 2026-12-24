@@ -51,8 +51,12 @@ pub const usage =
     \\                       Merge an approved proposal into its base branch and
     \\                       close its issues. --squash: one commit without the
     \\                       branch's history. --keep-open: leave the issues open
-    \\  publish <id>         Make an approved proposal a pull request on GitHub with
-    \\                       `gh pr create`, to merge it there. Push the branch first
+    \\  publish <id> [--base <branch>] [--draft]
+    \\                       Make an approved proposal a pull request on GitHub with
+    \\                       `gh pr create`, to merge it there. Push the branch
+    \\                       first. --base: a branch of the remote to merge into,
+    \\                       instead of the proposal's base. --draft: a draft pull
+    \\                       request, also of a draft or an unapproved proposal
     \\  link <id> <issue>... Connect issues to the proposal
     \\  unlink <id> <issue>...
     \\  check <id>           Run the triggers on proposal that match it again, on the
@@ -108,7 +112,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .withdraw => "lh pr withdraw <id>",
         .update => "lh pr update <id>",
         .merge => "lh pr merge <id> [--squash] [--keep-open] [--keep-branch | --delete-branch]",
-        .publish => "lh pr publish <id>",
+        .publish => "lh pr publish <id> [--base <branch>] [--draft]",
         .link => "lh pr link <id> <issue>...",
         .unlink => "lh pr unlink <id> <issue>...",
         .check => "lh pr check <id>",
@@ -124,7 +128,7 @@ pub fn run(app: *App, list_args: []const [:0]const u8) anyerror!void {
         .withdraw => try withdraw(app, onlyId(&args)),
         .update => try update(app, onlyId(&args)),
         .merge => try merge(app, &args),
-        .publish => try publish(app, onlyId(&args)),
+        .publish => try publish(app, &args),
         .link => try link(app, &args, true),
         .unlink => try link(app, &args, false),
         .check => try check(app, onlyId(&args)),
@@ -424,7 +428,16 @@ fn merge(app: *App, args: *Args) !void {
     startTriggers(app, id, .merged, result.commit);
 }
 
-fn publish(app: *App, id: u32) !void {
-    const url = try publishing.publish(app, id, null);
-    try app.print("Published #{d} as {s}\n", .{ id, url });
+fn publish(app: *App, args: *Args) !void {
+    const id = nextId(args) orelse args.fail();
+    var options: publishing.Options = .{};
+    while (args.next()) |arg| {
+        if (args.option(arg, "--base")) |value| {
+            options.base = value;
+        } else if (args_mod.isFlag(arg, "--draft")) {
+            options.is_draft = true;
+        } else args.unexpected(arg);
+    }
+    const url = try publishing.publish(app, id, null, options);
+    try app.print("Published #{d} as {s}{s}\n", .{ id, url, if (options.is_draft) " (draft)" else "" });
 }

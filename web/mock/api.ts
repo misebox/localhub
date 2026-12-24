@@ -13,6 +13,7 @@ import type {
   ItemEvent,
   Proposal,
   ProposalDiff,
+  RemoteBranches,
   Repository as RepositoryView,
   TextSetting,
   Tree,
@@ -59,6 +60,9 @@ const COMMITS_PER_PAGE = 50;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 type Body = Record<string, unknown>;
+
+/** The branches of the remote "origin", as if it was fetched. */
+const REMOTE_BRANCHES: RemoteBranches = { remote: "origin", branches: [BASE_BRANCH, "release"] };
 
 /** The API of one project over data in memory, at "/api/..." and "/files/...". */
 export function createMockApi(
@@ -763,22 +767,29 @@ export function createMockApi(
     return saved(item);
   }
 
-  /** As if gh made pull request 100 + the id. */
+  /** As if gh made pull request 100 + the id. A draft needs no approval. */
   function publish(item: ItemRecord, body: Body): Response {
     checkCommit(item, body);
     if (item.publishedUrl !== null) {
       const message = `#${item.id} is published already as ${item.publishedUrl}`;
       throw new RequestError(409, "invalid_state", message);
     }
-    if (!isReady(item)) {
-      throw invalidState(item, "only an open proposal that is not a draft can be published");
+    if (item.state !== "open") throw invalidState(item, "only an open proposal can be published");
+    const isDraftPull = body.isDraft === true;
+    if (!isDraftPull && item.isDraft) {
+      throw invalidState(item, "it can be published only as a draft pull request");
     }
-    if (item.verdict !== "approved") {
-      const message = `#${item.id} is not approved at its newest commit`;
+    if (!isDraftPull && item.verdict !== "approved") {
+      const message = `#${item.id} is not approved at its newest commit; it can be published only as a draft pull request`;
       throw new RequestError(409, "not_approved", message);
     }
+    const base = typeof body.base === "string" ? body.base : item.baseBranch;
+    if (typeof body.base === "string" && !REMOTE_BRANCHES.branches.includes(base)) {
+      const message = `${base} is not a branch of the remote ${REMOTE_BRANCHES.remote}`;
+      throw new RequestError(400, "invalid_request", message);
+    }
     item.publishedUrl = `https://github.com/example/app/pull/${100 + item.id}`;
-    item.events.push(newEvent("published", now(), { detail: item.publishedUrl }));
+    item.events.push(newEvent("published", now(), { detail: `${item.publishedUrl} ${base}` }));
     return saved(item);
   }
 
@@ -1229,6 +1240,7 @@ export function createMockApi(
       const item = findItem(Number(id));
       if (part === "diff") return Response.json(viewDiff(item, url.searchParams));
       if (part === "conflicts") return Response.json(viewConflicts(item));
+      if (part === "remote-branches") return Response.json(REMOTE_BRANCHES);
     }
     if (resource === "proposals" && request.method === "POST") {
       if (!id) return createProposal((await request.json()) as Body);

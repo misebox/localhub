@@ -80,6 +80,12 @@ function DraftPanel(props: { proposal: Proposal }) {
           >
             Ready for review
           </Button>
+          <Show
+            when={props.proposal.publishedUrl}
+            fallback={<PublishButton proposal={props.proposal} size="md" />}
+          >
+            {(url) => <OpenPullRequest url={url()} />}
+          </Show>
         </div>
       </Show>
     </section>
@@ -96,7 +102,6 @@ function OpenPanel(props: OpenPanelProps) {
   const session = useItem();
   const judgement = createTask();
   const [isMerging, setIsMerging] = createSignal(false);
-  const [isPublishing, setIsPublishing] = createSignal(false);
   const approveProblems = () => listApproveProblems(props.proposal);
   const mergeProblems = () => listMergeProblems(props.proposal);
   const publishProblems = () => listPublishProblems(props.proposal);
@@ -190,21 +195,11 @@ function OpenPanel(props: OpenPanelProps) {
               >
                 Merge
               </Button>
-              <Button
-                size={buttonSize()}
-                disabled={publishProblems().length > 0}
-                onClick={() => setIsPublishing(true)}
-              >
-                Publish
-              </Button>
+              <PublishButton proposal={props.proposal} size={buttonSize()} />
             </>
           }
         >
-          {(url) => (
-            <a href={url()} target="_blank" rel="noreferrer">
-              Open pull request
-            </a>
-          )}
+          {(url) => <OpenPullRequest url={url()} />}
         </Show>
       </div>
       <Show when={!props.isCompact}>
@@ -222,12 +217,36 @@ function OpenPanel(props: OpenPanelProps) {
         onMerged={props.onMerged}
         onClose={() => setIsMerging(false)}
       />
+    </section>
+  );
+}
+
+/** A draft or unapproved proposal is published as a draft pull request; the dialog says so. */
+function PublishButton(props: { proposal: Proposal; size: "sm" | "md" }) {
+  const [isPublishing, setIsPublishing] = createSignal(false);
+  return (
+    <>
+      <Button
+        size={props.size}
+        disabled={listPublishProblems(props.proposal).length > 0}
+        onClick={() => setIsPublishing(true)}
+      >
+        Publish
+      </Button>
       <PublishDialog
         open={isPublishing()}
         proposal={props.proposal}
         onClose={() => setIsPublishing(false)}
       />
-    </section>
+    </>
+  );
+}
+
+function OpenPullRequest(props: { url: string }) {
+  return (
+    <a href={props.url} target="_blank" rel="noreferrer">
+      Open pull request
+    </a>
   );
 }
 

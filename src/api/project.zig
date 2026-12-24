@@ -13,6 +13,7 @@ const json = @import("../lib/json.zig");
 const markdown = @import("../lib/markdown.zig");
 const patterns = @import("../lib/patterns.zig");
 const policy = @import("../lib/policy.zig");
+const publishing = @import("../lib/publishing.zig");
 const templates = @import("../lib/templates.zig");
 const triggering = @import("../lib/triggering.zig");
 
@@ -118,6 +119,17 @@ pub fn listBranches(app: *App) ![]const u8 {
         });
     }
     return json.text(arena, .{ .branches = list.items });
+}
+
+/// The branches of the remote that a pull request of the proposal goes to, for
+/// its base on GitHub. No remote: null and no branches.
+pub fn listRemoteBranches(app: *App, id: u32) ![]const u8 {
+    _ = try items.getLiveOf(&app.db, app.arena, id, .proposal);
+    const remote = try publishing.findRemote(app, (try proposals.get(&app.db, app.arena, id)).branch);
+    return json.text(app.arena, .{
+        .remote = if (remote) |found| found.name else null,
+        .branches = if (remote) |found| found.branches else &.{},
+    });
 }
 
 fn refOf(app: *App, id: u32) !items.Ref {

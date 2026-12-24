@@ -549,23 +549,35 @@ test "an approved proposal is published once, keeps open and is not a draft or m
     const id = try f.addProposal("login", &.{});
     const url = "https://github.com/owner/repo/pull/12";
 
-    try testing.expectError(error.NotApproved, proposals.checkPublishable(db, arena, id, commits.head));
+    try testing.expectError(error.NotApproved, proposals.checkPublishable(db, arena, id, commits.head, false));
+    try proposals.checkPublishable(db, arena, id, commits.head, true);
     try proposals.judge(db, arena, id, .{ .verdict = .approved, .head = commits.head, .requires_resolved = false }, user);
-    try proposals.checkPublishable(db, arena, id, commits.head);
+    try proposals.checkPublishable(db, arena, id, commits.head, false);
     try proposals.checkNotPublished(db, arena, id);
-    try proposals.recordPublish(db, id, url, user);
+    try proposals.recordPublish(db, arena, id, url, "release", user);
 
     try testing.expectEqualStrings("open (published)", try f.stateOf(id));
     try testing.expectEqualStrings(url, (try proposals.get(db, arena, id)).published_url orelse "");
     const events = try items.listEvents(db, arena, id);
     try testing.expectEqual(.published, events[events.len - 1].kind);
-    try testing.expectEqualStrings(url, events[events.len - 1].detail orelse "");
-    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, id, commits.head));
+    try testing.expectEqualStrings(url ++ " release", events[events.len - 1].detail orelse "");
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, id, commits.head, false));
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, id, commits.head, true));
     try testing.expectError(error.InvalidState, proposals.checkNotPublished(db, arena, id));
     try testing.expectError(error.InvalidState, proposals.setDraft(db, arena, id, true, user));
+}
 
+test "a draft proposal is published only as a draft pull request, and stays a draft" {
+    var f: Fixture = try .init();
+    defer f.deinit();
+    const db = &f.db;
+    const arena = f.arena_state.allocator();
     const draft = try f.addProposal(null, &.{});
-    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, draft, commits.head));
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, draft, commits.head, false));
+    try proposals.checkPublishable(db, arena, draft, commits.head, true);
+    try proposals.recordPublish(db, arena, draft, "https://github.com/o/r/pull/3", "main", user);
+    try testing.expectEqualStrings("open (draft)", try f.stateOf(draft));
+    try testing.expectError(error.InvalidState, proposals.checkPublishable(db, arena, draft, commits.head, true));
 }
 
 test "a merge on GitHub is recorded without the branch, and closes the issues that are done" {
@@ -576,8 +588,8 @@ test "a merge on GitHub is recorded without the branch, and closes the issues th
     const done = try f.addIssue("Done", &.{});
     const id = try f.addProposal("login", &.{done});
     const other = try f.addProposal("other", &.{});
-    try proposals.recordPublish(db, id, "https://github.com/o/r/pull/1", user);
-    try proposals.recordPublish(db, other, "https://github.com/o/r/pull/2", user);
+    try proposals.recordPublish(db, arena, id, "https://github.com/o/r/pull/1", "main", user);
+    try proposals.recordPublish(db, arena, other, "https://github.com/o/r/pull/2", "main", user);
     try testing.expectEqual(2, (try proposals.listPublishedOpen(db, arena)).len);
 
     try proposals.recordMerge(db, id, null, "0123456789abcdef", user);
