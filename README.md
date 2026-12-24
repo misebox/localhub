@@ -54,7 +54,7 @@ Tests that pass `/tmp`, `/` or system files to `lh hook safe-rm` are in `scripts
 scripts/bump-version.sh patch      # or minor, major
 ```
 
-The version is written only in `build.zig.zon`. The script must run on a clean `main`: it bumps the version, runs `zig build test` and `zig build`, checks `lh version`, then commits `Release vX.Y.Z` and creates the tag `vX.Y.Z`. If any step fails, `build.zig.zon` is put back. It does not push.
+The version is written only in `build.zig.zon`. The script must run on a clean `main`: it bumps the version, runs `zig build test` and `zig build`, checks `lh version`, commits `Release vX.Y.Z`, creates the tag `vX.Y.Z`, then pushes `main` and the tag to `origin`. If a step before the commit fails, `build.zig.zon` is put back. If the push fails, the commit and the tag stay, and the script prints the command to push them.
 
 Pushing the tag runs `.github/workflows/release.yml`. It builds lh for `aarch64-macos` and `x86_64-linux-musl`, checks that `lh version` matches the tag, and creates a GitHub Release with `lh-<version>-<target>.tar.gz` and `SHA256SUMS`. To build the same files here:
 
