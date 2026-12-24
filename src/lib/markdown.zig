@@ -443,10 +443,24 @@ const Renderer = struct {
         try r.w.writeByte('>');
     }
 
-    /// A path on this site goes under the project's pages.
+    /// A path on this site goes under the project's pages, and "/3" under those
+    /// of the kind of #3. Without the kind it stays, for the server to look up.
     fn writeUrl(r: *Renderer, url: []const u8) Error!void {
-        if (url.len > 0 and url[0] == '/') try escape(r.w, r.context.base);
+        if (url.len > 0 and url[0] == '/') {
+            try escape(r.w, r.context.base);
+            if (itemOfPath(url)) |id| {
+                if (try r.kindOf(id)) |kind| try r.w.print("/{t}s", .{kind});
+            }
+        }
         try escape(r.w, url);
+    }
+
+    /// 3 of "/3", "/3/files" and "/3#2".
+    fn itemOfPath(path: []const u8) ?u32 {
+        const end = std.mem.findAnyPos(u8, path, 1, "/?#") orelse path.len;
+        const number = path[1..end];
+        if (std.mem.findNone(u8, number, "0123456789") != null) return null;
+        return std.fmt.parseInt(u32, number, 10) catch null;
     }
 
     fn hrefOf(r: *Renderer, ref: refs.Ref) Error!?[]const u8 {
@@ -465,10 +479,7 @@ const Renderer = struct {
             const at = ref.branch orelse if (id) |owner| try r.branchOf(owner) else r.context.at;
             try refs.writeBlobHref(w, at orelse return null, path, ref.line);
         } else {
-            const item_id = id orelse return null;
-            // Without the kind, "/3" is a path that the server sends to the page of #3.
-            if (try r.kindOf(item_id)) |kind| try w.print("/{t}s", .{kind});
-            try w.print("/{d}", .{item_id});
+            try w.print("/{d}", .{id orelse return null});
             if (ref.item.?.comment) |number| try w.print("#{d}", .{number});
         }
         return out.written();
@@ -987,6 +998,11 @@ test "a reference goes to the page of the item's kind" {
     try expectHtml(
         "<p><a href=\"/projects/x/issues/1#2\">#1.2</a> <a href=\"/projects/x/proposals/2\">proposal#2</a> <a href=\"/projects/x/3\">#3</a></p>",
         "#1.2 proposal#2 #3",
+        .{ .db = &db, .base = "/projects/x" },
+    );
+    try expectHtml(
+        "<p><a href=\"/projects/x/issues/1#2\">a</a> <a href=\"/projects/x/proposals/2/files\">b</a> <a href=\"/projects/x/3\">c</a> <a href=\"/projects/x/issues/2\">d</a></p>",
+        "[a](/1#2) [b](/2/files) [c](/3) [d](/issues/2)",
         .{ .db = &db, .base = "/projects/x" },
     );
 }

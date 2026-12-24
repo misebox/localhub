@@ -73,7 +73,7 @@ const ProposalRow = struct {
     updated_at: []const u8,
 };
 
-pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
+pub fn answer(context: Context, kind: db_mod.items.Kind, query: query_mod.Query) ![]const u8 {
     const db = &context.app.db;
     const arena = context.app.arena;
     const state = try query.get(db, arena, "state") orelse "all";
@@ -89,10 +89,10 @@ pub fn answer(context: Context, query: query_mod.Query) ![]const u8 {
         .is_ascending = std.mem.eql(u8, try query.get(db, arena, "dir") orelse "", "asc"),
         .page = if (std.mem.eql(u8, try query.get(db, arena, "perPage") orelse "", "all")) null else try .of(query, db, arena),
     };
-    const kind = try query.get(db, arena, "kind") orelse "";
-    if (std.mem.eql(u8, kind, "issue")) return listIssues(context, options);
-    if (std.mem.eql(u8, kind, "proposal")) return listProposals(context, options);
-    return db.refuse(error.InvalidRequest, "kind must be issue or proposal", .{});
+    return switch (kind) {
+        .issue => listIssues(context, options),
+        .proposal => listProposals(context, options),
+    };
 }
 
 pub fn listIssues(context: Context, options: Options) anyerror![]const u8 {

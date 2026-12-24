@@ -150,7 +150,8 @@ fn about(command: Command) []const u8 {
         ,
         .history =>
         \\Show the texts before each edit and before the deletion.
-        \\--json: as GET /api/items/<id>/revisions of `lh serve` answers.
+        \\--json: as GET /api/issues/<id>/revisions or
+        \\/api/proposals/<id>/revisions of `lh serve` answers.
         ,
         .resolve => "Mark comments as handled. --note: how, added as a reply.",
         .unresolve => "Open resolved comments again.",

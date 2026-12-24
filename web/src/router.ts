@@ -23,9 +23,11 @@ import { IssuesPage } from "./pages/IssuesPage.tsx";
 import {
   ConflictsPage,
   ConversationPage,
-  ItemLayout,
+  IssueLayout,
+  ItemByNumberPage,
   ProposalCommitsPage,
   ProposalFilesPage,
+  ProposalLayout,
 } from "./pages/ItemPage.tsx";
 import { LabelsPage } from "./pages/LabelsPage.tsx";
 import { DocsPage } from "./pages/DocsPage.tsx";
@@ -40,13 +42,6 @@ import { DeskPage } from "./pages/DeskPage.tsx";
 import { GeneralPage } from "./pages/GeneralPage.tsx";
 import { TemplatesPage } from "./pages/TemplatesPage.tsx";
 import { TreePage } from "./pages/TreePage.tsx";
-
-const PROPOSAL_TABS = [
-  { path: "/", component: ConversationPage },
-  { path: "/commits", component: ProposalCommitsPage },
-  { path: "/files", component: ProposalFilesPage },
-  { path: "/conflicts", component: ConflictsPage },
-];
 
 export const Router = createRouter({
   routes: [
@@ -86,23 +81,23 @@ export const Router = createRouter({
         { path: "/settings/general", component: GeneralPage },
         {
           path: "/issues/:id",
-          component: ItemLayout,
+          component: IssueLayout,
           matchFilters: { id: /^\d+$/ },
           children: [{ path: "/", component: ConversationPage }],
         },
         {
           path: "/proposals/:id",
-          component: ItemLayout,
+          component: ProposalLayout,
           matchFilters: { id: /^\d+$/ },
-          children: PROPOSAL_TABS,
+          children: [
+            { path: "/", component: ConversationPage },
+            { path: "/commits", component: ProposalCommitsPage },
+            { path: "/files", component: ProposalFilesPage },
+            { path: "/conflicts", component: ConflictsPage },
+          ],
         },
-        // By the number alone, as a link in a text can be; it goes on to the page of the kind.
-        {
-          path: "/:id",
-          component: ItemLayout,
-          matchFilters: { id: /^\d+$/ },
-          children: PROPOSAL_TABS,
-        },
+        // By the number alone, as a link in a text can be.
+        { path: "/:id/*rest", component: ItemByNumberPage, matchFilters: { id: /^\d+$/ } },
         { path: "*rest", component: NotFoundPage },
       ],
     },

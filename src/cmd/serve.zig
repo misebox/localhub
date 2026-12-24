@@ -80,7 +80,7 @@ pub const usage =
     \\
     \\It prints a line for each request that changes something or fails: time,
     \\method, path, status and time taken, as in
-    \\`16:05:12 PUT /api/projects/x/items/12/state 200 8ms`. Reads that succeed
+    \\`16:05:12 PUT /api/projects/x/issues/12/state 200 8ms`. Reads that succeed
     \\are printed only with `--verbose`; no body, cookie or token is. The
     \\Activity pages show the newest 1000 changes and failures, until it stops.
     \\
@@ -209,7 +209,7 @@ fn newToken(arena: Allocator, io: Io) ![]const u8 {
 
 const Request = struct {
     method: std.http.Method,
-    /// "/api/projects/x/items?kind=issue"
+    /// "/api/projects/x/issues?state=open"
     target: []const u8,
     host: []const u8 = "",
     cookie: []const u8 = "",
@@ -1023,18 +1023,18 @@ fn assetOf(path: []const u8) ?Reply {
     return null;
 }
 
-/// A page of an item in a project by its number: "/issues/3", "/proposals/3/files",
-/// or "/3" and "/reviews/2" of an older lh.
+/// The page of an item in a project by a path without its kind: "/3", or
+/// "/reviews/2" of an older lh.
 const ItemPage = struct {
     under: Under,
     number: u32,
     /// "" or "/...", such as "/files".
     rest: []const u8,
 
-    const Under = enum { issues, proposals, reviews, none };
+    const Under = enum { reviews, none };
 
     fn of(path: []const u8) ?ItemPage {
-        inline for (.{ Under.issues, Under.proposals, Under.reviews, Under.none }) |under| {
+        inline for (.{ Under.reviews, Under.none }) |under| {
             const prefix = if (under == .none) "/" else "/" ++ @tagName(under) ++ "/";
             if (std.mem.startsWith(u8, path, prefix)) {
                 const tail = path[prefix.len..];
@@ -1047,18 +1047,13 @@ const ItemPage = struct {
         return null;
     }
 
-    /// The page of the item's kind, or null if it is this one or there is no such item.
+    /// The page of the item's kind, or null if there is no such item.
     fn canonical(at: ItemPage, app: *App) !?[]const u8 {
         const id = if (at.under == .reviews)
             try db_mod.proposals.findByReview(&app.db, app.arena, at.number) orelse return null
         else
             at.number;
         const kind = try db_mod.items.findKind(&app.db, app.arena, id) orelse return null;
-        const is_same = switch (kind) {
-            .issue => at.under == .issues,
-            .proposal => at.under == .proposals,
-        };
-        if (is_same) return null;
         return try std.fmt.allocPrint(app.arena, "/{t}s/{d}{s}", .{ kind, id, at.rest });
     }
 };
@@ -1186,15 +1181,15 @@ test checkAccess {
         .{ .{ .method = .GET, .target = "/3", .host = host }, .unauthorized },
         .{ .{ .method = .GET, .target = "/mermaid.js", .host = host }, null },
         .{ .{ .method = .GET, .target = "/mermaid.html", .host = host }, .unauthorized },
-        .{ .{ .method = .GET, .target = "/api/items", .host = host, .cookie = "lh_4001=abc" }, .unauthorized },
+        .{ .{ .method = .GET, .target = "/api/issues", .host = host, .cookie = "lh_4001=abc" }, .unauthorized },
         .{ .{ .method = .GET, .target = "/auth/abc?next=%2F3", .host = host }, .see_other },
         .{ .{ .method = .GET, .target = "/auth/abd", .host = host }, .not_found },
         .{ .{ .method = .GET, .target = "/auth/abc?next=//evil.example", .host = host }, .not_found },
-        .{ .{ .method = .POST, .target = "/api/items/1/ask", .host = host, .cookie = cookie, .origin = origin }, null },
-        .{ .{ .method = .POST, .target = "/api/items/1/ask", .host = host, .cookie = cookie }, .forbidden },
-        .{ .{ .method = .POST, .target = "/api/items/1/ask", .host = host, .origin = origin }, .unauthorized },
-        .{ .{ .method = .DELETE, .target = "/api/items/1", .host = host, .cookie = cookie, .origin = "http://evil.example" }, .forbidden },
-        .{ .{ .method = .DELETE, .target = "/api/items/1", .host = host, .cookie = cookie, .origin = origin, .fetch_site = "cross-site" }, .forbidden },
+        .{ .{ .method = .POST, .target = "/api/issues/1/ask", .host = host, .cookie = cookie, .origin = origin }, null },
+        .{ .{ .method = .POST, .target = "/api/issues/1/ask", .host = host, .cookie = cookie }, .forbidden },
+        .{ .{ .method = .POST, .target = "/api/issues/1/ask", .host = host, .origin = origin }, .unauthorized },
+        .{ .{ .method = .DELETE, .target = "/api/issues/1", .host = host, .cookie = cookie, .origin = "http://evil.example" }, .forbidden },
+        .{ .{ .method = .DELETE, .target = "/api/issues/1", .host = host, .cookie = cookie, .origin = origin, .fetch_site = "cross-site" }, .forbidden },
     };
     for (cases) |case| {
         const reply = try checkAccess(arena, case[0], state);
@@ -1218,12 +1213,14 @@ test ProjectPath {
 }
 
 test ItemPage {
-    const tab = ItemPage.of("/proposals/12/files") orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(.proposals, tab.under);
+    const tab = ItemPage.of("/12/files") orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(.none, tab.under);
     try testing.expectEqual(12, tab.number);
     try testing.expectEqualStrings("/files", tab.rest);
     try testing.expectEqual(.none, (ItemPage.of("/3") orelse return error.TestUnexpectedResult).under);
     try testing.expectEqual(.reviews, (ItemPage.of("/reviews/2") orelse return error.TestUnexpectedResult).under);
+    try testing.expectEqual(null, ItemPage.of("/issues/3"));
+    try testing.expectEqual(null, ItemPage.of("/proposals/3/files"));
     try testing.expectEqual(null, ItemPage.of("/issues/new"));
     try testing.expectEqual(null, ItemPage.of("/issues"));
     try testing.expectEqual(null, ItemPage.of("/files/5/a.webp"));

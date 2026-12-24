@@ -4,6 +4,7 @@ import type { Revision } from "../api/types.ts";
 import { AuthorName } from "../components/AuthorName.tsx";
 import { ErrorText } from "../components/ErrorText.tsx";
 import { Time } from "../components/Time.tsx";
+import { itemApiPath } from "../paths.ts";
 import { Dialog, DialogBody, DialogHeader, Skeleton } from "../ui";
 import { useItem } from "./ItemContext.ts";
 
@@ -12,8 +13,10 @@ export function HistoryButton(props: { label: string; comment?: number }) {
   const { item } = useItem();
   const [isOpen, setIsOpen] = createSignal(false);
   const name = () => (props.comment === undefined ? `#${item.id}` : `#${item.id}.${props.comment}`);
-  const path = () =>
-    `/api/items/${item.id}/revisions${props.comment === undefined ? "" : `?comment=${props.comment}`}`;
+  const path = () => {
+    const query = props.comment === undefined ? "" : `?comment=${props.comment}`;
+    return itemApiPath(item.kind, item.id, `/revisions${query}`);
+  };
   return (
     <>
       <button type="button" class="link-button" onClick={() => setIsOpen(true)}>

@@ -39,9 +39,9 @@ test("every project is listed, and its API is under its name", async () => {
 
 test("links in text go to the project's pages", async () => {
   const handle = createMockServer();
-  const list = await send(handle, "GET", "/api/projects/my-app/items?kind=issue&state=all");
+  const list = await send(handle, "GET", "/api/projects/my-app/issues?state=all");
   for (const { id } of list.body.items as { id: number }[]) {
-    const item = (await send(handle, "GET", `/api/projects/my-app/items/${id}`)).body as Item;
+    const item = (await send(handle, "GET", `/api/projects/my-app/issues/${id}`)).body as Item;
     expect(item.bodyHtml ?? "").not.toMatch(/(href|src)="\/(?!projects\/my-app\/)/);
     for (const file of item.attachments) expect(file.url).toStartWith("/projects/my-app/files/");
   }

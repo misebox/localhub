@@ -24,7 +24,7 @@ export interface ItemSession {
   /** Null unless the item is being edited. */
   draft: Accessor<Draft | null>;
   setDraft: (draft: Draft | null) => void;
-  /** Sends a change to `/api/items/<id><path>`, then reads the item again. */
+  /** Sends a change to `path` under the item's API, then reads the item again. */
   send: (method: string, path: string, body?: unknown) => Promise<void>;
   /** Reads the item again, after a change sent in another way. */
   reload: () => void;
@@ -43,12 +43,13 @@ export function useItem(): ItemSession {
   return useContext(ItemContext);
 }
 
-export function createItemSession(id: Accessor<string>): ItemSession {
+/** `apiPath` gives the path of `rest` under the item's API. */
+export function createItemSession(apiPath: (rest?: string) => string): ItemSession {
   const revision = useContext(RevisionContext);
   const item = createProjection<Item>(
     () => {
       revision();
-      return getJson<Item>(`/api/items/${id()}`);
+      return getJson<Item>(apiPath());
     },
     {} as Item,
     { key: entryKey },
@@ -65,13 +66,13 @@ export function createItemSession(id: Accessor<string>): ItemSession {
     draft,
     setDraft,
     async send(method, path, body) {
-      await sendJson(method, `/api/items/${id()}${path}`, body);
+      await sendJson(method, apiPath(path), body);
       refresh(item);
     },
     reload: () => refresh(item),
     async attach(original) {
       const file = await shrinkImage(original);
-      const path = `/api/items/${id()}/attachments?name=${encodeURIComponent(file.name)}`;
+      const path = apiPath(`/attachments?name=${encodeURIComponent(file.name)}`);
       const { attachments } = await sendFile<Item>(path, file);
       refresh(item);
       const added = attachments.at(-1);

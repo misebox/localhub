@@ -33,7 +33,7 @@ const proposals = db_mod.proposals;
 
 pub const Request = struct {
     method: std.http.Method,
-    /// Without the query: "/api/items/13".
+    /// Without the query: "/api/issues/13".
     path: []const u8,
     query: query_mod.Query = .{},
     body: []const u8 = "",
@@ -103,7 +103,19 @@ const Parts = struct {
         return parts;
     }
 
-    /// Whether they are `pattern`, where "#" is a number and "*" anything.
+    /// The kind of item that the first part names, if it does.
+    fn kind(parts: Parts) ?items.Kind {
+        return kindOf(parts.all[0]);
+    }
+
+    fn kindOf(part: []const u8) ?items.Kind {
+        if (std.mem.eql(u8, part, "issues")) return .issue;
+        if (std.mem.eql(u8, part, "proposals")) return .proposal;
+        return null;
+    }
+
+    /// Whether they are `pattern`, where "#" is a number, "*" anything and
+    /// "<kind>" either "issues" or "proposals".
     fn match(parts: Parts, pattern: []const u8) bool {
         var wanted = std.mem.splitScalar(u8, pattern, '/');
         for (parts.all[0..parts.count]) |part| {
@@ -112,6 +124,8 @@ const Parts = struct {
                 toNumber(part) != null
             else if (std.mem.eql(u8, name, "*"))
                 part.len > 0
+            else if (std.mem.eql(u8, name, "<kind>"))
+                kindOf(part) != null
             else
                 std.mem.eql(u8, name, part);
             if (!is_match) return false;
@@ -132,12 +146,27 @@ const Parts = struct {
 
 fn route(context: Context, request: Request) ![]const u8 {
     const parts = try Parts.of(context.app.arena, request.path) orelse return noSuchPage(context, request);
+    try checkKind(context, parts);
     const result = switch (request.method) {
         .GET, .HEAD => try read(context, parts, request.query),
         .POST, .PUT, .PATCH, .DELETE => try change(context, parts, request),
         else => null,
     };
     return result orelse noSuchPage(context, request);
+}
+
+/// Refuses the id of a proposal under "issues", and that of an issue under
+/// "proposals". An id that no item has is left to the route.
+fn checkKind(context: Context, parts: Parts) !void {
+    const app = context.app;
+    const wanted = parts.kind() orelse return;
+    const id = Parts.toNumber(parts.all[1]) orelse return;
+    const found = try items.findKind(&app.db, app.arena, id) orelse return;
+    if (found == wanted) return;
+    return switch (found) {
+        .issue => app.db.refuse(error.NotFound, "#{d} is an issue, not a proposal", .{id}),
+        .proposal => app.db.refuse(error.NotFound, "#{d} is a proposal, not an issue", .{id}),
+    };
 }
 
 fn noSuchPage(context: Context, request: Request) error{ OutOfMemory, NotFound } {
@@ -154,9 +183,10 @@ fn read(context: Context, parts: Parts, query: query_mod.Query) !?[]const u8 {
         return try project.viewTemplate(app, std.meta.stringToEnum(templates.Kind, parts.all[1]) orelse return null);
     }
     if (parts.match("patterns")) return try project.listPatterns(app);
-    if (parts.match("items")) return try lists.answer(context, query);
-    if (parts.match("items/#")) return try items_view.view(context, parts.number(1), .{});
-    if (parts.match("items/#/revisions")) {
+    if (parts.match("issues")) return try lists.answer(context, .issue, query);
+    if (parts.match("proposals")) return try lists.answer(context, .proposal, query);
+    if (parts.match("<kind>/#")) return try items_view.view(context, parts.number(1), .{});
+    if (parts.match("<kind>/#/revisions")) {
         return try items_view.listRevisions(app, parts.number(1), try query.getNumber(&app.db, app.arena, "comment"));
     }
     if (parts.match("attachments/#/preview")) return try attachments.preview(context, parts.number(1));
@@ -308,12 +338,8 @@ fn change(context: Context, parts: Parts, request: Request) !?[]const u8 {
         return try items_view.view(context, id, .{ .kept_branch_reason = result.kept_branch_reason });
     }
     if (request.method == .POST and parts.match("proposals/#/update")) return try update(context, id, request);
-    const event = if (std.mem.eql(u8, parts.all[0], "items"))
-        try changeItem(context, id, parts, request)
-    else if (std.mem.eql(u8, parts.all[0], "proposals"))
-        try changeProposal(context, id, parts, request)
-    else
-        Change.unknown;
+    var event = try changeItem(context, id, parts, request);
+    if (event == .unknown) event = try changeProposal(context, id, parts, request);
     if (event == .unknown) return null;
     try app.commit();
     switch (event) {
@@ -397,86 +423,86 @@ fn changeItem(context: Context, id: u32, parts: Parts, request: Request) !Change
     const comment: ?u32 = if (parts.count > 3 and std.mem.eql(u8, parts.all[2], "comments")) parts.number(3) else null;
     switch (request.method) {
         .PATCH => {
-            if (parts.match("items/#")) {
+            if (parts.match("<kind>/#")) {
                 const body = try parse(context, struct { title: ?[]const u8 = null, body: ?[]const u8 = null, revision: u32 }, request);
                 try items.edit(db, arena, id, .{ .title = body.title, .body = body.body, .revision = body.revision }, by);
-            } else if (parts.match("items/#/comments/#")) {
+            } else if (parts.match("<kind>/#/comments/#")) {
                 const body = try parse(context, struct { body: []const u8, revision: u32 }, request);
                 try comments.edit(db, arena, id, parts.number(3), body.body, body.revision, by);
             } else return .unknown;
         },
         .DELETE => {
-            if (parts.match("items/#")) {
+            if (parts.match("<kind>/#")) {
                 const item = try items.getLive(db, arena, id);
                 try items.delete(db, arena, id, try app.commitsOfItem(id), by);
                 if (item.kind == .proposal and item.state == .open) return .closed;
-            } else if (parts.match("items/#/ask")) {
+            } else if (parts.match("<kind>/#/ask")) {
                 try items.cancelAsk(db, arena, id, by);
-            } else if (parts.match("items/#/comments/#")) {
+            } else if (parts.match("<kind>/#/comments/#")) {
                 try comments.delete(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
+            } else if (parts.match("<kind>/#/reactions/*") or parts.match("<kind>/#/comments/#/reactions/*")) {
                 _ = try items.unreact(db, arena, id, comment, try readReaction(context, parts), by);
-            } else if (parts.match("items/#/dependencies/#")) {
+            } else if (parts.match("issues/#/dependencies/#")) {
                 _ = try issues.removeDependency(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/related/#")) {
+            } else if (parts.match("issues/#/related/#")) {
                 _ = try issues.unrelate(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/parent/#")) {
+            } else if (parts.match("issues/#/parent/#")) {
                 _ = try issues.removeSubIssue(db, arena, parts.number(3), id, by);
-            } else if (parts.match("items/#/sub-issues/#")) {
+            } else if (parts.match("issues/#/sub-issues/#")) {
                 _ = try issues.removeSubIssue(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/issues/#")) {
+            } else if (parts.match("proposals/#/issues/#")) {
                 _ = try proposals.unlink(db, arena, id, parts.number(3), by);
             } else return .unknown;
         },
         .PUT => {
-            if (parts.match("items/#/state")) {
+            if (parts.match("<kind>/#/state")) {
                 return try setState(context, id, request);
-            } else if (parts.match("items/#/blocked")) {
+            } else if (parts.match("issues/#/blocked")) {
                 // null unblocks.
                 const body = try parse(context, struct { blockedReason: ?[]const u8 }, request);
                 try if (body.blockedReason) |reason| issues.block(db, arena, id, reason, by) else issues.unblock(db, arena, id, by);
-            } else if (parts.match("items/#/draft")) {
+            } else if (parts.match("proposals/#/draft")) {
                 const body = try parse(context, struct { isDraft: bool }, request);
                 try proposals.setDraft(db, arena, id, body.isDraft, by);
-            } else if (parts.match("items/#/branch")) {
+            } else if (parts.match("proposals/#/branch")) {
                 const body = try parse(context, struct { branch: []const u8 }, request);
                 try creating.setBranch(app, id, body.branch);
                 return .branch;
-            } else if (parts.match("items/#/base")) {
+            } else if (parts.match("proposals/#/base")) {
                 const body = try parse(context, struct { baseBranch: []const u8 }, request);
                 try creating.setBase(app, id, body.baseBranch);
                 return .base;
-            } else if (parts.match("items/#/type")) {
+            } else if (parts.match("issues/#/type")) {
                 // null clears it.
                 const body = try parse(context, struct { issueType: ?[]const u8 }, request);
                 try issues.setType(db, arena, id, try issues.IssueType.parse(db, body.issueType orelse ""), by);
-            } else if (parts.match("items/#/labels")) {
+            } else if (parts.match("issues/#/labels")) {
                 const body = try parse(context, struct { labels: []const []const u8 }, request);
                 try db_mod.labels.set(db, arena, id, body.labels, by);
-            } else if (parts.match("items/#/comments/#/resolved")) {
+            } else if (parts.match("<kind>/#/comments/#/resolved")) {
                 const body = try parse(context, struct { resolved: bool }, request);
                 try comments.setResolved(db, arena, id, parts.number(3), body.resolved, try app.headOf(id), by);
-            } else if (parts.match("items/#/reactions/*") or parts.match("items/#/comments/#/reactions/*")) {
+            } else if (parts.match("<kind>/#/reactions/*") or parts.match("<kind>/#/comments/#/reactions/*")) {
                 try items.react(db, arena, id, comment, try readReaction(context, parts), by);
-            } else if (parts.match("items/#/dependencies/#")) {
+            } else if (parts.match("issues/#/dependencies/#")) {
                 try issues.addDependency(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/related/#")) {
+            } else if (parts.match("issues/#/related/#")) {
                 try issues.relate(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/parent/#")) {
+            } else if (parts.match("issues/#/parent/#")) {
                 _ = try issues.setParent(db, arena, id, parts.number(3), by);
-            } else if (parts.match("items/#/sub-issues/#")) {
+            } else if (parts.match("issues/#/sub-issues/#")) {
                 _ = try issues.setParent(db, arena, parts.number(3), id, by);
-            } else if (parts.match("items/#/issues/#")) {
+            } else if (parts.match("proposals/#/issues/#")) {
                 try proposals.link(db, arena, id, parts.number(3), by);
             } else return .unknown;
         },
         .POST => {
-            if (parts.match("items/#/comments")) {
+            if (parts.match("<kind>/#/comments")) {
                 try addComment(context, id, request);
-            } else if (parts.match("items/#/ask")) {
+            } else if (parts.match("<kind>/#/ask")) {
                 const body = try parse(context, struct { note: []const u8 = "" }, request);
                 try items.ask(db, arena, id, body.note, by);
-            } else if (parts.match("items/#/attachments")) {
+            } else if (parts.match("<kind>/#/attachments")) {
                 try attachments.add(app, id, try request.query.get(db, arena, "name") orelse "", request.body);
             } else return .unknown;
         },
@@ -603,14 +629,19 @@ const testing = std.testing;
 test "Parts.match" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const parts = (try Parts.of(arena.allocator(), "/api/items/13/comments/2")) orelse return error.TestUnexpectedResult;
-    try testing.expect(parts.match("items/#/comments/#"));
-    try testing.expect(!parts.match("items/#/comments"));
-    try testing.expect(!parts.match("items/#/comments/#/resolved"));
+    const parts = (try Parts.of(arena.allocator(), "/api/issues/13/comments/2")) orelse return error.TestUnexpectedResult;
+    try testing.expect(parts.match("issues/#/comments/#"));
+    try testing.expect(parts.match("<kind>/#/comments/#"));
+    try testing.expect(!parts.match("proposals/#/comments/#"));
+    try testing.expect(!parts.match("issues/#/comments"));
+    try testing.expect(!parts.match("issues/#/comments/#/resolved"));
     try testing.expectEqual(13, parts.number(1));
-    const named = (try Parts.of(arena.allocator(), "/api/items/x")) orelse return error.TestUnexpectedResult;
-    try testing.expect(!named.match("items/#"));
-    try testing.expect(named.match("items/*"));
+    try testing.expectEqual(.issue, parts.kind());
+    const named = (try Parts.of(arena.allocator(), "/api/commands/x")) orelse return error.TestUnexpectedResult;
+    try testing.expect(!named.match("commands/#"));
+    try testing.expect(named.match("commands/*"));
+    try testing.expect(!named.match("<kind>/*"));
+    try testing.expectEqual(null, named.kind());
     try testing.expectEqual(null, try Parts.of(arena.allocator(), "/api/a/b/c/d/e/f/g"));
 }
 
