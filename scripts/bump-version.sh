@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Bump lh's version, then build, test, commit and tag it.
+# Bump lh's version, then build, test, commit, tag and push it.
 # Usage: scripts/bump-version.sh <major|minor|patch>
 #
 # build.zig.zon is the only place the version is written; `lh version` and
-# .localhub/config read it at build time. Nothing is pushed.
+# .localhub/config read it at build time. Pushing the tag starts the release
+# build on GitHub.
 
 set -euo pipefail
 
@@ -89,5 +90,9 @@ git tag -a "$tag" -m "lh $next"
 trap - ERR INT TERM
 rm -f "$backup"
 
-echo "Committed and tagged $tag. To publish:"
-echo "  git push origin main $tag"
+echo "Committed and tagged $tag."
+
+# Both or neither: a tag must not reach GitHub without its commit on main.
+push=(git push --atomic origin main "$tag")
+"${push[@]}" || fail "not pushed; $tag is only here. To push it: ${push[*]}"
+echo "Pushed main and $tag."
