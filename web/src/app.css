@@ -2184,6 +2184,56 @@ body:has(.floating-bar) .side {
 .code-table tbody + tbody {
   border-top: 8px solid var(--soft);
 }
+/* The row of buttons stands between hunks in place of the space. */
+.code-table .diff-gap,
+.code-table .diff-gap + tbody {
+  border-top: 0;
+}
+.diff-expander {
+  background: color-mix(in srgb, var(--signal) 8%, transparent);
+  color: var(--muted);
+}
+.code-table .expander-buttons {
+  padding: 0;
+  white-space: nowrap;
+}
+.expander-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 21px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  vertical-align: top;
+  cursor: pointer;
+}
+.expander-buttons button::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: var(--arrow) center / contain no-repeat;
+}
+.expander-buttons button:hover,
+.expander-buttons button:focus-visible {
+  background: color-mix(in srgb, var(--signal) 18%, transparent);
+  color: var(--ink);
+}
+.expander-buttons button:disabled {
+  cursor: progress;
+}
+.expand-down {
+  --arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 14 3 9h3.5V2h3v7H13Z'/></svg>");
+}
+.expand-up {
+  --arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 2l5 5H9.5v7h-3V7H3Z'/></svg>");
+}
+.expand-all {
+  --arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 0l4.5 4.5H9.5v7h3L8 16l-4.5-4.5h3v-7h-3Z'/></svg>");
+}
 .diff-added {
   background: color-mix(in srgb, var(--open) 11%, transparent);
 }
