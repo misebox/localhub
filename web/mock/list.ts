@@ -17,7 +17,6 @@ export function listItems(items: readonly Summary[], params: URLSearchParams) {
 
   const matching = items.filter(
     (item) =>
-      item.kind === params.get("kind") &&
       item.title.toLowerCase().includes((params.get("q") ?? "").toLowerCase()) &&
       hasVerdict(item, params.get("verdict") ?? "") &&
       hasType(item, params.get("type") ?? "") &&

@@ -108,11 +108,11 @@ export function listHref(kind: ItemKind, query: Partial<ListQuery>): string {
 
 export function listApiPath(kind: ItemKind, query: Partial<ListQuery>): string {
   const { state, q, verdict, type, labels, sort, dir, page, view } = { ...DEFAULT_QUERY, ...query };
-  const params = new URLSearchParams({ kind, state, q, verdict, type, sort, dir });
+  const params = new URLSearchParams({ state, q, verdict, type, sort, dir });
   for (const label of labels) params.append("label", label);
   if (view === "tree") params.set("perPage", "all");
   else params.set("page", String(page));
-  return `/api/items?${params}`;
+  return `/api${LISTS[kind].path}?${params}`;
 }
 
 /** The columns, with those that a list can sort by marked. */

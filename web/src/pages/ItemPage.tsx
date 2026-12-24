@@ -1,7 +1,8 @@
 import type { JSX } from "@solidjs/web";
 import { useLocation, useNavigate, useParams } from "@solidjs/router";
-import { createEffect, For, Loading, Show, type Accessor } from "solid-js";
-import type { Item, Proposal } from "../api/types.ts";
+import { createEffect, createMemo, For, Loading, Show, type Accessor } from "solid-js";
+import { ApiError, getJson } from "../api/client.ts";
+import type { Item, ItemKind, Proposal } from "../api/types.ts";
 import { CommitList } from "../components/CommitList.tsx";
 import { Tabs } from "../components/Tabs.tsx";
 import { ConflictsView } from "../conflicts/ConflictsView.tsx";
@@ -16,36 +17,63 @@ import { ProposalFiles } from "../item/ProposalFiles.tsx";
 import { ProposalPanel } from "../item/ProposalPanel.tsx";
 import { ProposalSide } from "../item/ProposalSide.tsx";
 import { isSideFolded, setSideFolded } from "../item/sideFold.ts";
-import { itemHref } from "../paths.ts";
-import { to } from "../project.ts";
+import { itemApiPath, itemHref } from "../paths.ts";
 import { Alert, Skeleton } from "../ui";
 
+export function IssueLayout(props: { children?: JSX.Element }) {
+  return <ItemLayout kind="issue">{props.children}</ItemLayout>;
+}
+
+export function ProposalLayout(props: { children?: JSX.Element }) {
+  return <ItemLayout kind="proposal">{props.children}</ItemLayout>;
+}
+
+/** The page of "/3", which does not tell the kind: it goes on to "/issues/3" or "/proposals/3". */
+export function ItemByNumberPage() {
+  const params = useParams<{ id: string; rest?: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const page = createMemo(async () => {
+    const [id, rest] = [Number(params.id), params.rest ? `/${params.rest}` : ""];
+    return itemHref(await findKind(id), id, rest);
+  });
+  createEffect(page, (href) =>
+    navigate(`${href}${location.search}${location.hash}`, { replace: true }),
+  );
+  return (
+    <Loading fallback={<Skeleton height="16rem" />}>
+      <a href={page()}>#{params.id}</a>
+    </Loading>
+  );
+}
+
+/** A number that no item has is a proposal too; its page tells that there is none. */
+async function findKind(id: number): Promise<ItemKind> {
+  try {
+    return (await getJson<Item>(itemApiPath("issue", id))).kind;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "not_found") return "proposal";
+    throw error;
+  }
+}
+
 /** The title and the tabs of an item, around the page of a tab. */
-export function ItemLayout(props: { children?: JSX.Element }) {
+function ItemLayout(props: { kind: ItemKind; children?: JSX.Element }) {
   const params = useParams<{ project: string; id: string }>();
   return (
     <Show when={params.id ? { project: params.project, id: params.id } : null} keyed>
-      {(at) => <ItemFrame id={at.id}>{props.children}</ItemFrame>}
+      {(at) => (
+        <ItemFrame kind={props.kind} id={Number(at.id)}>
+          {props.children}
+        </ItemFrame>
+      )}
     </Show>
   );
 }
 
 /** One item; another id or project gets a new one, so that no draft moves to it. */
-function ItemFrame(props: { id: string; children?: JSX.Element }) {
-  const session = createItemSession(() => props.id);
-  const location = useLocation();
-  const navigate = useNavigate();
-  // "/3" and the other kind's page of the number go on to the page of the item's kind.
-  createEffect(
-    () => session.item.kind,
-    (kind) => {
-      if (!kind) return;
-      const rest = location.pathname.slice(to("").length).replace(/^(\/\w+)?\/\d+/, "");
-      const href = itemHref(kind, Number(props.id), rest);
-      if (location.pathname === href) return;
-      navigate(`${href}${location.search}${location.hash}`, { replace: true });
-    },
-  );
+function ItemFrame(props: { kind: ItemKind; id: number; children?: JSX.Element }) {
+  const session = createItemSession((rest) => itemApiPath(props.kind, props.id, rest));
   return (
     <ItemContext value={session}>
       <Loading fallback={<Skeleton height="16rem" />}>
@@ -184,11 +212,7 @@ export function ConflictsPage() {
 
 function OfProposal(props: { children: (proposal: Accessor<Proposal>) => JSX.Element }) {
   const session = useItem();
-  return (
-    <Show when={asProposal(session.item)} fallback={<p class="muted">Only proposals have this.</p>}>
-      {(proposal) => props.children(proposal)}
-    </Show>
-  );
+  return <Show when={asProposal(session.item)}>{(proposal) => props.children(proposal)}</Show>;
 }
 
 function asIssue(item: Item) {

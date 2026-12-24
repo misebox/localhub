@@ -144,7 +144,7 @@ export const CHANGES: Record<string, Changes> = {
       40,
       (n) => `export type Field${n} = { id: string; value${n}: number };`,
     ),
-    "docs/api-reference.md": numbered(1200, (n) => `- \`GET /items/${n}\`: item ${n}`),
+    "docs/api-reference.md": numbered(1200, (n) => `- \`GET /orders/${n}\`: order ${n}`),
   },
   "Add the form": { "src/login.ts": "export async function signIn() {}\n" },
   "Add the login form": {

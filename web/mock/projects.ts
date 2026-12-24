@@ -94,10 +94,10 @@ export function createMockServer(): Handle {
     const read = async <T>(path: string): Promise<T> =>
       (await (await project.handle(new Request(`http://localhost/api/${path}`))).json()) as T;
     const repository = await read<{ name: string }>("repository");
-    const issues = await read<ItemList<IssueSummary>>("items?kind=issue&state=open");
-    const proposals = await read<ItemList<ProposalSummary>>("items?kind=proposal&state=open");
+    const issues = await read<ItemList<IssueSummary>>("issues?state=open");
+    const proposals = await read<ItemList<ProposalSummary>>("proposals?state=open");
     const latest = await read<ItemList<IssueSummary>>(
-      "items?kind=issue&state=all&sort=updatedAt&dir=desc&perPage=1",
+      "issues?state=all&sort=updatedAt&dir=desc&perPage=1",
     );
     return {
       name: project.name,
@@ -341,7 +341,7 @@ function sampleActivity(): ActivityEntry[] {
     {
       at: utcBefore(2),
       method: "PUT",
-      path: "/api/projects/example/items/3/state",
+      path: "/api/projects/example/issues/3/state",
       status: 200,
       ms: 8,
       project: "example",
@@ -349,7 +349,7 @@ function sampleActivity(): ActivityEntry[] {
     {
       at: utcBefore(5),
       method: "POST",
-      path: "/api/projects/example/items/3/comments",
+      path: "/api/projects/example/issues/3/comments",
       status: 201,
       ms: 12,
       project: "example",
@@ -357,7 +357,7 @@ function sampleActivity(): ActivityEntry[] {
     {
       at: utcBefore(9),
       method: "GET",
-      path: "/api/projects/my-app/items/99",
+      path: "/api/projects/my-app/issues/99",
       status: 404,
       ms: 1,
       project: "my-app",

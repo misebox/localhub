@@ -48,7 +48,7 @@ pub const Entry = struct {
         return projectOf(entry.path());
     }
 
-    /// "16:05:12 PUT /api/projects/x/items/12/state 200 8ms\n" in `buffer`, with `time` the local "HH:MM:SS".
+    /// "16:05:12 PUT /api/projects/x/issues/12/state 200 8ms\n" in `buffer`, with `time` the local "HH:MM:SS".
     pub fn line(entry: *const Entry, buffer: []u8, time: []const u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{s} {t} {s} {d} {d}ms\n", .{ time, entry.method, entry.path(), entry.status, entry.ms }) catch buffer;
     }
@@ -128,8 +128,8 @@ test isLogged {
 
 test "Entry.line" {
     var buffer: [512]u8 = undefined;
-    const put: Entry = .init(0, .PUT, "/api/projects/localhub/items/12/state", .ok, 8);
-    try std.testing.expectEqualStrings("16:05:12 PUT /api/projects/localhub/items/12/state 200 8ms\n", put.line(&buffer, "16:05:12"));
+    const put: Entry = .init(0, .PUT, "/api/projects/localhub/issues/12/state", .ok, 8);
+    try std.testing.expectEqualStrings("16:05:12 PUT /api/projects/localhub/issues/12/state 200 8ms\n", put.line(&buffer, "16:05:12"));
     const auth: Entry = .init(0, .GET, "/auth/0123456789abcdef", .forbidden, 0);
     try std.testing.expectEqualStrings("16:05:12 GET /auth/… 403 0ms\n", auth.line(&buffer, "16:05:12"));
     var long_path: [301]u8 = undefined;
@@ -140,7 +140,7 @@ test "Entry.line" {
 }
 
 test projectOf {
-    try std.testing.expectEqualStrings("x", projectOf("/api/projects/x/items/1").?);
+    try std.testing.expectEqualStrings("x", projectOf("/api/projects/x/issues/1").?);
     try std.testing.expectEqualStrings("x", projectOf("/api/projects/x").?);
     try std.testing.expectEqualStrings("y", projectOf("/projects/y/files/3/a.png").?);
     try std.testing.expectEqual(null, projectOf("/api/projects"));
@@ -155,8 +155,8 @@ test Log {
     const arena = arena_state.allocator();
     var log: Log = try .init(arena, 3);
     try std.testing.expectEqual(0, (try log.list(arena, io, null)).len);
-    log.add(io, .init(1, .POST, "/api/projects/a/items", .created, 1));
-    log.add(io, .init(2, .PUT, "/api/projects/b/items/1/state", .ok, 2));
+    log.add(io, .init(1, .POST, "/api/projects/a/issues", .created, 1));
+    log.add(io, .init(2, .PUT, "/api/projects/b/issues/1/state", .ok, 2));
     log.add(io, .init(3, .PATCH, "/api/global-settings", .ok, 3));
     log.add(io, .init(4, .DELETE, "/api/projects/a/labels/x", .ok, 4));
 

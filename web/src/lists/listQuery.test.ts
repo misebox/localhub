@@ -61,6 +61,11 @@ test("only issues have a type filter, which goes to the API", () => {
   expect(listApiPath("issue", { type: "bug" })).toContain("type=bug");
 });
 
+test("each kind has its own list in the API", () => {
+  expect(listApiPath("issue", {})).toStartWith("/api/issues?state=open&");
+  expect(listApiPath("proposal", {})).toStartWith("/api/proposals?state=open&");
+});
+
 test("unknown values fall back to the defaults", () => {
   const search = "?state=draft&verdict=approved&type=task&sort=verdict&dir=up&page=-2";
   expect(parseListQuery("issue", search)).toEqual(defaults);

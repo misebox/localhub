@@ -14,7 +14,7 @@ interface IssuePickerProps {
 
 /** Finds an issue by its number or title. */
 export function IssuePicker(props: IssuePickerProps) {
-  const issues = createRemote<ItemList<IssueSummary>>(() => "/api/items?kind=issue&perPage=all");
+  const issues = createRemote<ItemList<IssueSummary>>(() => "/api/issues?perPage=all");
   const [query, setQuery] = createSignal("");
   const found = () => findIssues(issues().items, query(), props.excluded);
   return (

@@ -11,6 +11,7 @@ import type {
   FileContent,
   IssueType,
   ItemEvent,
+  ItemKind,
   Proposal,
   ProposalDiff,
   RemoteBranches,
@@ -61,6 +62,12 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 type Body = Record<string, unknown>;
 
+/** The kind of item under "/api/issues" and "/api/proposals". */
+const KINDS: ReadonlyMap<string, ItemKind> = new Map([
+  ["issues", "issue"],
+  ["proposals", "proposal"],
+]);
+
 /** The branches of the remote "origin", as if it was fetched. */
 const REMOTE_BRANCHES: RemoteBranches = { remote: "origin", branches: [BASE_BRANCH, "release"] };
 
@@ -87,6 +94,14 @@ export function createMockApi(
     const item = items.find((i) => i.id === id);
     if (!item) throw new RequestError(404, "not_found", `There is no #${id}`);
     return item;
+  };
+  /** The other kind is not found, as in the real API. */
+  const findItemOf = (kind: ItemKind, id: number): ItemRecord => {
+    const item = findItem(id);
+    if (item.kind === kind) return item;
+    const names = { issue: "an issue", proposal: "a proposal" };
+    const message = `#${id} is ${names[item.kind]}, not ${names[kind]}`;
+    throw new RequestError(404, "not_found", message);
   };
   const kindOf = (id: number) => items.find((i) => i.id === id)?.kind;
 
@@ -261,9 +276,6 @@ export function createMockApi(
 
   function setLabels(item: ItemRecord, body: Body): Response {
     checkNotDeleted(item);
-    if (item.kind !== "issue") {
-      throw new RequestError(400, "invalid_request", `#${item.id} is not an issue`);
-    }
     const names = readNames(body.labels);
     const kept = item.labels.filter((label) => names.some((name) => sameName(name, label.name)));
     for (const label of item.labels.filter((one) => !kept.includes(one))) {
@@ -650,7 +662,7 @@ export function createMockApi(
   }
 
   function setBlocked(item: ItemRecord, body: Body): Response {
-    checkKind(item, "issue");
+    checkNotDeleted(item);
     if (!isOpen(item)) throw invalidState(item, "only an open issue can be blocked");
     if (body.blockedReason === null) {
       if (item.blockedReason === null) throw invalidState(item, "it is not blocked");
@@ -665,7 +677,7 @@ export function createMockApi(
   }
 
   function setDraft(item: ItemRecord, body: Body): Response {
-    checkKind(item, "proposal");
+    checkNotDeleted(item);
     if (typeof body.isDraft !== "boolean") {
       throw new RequestError(400, "invalid_request", "isDraft must be true or false");
     }
@@ -679,7 +691,7 @@ export function createMockApi(
   }
 
   function setBranch(item: ItemRecord, body: Body): Response {
-    checkKind(item, "proposal");
+    checkNotDeleted(item);
     const branch = requireText(body, "branch");
     if (!isOpen(item)) throw invalidState(item, "only an open proposal can get another branch");
     if (branch === item.branch) throw invalidState(item, "nothing to change");
@@ -703,7 +715,7 @@ export function createMockApi(
   }
 
   function setBase(item: ItemRecord, body: Body): Response {
-    checkKind(item, "proposal");
+    checkNotDeleted(item);
     const base = requireText(body, "baseBranch");
     if (!repository.branches.has(base)) {
       throw new RequestError(400, "invalid_request", `branch ${base} does not exist`);
@@ -735,9 +747,6 @@ export function createMockApi(
 
   function setType(item: ItemRecord, body: Body): Response {
     checkNotDeleted(item);
-    if (item.kind !== "issue") {
-      throw new RequestError(400, "invalid_request", `#${item.id} is not an issue`);
-    }
     const type = readIssueType(body.issueType);
     if (type === item.issueType) return changed(item);
     item.issueType = type;
@@ -1175,6 +1184,87 @@ export function createMockApi(
     return new Response(attachment.content, { headers });
   }
 
+  /** What only issues have; null if it is none of it. */
+  async function answerIssue(
+    item: ItemRecord,
+    request: Request,
+    part = "",
+    number = "",
+  ): Promise<Response | null> {
+    const readBody = async () => (await request.json()) as Body;
+    const isLinked = request.method === "PUT";
+    switch (`${request.method} ${part}${number && " :number"}`) {
+      case "PUT blocked":
+        return setBlocked(item, await readBody());
+      case "PUT type":
+        return setType(item, await readBody());
+      case "PUT labels":
+        return setLabels(item, await readBody());
+      case "PUT dependencies :number":
+      case "DELETE dependencies :number":
+        return setLink(item, "dependsOn", Number(number), isLinked);
+      case "PUT related :number":
+      case "DELETE related :number":
+        return setLink(item, "related", Number(number), isLinked);
+      case "PUT parent :number":
+      case "DELETE parent :number":
+        setParent(item, findItem(Number(number)), isLinked);
+        return saved(item);
+      case "PUT sub-issues :number":
+      case "DELETE sub-issues :number":
+        setParent(findItem(Number(number)), item, isLinked);
+        return saved(item);
+    }
+    return null;
+  }
+
+  /** What only proposals have; null if it is none of it. */
+  async function answerProposal(
+    item: ItemRecord,
+    request: Request,
+    part = "",
+    detail = "",
+  ): Promise<Response | null> {
+    const readBody = async () => (await request.json()) as Body;
+    const readConflictBody = async () => (await request.json()) as ConflictResolution;
+    switch (`${request.method} ${part}${detail && ` ${detail}`}`) {
+      case "GET diff":
+        return Response.json(viewDiff(item, new URL(request.url).searchParams));
+      case "GET conflicts":
+        return Response.json(viewConflicts(item));
+      case "GET remote-branches":
+        return Response.json(REMOTE_BRANCHES);
+      case "POST conflicts preview":
+        return previewResolution(item, await readConflictBody());
+      case "POST conflicts resolution":
+        return commitResolution(item, await readConflictBody());
+      case "POST check":
+        return startCheck(item);
+      case "POST verdicts":
+        checkNotDeleted(item);
+        return judge(item, await readBody());
+      case "POST merge":
+        checkNotDeleted(item);
+        return merge(item, await readBody());
+      case "POST update":
+        checkNotDeleted(item);
+        return update(item, await readBody());
+      case "POST publish":
+        checkNotDeleted(item);
+        return publish(item, await readBody());
+      case "PUT draft":
+        return setDraft(item, await readBody());
+      case "PUT branch":
+        return setBranch(item, await readBody());
+      case "PUT base":
+        return setBase(item, await readBody());
+      case `PUT issues ${detail}`:
+      case `DELETE issues ${detail}`:
+        return setLink(item, "issues", Number(detail), request.method === "PUT");
+    }
+    return null;
+  }
+
   async function route(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const [root, resource, id, part, number, action, detail] = url.pathname.split("/").slice(1);
@@ -1211,8 +1301,6 @@ export function createMockApi(
       case "DELETE patterns":
         memory.forget(id ?? "");
         return changes(memory.list());
-      case "POST issues":
-        return createIssue((await request.json()) as Body);
       case "GET labels":
         return Response.json(labels.list());
       case "POST labels":
@@ -1236,37 +1324,26 @@ export function createMockApi(
     if (resource === "tree") return Response.json(viewTree(url.searchParams));
     if (resource === "blob") return Response.json(viewFile(url.searchParams));
     if (resource === "raw") return sendRaw(url.searchParams);
-    if (resource === "proposals" && request.method === "GET") {
-      const item = findItem(Number(id));
-      if (part === "diff") return Response.json(viewDiff(item, url.searchParams));
-      if (part === "conflicts") return Response.json(viewConflicts(item));
-      if (part === "remote-branches") return Response.json(REMOTE_BRANCHES);
-    }
-    if (resource === "proposals" && request.method === "POST") {
-      if (!id) return createProposal((await request.json()) as Body);
-      const item = findItem(Number(id));
-      if (part === "conflicts") {
-        const resolution = (await request.json()) as ConflictResolution;
-        if (number === "preview") return previewResolution(item, resolution);
-        if (number === "resolution") return commitResolution(item, resolution);
-      }
-      if (part === "check") return startCheck(item);
-      checkNotDeleted(item);
-      const body = (await request.json()) as Body;
-      if (part === "verdicts") return judge(item, body);
-      if (part === "merge") return merge(item, body);
-      if (part === "update") return update(item, body);
-      if (part === "publish") return publish(item, body);
-    }
-    if (resource !== "items") throw noSuchPage(url);
+    const kind = KINDS.get(resource ?? "");
+    if (!kind) throw noSuchPage(url);
+    const readBody = async () => (await request.json()) as Body;
     if (!id) {
-      const summaries = items.filter((i) => !i.isDeleted).map((i) => viewSummary(i, items));
+      if (request.method === "POST") {
+        return kind === "issue" ? createIssue(await readBody()) : createProposal(await readBody());
+      }
+      const summaries = items
+        .filter((i) => i.kind === kind && !i.isDeleted)
+        .map((i) => viewSummary(i, items));
       return Response.json(listItems(summaries, url.searchParams));
     }
 
-    const item = findItem(Number(id));
+    const item = findItemOf(kind, Number(id));
+    const ofKind =
+      kind === "issue"
+        ? await answerIssue(item, request, part, number)
+        : await answerProposal(item, request, part, number);
+    if (ofKind) return ofKind;
     if (request.method === "POST" && part === "attachments") return attach(item, url, request);
-    const readBody = async () => (await request.json()) as Body;
     const name = [request.method, part, number && ":number", action, detail && ":kind"]
       .filter(Boolean)
       .join(" ");
@@ -1279,35 +1356,6 @@ export function createMockApi(
         return deleteItem(item);
       case "PUT state":
         return changeState(item, await readBody());
-      case "PUT blocked":
-        return setBlocked(item, await readBody());
-      case "PUT draft":
-        return setDraft(item, await readBody());
-      case "PUT branch":
-        return setBranch(item, await readBody());
-      case "PUT base":
-        return setBase(item, await readBody());
-      case "PUT type":
-        return setType(item, await readBody());
-      case "PUT labels":
-        return setLabels(item, await readBody());
-      case "PUT dependencies :number":
-      case "DELETE dependencies :number":
-        return setLink(item, "dependsOn", Number(number), request.method === "PUT");
-      case "PUT related :number":
-      case "DELETE related :number":
-        return setLink(item, "related", Number(number), request.method === "PUT");
-      case "PUT parent :number":
-      case "DELETE parent :number":
-        setParent(item, findItem(Number(number)), request.method === "PUT");
-        return saved(item);
-      case "PUT sub-issues :number":
-      case "DELETE sub-issues :number":
-        setParent(findItem(Number(number)), item, request.method === "PUT");
-        return saved(item);
-      case "PUT issues :number":
-      case "DELETE issues :number":
-        return setLink(item, "issues", Number(number), request.method === "PUT");
       case "POST ask":
         return askAgent(item, await readBody());
       case "DELETE ask":
@@ -1412,14 +1460,6 @@ function answerUpdate(
 
 function isOpen(item: ItemRecord): boolean {
   return item.state === "open";
-}
-
-function checkKind(item: ItemRecord, kind: ItemRecord["kind"]): void {
-  checkNotDeleted(item);
-  if (item.kind !== kind) {
-    const name = kind === "issue" ? "an issue" : "a proposal";
-    throw new RequestError(400, "invalid_request", `#${item.id} is not ${name}`);
-  }
 }
 
 function checkHasBranch(item: ItemRecord): void {

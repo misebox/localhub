@@ -117,7 +117,7 @@ test("a required trigger that matches stops a merge until the newest commit pass
   expect(check()?.state).toBe("running");
   expect(check()?.isRequired).toBe(true);
   api.wait();
-  const failed = (await api.send("GET", "items/118")).body as Proposal;
+  const failed = (await api.send("GET", "proposals/118")).body as Proposal;
   const failedCheck = failed.jobs.find((job) => job.trigger === "check");
   expect(failedCheck?.state).toBe("failed");
   expect(failedCheck?.runs.map((run) => run.name)).toEqual(["broken"]);
@@ -145,7 +145,8 @@ test("a required trigger that matches stops a merge until the newest commit pass
 test("a run of a trigger has its name, and a closed proposal runs the triggers on closed", async () => {
   const api = createApi();
   await api.send("POST", "triggers", { name: "bye", events: ["closed"], commands: ["test"] });
-  const closed = (await api.send("PUT", "items/118/state", { state: "closed" })).body as Proposal;
+  const closed = (await api.send("PUT", "proposals/118/state", { state: "closed" }))
+    .body as Proposal;
   const bye = closed.jobs.find((job) => job.trigger === "bye");
   expect(bye?.event).toBe("closed");
   const run = (await api.send("GET", `runs/${bye?.runs[0]?.id}`)).body as RunWithLog;
@@ -159,7 +160,7 @@ test("deleting an open proposal runs the triggers on closed", async () => {
   const { branches } = (await api.send("GET", "branches")).body as { branches: Branch[] };
   const free = branches.find(({ issue, proposal }) => issue !== null && proposal === null);
   const made = (await api.send("POST", "proposals", { branch: free?.name })).body as Proposal;
-  const deleted = (await api.send("DELETE", `items/${made.id}`)).body as Proposal;
+  const deleted = (await api.send("DELETE", `proposals/${made.id}`)).body as Proposal;
   expect(deleted.isDeleted).toBe(true);
   expect(deleted.jobs.some((job) => job.trigger === "bye")).toBe(true);
 });
@@ -186,7 +187,7 @@ test("a trigger with two events keeps the newest job of each", async () => {
     verdict: "approved",
     commit: checked.headCommit,
   });
-  const approved = (await api.send("GET", "items/118")).body as Proposal;
+  const approved = (await api.send("GET", "proposals/118")).body as Proposal;
   const jobs = approved.jobs.filter((job) => job.trigger === "both");
   expect(jobs.map((job) => [job.event, job.state])).toEqual([
     ["proposal", "succeeded"],

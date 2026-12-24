@@ -580,7 +580,7 @@ has "#2 is deleted"
 # The same through the API, by the one who wrote it.
 http 200 POST $api/proposals '{"branch":"open-work","title":"Unwanted again","issues":[]}'
 id=$(grep -o '"id":[0-9]*' "$out" | head -1 | cut -d: -f2)
-http 200 DELETE "$api/items/$id"
+http 200 DELETE "$api/proposals/$id"
 wait_for "Trigger nod on closed: succeeded" "$lh" pr show "$id"
 git switch -q main
 stop_serve

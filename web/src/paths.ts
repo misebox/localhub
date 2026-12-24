@@ -28,7 +28,12 @@ export function itemPath(kind: ItemKind, id: number, rest = ""): string {
   return `/${kind}s/${id}${rest}`;
 }
 
-/** That of the current project. */
+/** The item in the API, or what is under it: "/api/issues/3/revisions". */
+export function itemApiPath(kind: ItemKind, id: number, rest = ""): string {
+  return `/api${itemPath(kind, id, rest)}`;
+}
+
+/** The page of an item in the current project. */
 export function itemHref(kind: ItemKind, id: number, rest = ""): string {
   return to(itemPath(kind, id, rest));
 }

@@ -90,7 +90,7 @@ lacks "cdn.jsdelivr.net"
 good_cookie=$cookie
 cookie=""
 http 401 GET /
-http 401 GET $api/items?kind=issue
+http 401 GET $api/issues
 has '"code":"unauthorized"'
 http 303 GET "/auth/$token?next=/issues"
 has "location: /issues"
@@ -105,7 +105,7 @@ host="evil.example:$port"
 http 403 GET /
 host="127.0.0.1:$port"
 origin="http://evil.example"
-http 403 POST $api/items/1/ask "{}"
+http 403 POST $api/issues/1/ask "{}"
 has '"code":"forbidden_origin"'
 origin="http://$host"
 
@@ -114,21 +114,20 @@ ok "$lh" issue create "First" --body "See \`code\` and #2"
 ok "$lh" issue create "Second" --depends 1
 http 200 GET $api/repository
 has '"name":"serve","userName":"e2e","settings":{"baseBranch":"main"'
-http 200 GET "$api/items?kind=issue&sort=title&dir=asc&perPage=1"
+http 200 GET "$api/issues?sort=title&dir=asc&perPage=1"
 has '"title":"First"'
 lacks '"title":"Second"'
 has '"total":2,"counts":{"open":2,"closed":0,"all":2}'
-http 400 GET $api/items
-http 400 GET "$api/items?kind=issue&page=x"
-http 400 GET "$api/items?kind=issue&state=blocked"
-http 200 GET $api/items/1
+http 400 GET "$api/issues?page=x"
+http 400 GET "$api/issues?state=blocked"
+http 200 GET $api/issues/1
 has '"bodyHtml":"<p>See <code>code</code> and <a href=\"/projects/serve/issues/2\">#2</a></p>"'
 has '"dependents":[{"id":2,"title":"Second","state":"open","mark":null}]'
-http 404 GET $api/items/99
+http 404 GET $api/issues/99
 has '{"error":{"code":"not_found","message":"there is no #99"}}'
 http 404 GET $api/nothing
 
-http 200 PATCH $api/items/1 '{"title":"Renamed","body":"New","revision":0}'
+http 200 PATCH $api/issues/1 '{"title":"Renamed","body":"New","revision":0}'
 has '"title":"Renamed"'
 ok "$lh" issue show 1 --json
 has '"title":"Renamed"'
@@ -141,71 +140,72 @@ has "/auth/$token?next=/projects/serve/issues/1"
 ok "$lh" issue list --web --no-open
 has "next=/projects/serve/issues%3Fstate%3Dopen"
 ng "$lh" issue show 99 --web --no-open
-http 409 PATCH $api/items/1 '{"title":"Again","body":"New","revision":0}'
+http 409 PATCH $api/issues/1 '{"title":"Again","body":"New","revision":0}'
 has '"code":"edit_conflict"'
-http 400 PATCH $api/items/1 '{"title":'
-http 200 GET $api/items/1/revisions
+http 400 PATCH $api/issues/1 '{"title":'
+http 200 GET $api/issues/1/revisions
 has '"title":"First"'
-http 200 PUT $api/items/1/blocked '{"blockedReason":"waiting"}'
+http 200 PUT $api/issues/1/blocked '{"blockedReason":"waiting"}'
 has '"state":"open"'
 has '"blockedReason":"waiting"'
-http 200 GET "$api/items?kind=issue&state=open&perPage=all"
+http 200 GET "$api/issues?state=open&perPage=all"
 has '"blockedReason":"waiting","blockedBy":[]'
 has '"blockedReason":null,"blockedBy":[1]'
-http 400 PUT $api/items/1/draft '{"isDraft":true}'
-http 409 PUT $api/items/1/state '{"state":"open"}'
-http 400 PUT $api/items/1/state '{"state":"blocked"}'
-http 200 PUT $api/items/1/blocked '{"blockedReason":null}'
+http 404 PUT $api/issues/1/draft '{"isDraft":true}'
+has "no such page"
+http 409 PUT $api/issues/1/state '{"state":"open"}'
+http 400 PUT $api/issues/1/state '{"state":"blocked"}'
+http 200 PUT $api/issues/1/blocked '{"blockedReason":null}'
 has '"blockedReason":null'
-http 409 DELETE $api/items/1
+http 409 DELETE $api/issues/1
 has '"code":"has_dependents"'
-http 400 PUT $api/items/1/dependencies/2
+http 400 PUT $api/issues/1/dependencies/2
 has "already depends on #1"
-http 200 DELETE $api/items/2/dependencies/1
+http 200 DELETE $api/issues/2/dependencies/1
 has '"dependsOn":[]'
-http 200 PUT $api/items/2/dependencies/1
+http 200 PUT $api/issues/2/dependencies/1
 has '"dependsOn":[{"id":1,'
-http 404 PUT $api/items/2/dependencies/99
-http 200 GET "$api/items?kind=issue&perPage=all"
+http 404 PUT $api/issues/2/dependencies/99
+http 200 GET "$api/issues?perPage=all"
 has '"dependsOn":[1],"waitsFor":[1]'
-http 200 PUT $api/items/2/related/1
+http 200 PUT $api/issues/2/related/1
 has '"related":[{"id":1,'
-http 200 GET $api/items/1
+http 200 GET $api/issues/1
 has '"related":[{"id":2,'
-http 200 DELETE $api/items/1/related/2
+http 200 DELETE $api/issues/1/related/2
 has '"related":[]'
 # A refused change leaves nothing behind, not even the lock.
 ok "$lh" issue show 1
 has "open issue"
 
-http 200 POST $api/items/1/comments '{"body":"**Hi** あ"}'
+http 200 POST $api/issues/1/comments '{"body":"**Hi** あ"}'
 has '"bodyHtml":"<p><strong>Hi</strong> あ</p>"'
-http 200 POST $api/items/1/comments '{"body":"Reply","parent":1}'
+http 200 POST $api/issues/1/comments '{"body":"Reply","parent":1}'
 has '"number":2,"parent":1'
-http 400 POST $api/items/1/comments '{"body":" "}'
-http 200 PATCH $api/items/1/comments/1 '{"body":"Edited","revision":0}'
-http 200 GET "$api/items/1/revisions?comment=1"
+http 400 POST $api/issues/1/comments '{"body":" "}'
+http 200 PATCH $api/issues/1/comments/1 '{"body":"Edited","revision":0}'
+http 200 GET "$api/issues/1/revisions?comment=1"
 has '"title":null,"body":"**Hi** あ"'
-http 200 PUT $api/items/1/comments/1/resolved '{"resolved":true}'
+http 200 PUT $api/issues/1/comments/1/resolved '{"resolved":true}'
 has '"isResolved":true'
-http 200 DELETE $api/items/1/comments/2
+http 200 DELETE $api/issues/1/comments/2
 has '"body":null,"bodyHtml":null'
-http 200 PUT $api/items/1/reactions/ok
+http 200 PUT $api/issues/1/reactions/ok
 has '"reactions":[{"kind":"ok","authors":[{"kind":"human","name":"e2e"}]}]'
-http 200 DELETE $api/items/1/reactions/ok
-http 400 PUT $api/items/1/reactions/nope
-http 200 POST $api/items/1/ask '{"note":"look"}'
+http 200 DELETE $api/issues/1/reactions/ok
+http 400 PUT $api/issues/1/reactions/nope
+http 200 POST $api/issues/1/ask '{"note":"look"}'
 has '"kind":"asked"'
-http 409 POST $api/items/1/ask '{"note":""}'
-http 200 DELETE $api/items/1/ask
+http 409 POST $api/issues/1/ask '{"note":""}'
+http 200 DELETE $api/issues/1/ask
 # The pages edit what an agent wrote, but only the author deletes it.
 ok env LH_AGENT=helper "$lh" comment add 1 "From an agent"
-http 200 PATCH $api/items/1/comments/3 '{"body":"x","revision":0}'
-http 200 GET "$api/items/1/revisions?comment=3"
+http 200 PATCH $api/issues/1/comments/3 '{"body":"x","revision":0}'
+http 200 GET "$api/issues/1/revisions?comment=3"
 has '"replacedBy":{"kind":"human","name":"e2e"}'
-http 403 DELETE $api/items/1/comments/3
+http 403 DELETE $api/issues/1/comments/3
 has '"code":"not_author"'
-http 200 POST $api/items/1/comments '{"body":"<img src=\"/files/1/a.webp\" width=\"100\"> <img src=\"/files/1/a.webp\" onerror=\"x\">"}'
+http 200 POST $api/issues/1/comments '{"body":"<img src=\"/files/1/a.webp\" width=\"100\"> <img src=\"/files/1/a.webp\" onerror=\"x\">"}'
 has '"bodyHtml":"<p><img src=\"/projects/serve/files/1/a.webp\" alt=\"\" width=\"100\"> &lt;img src=&quot;/files/1/a.webp&quot; onerror=&quot;x&quot;&gt;</p>"'
 
 # changes_revision <what> <command>...: the revision changes soon after the
@@ -243,7 +243,7 @@ git switch -q -
 changes_revision "a deleted branch in a folder" git update-ref -d refs/heads/deeper/other
 
 # ── attachments ───────────────────────────────────────────────────────
-http 200 POST "$api/items/1/attachments?name=a%20b.md" '# Title'
+http 200 POST "$api/issues/1/attachments?name=a%20b.md" '# Title'
 has '"url":"/projects/serve/files/1/a%20b.md"'
 http 200 GET $api/attachments/1/preview
 has '"sourceHtml":"# Title","bodyHtml":"<h1>Title</h1>"'
@@ -272,11 +272,11 @@ git add __generated__ && git commit -qm "Rename"
 ok "$lh" pr create --title "Work"
 id=$("$lh" pr list | sed -n 's/.*#\([0-9]*\).*/\1/p' | head -n 1)
 head=$(git rev-parse work)
-http 200 PUT "$api/items/$id/issues/1"
+http 200 PUT "$api/proposals/$id/issues/1"
 has '"issues":[{"id":1,'
-http 200 DELETE "$api/items/$id/issues/1"
+http 200 DELETE "$api/proposals/$id/issues/1"
 has '"issues":[]'
-http 200 GET "$api/items/$id"
+http 200 GET "$api/proposals/$id"
 has "\"headCommit\":\"$head\""
 has '"mergeability":{"status":"mergeable","paths":[]}'
 http 200 GET "$api/proposals/$id/diff"
@@ -287,10 +287,26 @@ http 200 GET "$api/proposals/$id/diff?path=__generated__%2Fschema.ts"
 has '"files":[{"path":"__generated__/schema.ts"'
 has '"folded":null,"hunks":[{'
 http 404 GET "$api/proposals/$id/diff?path=nothing"
-http 200 POST "$api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":4}}"
+# An id is found only under its own kind, and so are the routes of one kind.
+for request in "GET issues/$id" "GET issues/$id/revisions" "PUT issues/$id/state" "PUT issues/$id/type" "DELETE issues/$id"; do
+    http 404 "${request% *}" "$api/${request#* }" '{}'
+    has "{\"error\":{\"code\":\"not_found\",\"message\":\"#$id is a proposal, not an issue\"}}"
+done
+for request in "GET proposals/1" "GET proposals/1/diff" "PUT proposals/1/draft" "POST proposals/1/comments" "POST proposals/1/merge" "POST proposals/1/check"; do
+    http 404 "${request% *}" "$api/${request#* }" '{}'
+    has '{"error":{"code":"not_found","message":"#1 is an issue, not a proposal"}}'
+done
+for request in "PUT proposals/$id/type" "PUT proposals/$id/dependencies/1" "PUT issues/1/base" "POST issues/1/verdicts" "GET items" "GET items/1" "PUT items/1/state"; do
+    http 404 "${request% *}" "$api/${request#* }" '{}'
+    has "no such page"
+done
+http 200 GET "$api/proposals?perPage=all"
+has "\"items\":[{\"id\":$id,\"kind\":\"proposal\""
+has '"total":1,'
+http 200 POST "$api/proposals/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":4}}"
 has '"currentLine":4,"isOutdated":false,"excerpt":[{"number":2,"html":"BRANCH"}'
-http 400 POST "$api/items/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":40}}"
-http 409 POST "$api/items/$id/comments" '{"body":"Why?","commit":"0000000","position":{"path":"list.txt","line":4}}'
+http 400 POST "$api/proposals/$id/comments" "{\"body\":\"Why?\",\"commit\":\"$head\",\"position\":{\"path\":\"list.txt\",\"line\":40}}"
+http 409 POST "$api/proposals/$id/comments" '{"body":"Why?","commit":"0000000","position":{"path":"list.txt","line":4}}'
 has '"code":"stale_commit"'
 
 http 200 GET $api/commits/"$head"
@@ -321,7 +337,7 @@ git checkout -q main
 printf 'zero\none\nMAIN\nthree\nfour\nfive\n' >list.txt
 git commit -qam "Change the list on main"
 base=$(git rev-parse main)
-http 200 GET "$api/items/$id"
+http 200 GET "$api/proposals/$id"
 has '"mergeability":{"status":"conflicting","paths":["list.txt"]}'
 http 200 GET "$api/proposals/$id/conflicts"
 has "\"headCommit\":\"$head\",\"baseCommit\":\"$base\""
@@ -354,7 +370,7 @@ http 409 POST "$api/proposals/$id/conflicts/resolution" "$resolution"
 has '"code":"stale_commit"'
 
 head=$(git rev-parse work)
-http 200 GET "$api/items/$id"
+http 200 GET "$api/proposals/$id"
 has '"isReplaced":false,"isMerge":false'
 has '"isReplaced":false,"isMerge":true'
 has '"mergeBlockers":[{"code":"not_approved",'
@@ -364,7 +380,7 @@ has '"code":"not_approved"'
 http 200 POST "$api/proposals/$id/verdicts" "{\"verdict\":\"approved\",\"commit\":\"$head\"}"
 has '"mergeBlockers":[]'
 echo dirty >>list.txt
-http 200 GET "$api/items/$id"
+http 200 GET "$api/proposals/$id"
 has '"mergeBlockers":[{"code":"uncommitted_changes","message":"main has uncommitted changes in '
 http 409 POST "$api/proposals/$id/merge" "$merge"
 has '"code":"uncommitted_changes"'
@@ -388,7 +404,7 @@ http 502 POST "$api/proposals/$id/publish" "{\"commit\":\"$head\",\"base\":\"rel
 has '"code":"publish_failed"'
 git remote remove origin
 mv "$work/bin/gh" "$work/gh-fail/gh.used"
-http 200 GET "$api/items/$id"
+http 200 GET "$api/proposals/$id"
 has '"publishedUrl":null'
 http 200 POST "$api/proposals/$id/merge" "$merge"
 has '"state":"closed"'
@@ -415,7 +431,7 @@ has '"outcome":"up_to_date","commit":null,"paths":[]'
 http 409 POST "$api/proposals/$uid/update" '{"commit":"0000000"}'
 has '"code":"stale_commit"'
 printf 'main\n' >main.txt && git add main.txt && git commit -qm "Add main.txt"
-http 200 GET "$api/items/$uid"
+http 200 GET "$api/proposals/$uid"
 has '"isBehindBase":true'
 echo dirty >>"$upd/update.txt"
 before=$(git rev-parse update)
@@ -428,7 +444,7 @@ has '"outcome":"merged","commit":"'"$(git rev-parse update)"'"'
 [ "$(git rev-parse update^2)" = "$(git rev-parse main)" ] || fail "the update is not a merge of main"
 [ -f "$upd/main.txt" ] || fail "the update did not change the files of the worktree"
 [ -z "$(git -C "$upd" status --porcelain)" ] || fail "the update left changes in the worktree"
-http 200 GET "$api/items/$uid"
+http 200 GET "$api/proposals/$uid"
 has '"isBehindBase":false'
 update_branch 200
 has '"outcome":"up_to_date"'
@@ -465,19 +481,19 @@ has "Add a form"
 lacks "Lost"
 lacks "Odd"
 issue=$("$lh" issue list | sed -n 's/.*#\([0-9]*\).*Add a form.*/\1/p')
-http 200 PUT "$api/items/$issue/type" '{"issueType":"feature"}'
+http 200 PUT "$api/issues/$issue/type" '{"issueType":"feature"}'
 has '"issueType":"feature"'
-http 200 GET "$api/items?kind=issue&type=feature&perPage=all"
+http 200 GET "$api/issues?type=feature&perPage=all"
 has '"title":"Add a form"'
-http 200 GET "$api/items?kind=issue&type=none&perPage=all"
+http 200 GET "$api/issues?type=none&perPage=all"
 lacks '"title":"Add a form"'
-http 200 PUT "$api/items/$issue/type" '{"issueType":null}'
+http 200 PUT "$api/issues/$issue/type" '{"issueType":null}'
 has '"issueType":null'
-http 200 PUT "$api/items/$issue/labels" '{"labels":["web","設計"]}'
+http 200 PUT "$api/issues/$issue/labels" '{"labels":["web","設計"]}'
 has '"labels":[{"name":"web","color":"red"},{"name":"設計","color":"teal"}]'
-http 200 GET "$api/items?kind=issue&label=WEB&label=%E8%A8%AD%E8%A8%88&perPage=all"
+http 200 GET "$api/issues?label=WEB&label=%E8%A8%AD%E8%A8%88&perPage=all"
 has '"title":"Add a form"'
-http 200 GET "$api/items?kind=issue&label=web&label=other&perPage=all"
+http 200 GET "$api/issues?label=web&label=other&perPage=all"
 lacks '"title":"Add a form"'
 http 200 PATCH "$api/labels?name=%E8%A8%AD%E8%A8%88" '{"name":"design","color":"teal"}'
 has '"name":"design","color":"teal","issueCount":1'
@@ -486,7 +502,7 @@ http 400 PATCH "$api/labels?name=design" '{"name":"WEB"}'
 has "there is a label web already"
 http 200 DELETE "$api/labels?name=design"
 lacks '"design"'
-http 200 PUT "$api/items/$issue/labels" '{"labels":[]}'
+http 200 PUT "$api/issues/$issue/labels" '{"labels":[]}'
 has '"labels":[]'
 http 200 GET $api/labels
 has '"name":"web","color":"red","issueCount":0'
@@ -496,7 +512,7 @@ has '"name":"docs","color":"sky","issueCount":0'
 http 400 POST $api/labels '{"name":"DOCS"}'
 has "there is a label docs already"
 http 200 DELETE "$api/labels?name=docs"
-http 200 DELETE "$api/items/$issue/dependencies/2"
+http 200 DELETE "$api/issues/$issue/dependencies/2"
 ok "$lh" issue start "$issue"
 branch=$(git branch --show-current)
 http 200 GET $api/branches
@@ -509,10 +525,10 @@ http 200 POST $api/proposals '{"title":"No branch","isDraft":true}'
 has '"state":"open"'
 has '"isDraft":true'
 draft=$(sed -n 's/^{"id":\([0-9]*\).*/\1/p' "$out")
-http 409 PUT "$api/items/$draft/draft" '{"isDraft":false}'
+http 409 PUT "$api/proposals/$draft/draft" '{"isDraft":false}'
 has "has no branch"
-http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
-http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
+http 200 PUT "$api/proposals/$draft/state" '{"state":"closed"}'
+http 200 PUT "$api/proposals/$draft/state" '{"state":"open"}'
 has '"isDraft":true'
 git commit -q --allow-empty -m "Make the form"
 http 200 POST $api/proposals "{\"branch\":\"$branch\"}"
@@ -520,24 +536,24 @@ has '"title":"Add a form"'
 has "\"issues\":[{\"id\":$issue,"
 http 409 POST $api/proposals "{\"branch\":\"$branch\"}"
 has '"code":"branch_has_proposal"'
-http 409 PUT "$api/items/$draft/branch" "{\"branch\":\"$branch\"}"
+http 409 PUT "$api/proposals/$draft/branch" "{\"branch\":\"$branch\"}"
 has '"code":"branch_has_proposal"'
 git branch idea "$branch"
-http 200 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+http 200 PUT "$api/proposals/$draft/branch" '{"branch":"idea"}'
 has "\"headCommit\":\"$(git rev-parse idea)\""
-http 200 PUT "$api/items/$draft/state" '{"state":"closed"}'
+http 200 PUT "$api/proposals/$draft/state" '{"state":"closed"}'
 git branch -qD idea
-http 409 PUT "$api/items/$draft/state" '{"state":"open"}'
+http 409 PUT "$api/proposals/$draft/state" '{"state":"open"}'
 has "the branch idea is gone"
 git branch idea "$branch"
-http 200 PUT "$api/items/$draft/state" '{"state":"open"}'
+http 200 PUT "$api/proposals/$draft/state" '{"state":"open"}'
 # The page gives a renamed branch with the checks of `lh pr edit --branch`.
-http 400 PUT "$api/items/$draft/branch" '{"branch":"main"}'
+http 400 PUT "$api/proposals/$draft/branch" '{"branch":"main"}'
 has "#$draft merges into main"
-http 409 PUT "$api/items/$draft/branch" '{"branch":"idea"}'
+http 409 PUT "$api/proposals/$draft/branch" '{"branch":"idea"}'
 has "nothing to change"
 git branch -m idea idea-renamed
-http 200 PUT "$api/items/$draft/branch" '{"branch":"idea-renamed"}'
+http 200 PUT "$api/proposals/$draft/branch" '{"branch":"idea-renamed"}'
 has '"branch":"idea-renamed"'
 ok "$lh" pr show "$draft"
 has "Branch: idea-renamed into main"
@@ -638,7 +654,8 @@ http 404 DELETE $api/patterns/p003
 
 # ── all projects ──────────────────────────────────────────────────────
 global="$XDG_CONFIG_HOME/localhub/config.json"
-# Item pages are by kind; "/1" and the other kind's page go to the page of the item's kind.
+# Item pages are by kind, and "/1" goes to the page of the item's kind. The page of
+# the other kind stays, and shows the error of the API.
 http 200 GET /projects/serve/issues/1
 has '<div id="app">'
 http 200 GET "/projects/serve/proposals/$id/files"
@@ -647,10 +664,10 @@ http 303 GET /projects/serve/1
 has "location: /projects/serve/issues/1"$'\r'
 http 303 GET "/projects/serve/$id/files?from=a"
 has "location: /projects/serve/proposals/$id/files?from=a"$'\r'
-http 303 GET /projects/serve/proposals/1
-has "location: /projects/serve/issues/1"$'\r'
-http 303 GET "/projects/serve/issues/$id/commits"
-has "location: /projects/serve/proposals/$id/commits"$'\r'
+http 200 GET /projects/serve/proposals/1
+has '<div id="app">'
+http 200 GET "/projects/serve/issues/$id"
+has '<div id="app">'
 http 200 GET /projects/serve/issues/99
 has '<div id="app">'
 ok "$lh" pr show "$id" --web --no-open
@@ -667,7 +684,7 @@ has '"code":"name_taken"'
 http 400 PATCH /api/projects/serve/registration '{"name":"a b"}'
 http 404 PATCH /api/projects/nope/registration '{"isVisible":true}'
 http 200 PATCH /api/projects/serve/registration '{"isVisible":true}'
-http 404 GET /api/projects/nope/items
+http 404 GET /api/projects/nope/issues
 has "there is no project nope"
 http 200 GET /api/global-settings
 has '{"port":10641,"strictPort":false,"timeZone":"","maxRuns":0,"defaultMaxRuns":'
@@ -702,9 +719,9 @@ mv "$work/rooted.moved" "$work/rooted"
 exists "$work/rooted/.localhub/config"
 ok "$lh" --root "$work/rooted" update
 contains "$global" '"name":"rooted"'
-http 409 GET /api/projects/my-app/items
+http 409 GET /api/projects/my-app/issues
 has '"code":"project_unavailable"'
-http 200 GET $api/items/1
+http 200 GET $api/issues/1
 mv "$work/my.app.moved" "$work/my.app"
 # The size of .localhub/, read apart from the list.
 http 200 GET /api/projects/serve/size
