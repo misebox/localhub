@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bump lh's version, then build, test, commit, tag and push it.
-# Usage: scripts/bump-version.sh <major|minor|patch>
+# Release lh: bump the version, then build, test, commit, tag and push it.
+# Usage: scripts/release.sh<major|minor|patch>
 #
 # build.zig.zon is the only place the version is written; `lh version` and
 # .localhub/config read it at build time. Pushing the tag starts the release
